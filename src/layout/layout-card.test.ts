@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Hass, StrategyConfig } from '../types';
 import { buildLayoutCard } from './layout-card';
+import { buildAreaHTML } from '../templates/area-view';
+import { buildDevicesHTML } from '../templates/devices-view';
 
 const hass: Hass = {
   states: {},
@@ -370,5 +372,61 @@ describe('layout card', () => {
 
     expect(card.content).not.toContain('class="hdp-home-edit-bar"');
     expect(card.content).not.toContain('window.hdpToggleCardEditMode = function');
+  });
+
+  it('lifts and deduplicates shared domain/entity/area CSS once across all rooms and devices', () => {
+    const richHass: Hass = {
+      states: {
+        'light.living': { entity_id: 'light.living', state: 'on', attributes: { friendly_name: 'Living Light', brightness: 180 }, last_changed: '', last_updated: '' },
+        'sensor.living_temp': { entity_id: 'sensor.living_temp', state: '22', attributes: { friendly_name: 'Living Temp', device_class: 'temperature', unit_of_measurement: '°C' }, last_changed: '', last_updated: '' },
+        'light.bedroom': { entity_id: 'light.bedroom', state: 'off', attributes: { friendly_name: 'Bedroom Light', brightness: 120 }, last_changed: '', last_updated: '' },
+        'switch.bedroom_fan': { entity_id: 'switch.bedroom_fan', state: 'on', attributes: { friendly_name: 'Bedroom Fan' }, last_changed: '', last_updated: '' },
+        'climate.study': { entity_id: 'climate.study', state: 'cool', attributes: { friendly_name: 'Study AC', temperature: 24, current_temperature: 25, hvac_modes: ['off', 'cool'] }, last_changed: '', last_updated: '' },
+        'cover.study': { entity_id: 'cover.study', state: 'open', attributes: { friendly_name: 'Study Blind', current_position: 80 }, last_changed: '', last_updated: '' },
+      },
+      areas: {
+        living: { area_id: 'living', name: '客厅', picture: null },
+        bedroom: { area_id: 'bedroom', name: '卧室', picture: null },
+        study: { area_id: 'study', name: '书房', picture: null },
+      },
+      devices: {},
+      floors: {},
+      entities: {},
+    };
+    const livingEntities = [
+      { entity_id: 'light.living', name: 'Living Light', domain: 'light', icon: null, state: 'on', unit: null, area_name: '客厅' },
+      { entity_id: 'sensor.living_temp', name: 'Living Temp', domain: 'sensor', icon: null, state: '22', unit: '°C', area_name: '客厅' },
+    ];
+    const bedroomEntities = [
+      { entity_id: 'light.bedroom', name: 'Bedroom Light', domain: 'light', icon: null, state: 'off', unit: null, area_name: '卧室' },
+      { entity_id: 'switch.bedroom_fan', name: 'Bedroom Fan', domain: 'switch', icon: null, state: 'on', unit: null, area_name: '卧室' },
+    ];
+    const studyEntities = [
+      { entity_id: 'climate.study', name: 'Study AC', domain: 'climate', icon: null, state: 'cool', unit: null, area_name: '书房' },
+      { entity_id: 'cover.study', name: 'Study Blind', domain: 'cover', icon: null, state: 'open', unit: null, area_name: '书房' },
+    ];
+    const config: StrategyConfig = { type: 'custom:hass-dashboard-pro' };
+    const card = buildLayoutCard({
+      hass: richHass,
+      config,
+      homeHTML: '',
+      areaSections: [
+        { area_id: 'living', area_name: '客厅', html: buildAreaHTML('客厅', livingEntities, richHass, undefined, 'living', config) },
+        { area_id: 'bedroom', area_name: '卧室', html: buildAreaHTML('卧室', bedroomEntities, richHass, undefined, 'bedroom', config) },
+        { area_id: 'study', area_name: '书房', html: buildAreaHTML('书房', studyEntities, richHass, undefined, 'study', config) },
+      ],
+      devicesHTML: buildDevicesHTML(richHass, config),
+      settingsHTML: '',
+      areaSummaries: [],
+      blueprintPages: [],
+    });
+
+    const content = card.content as string;
+    expect(content.match(/^\s*\.dc-control-card\s*\{/gm)?.length).toBe(1);
+    expect(content.match(/^\s*\.ec\s*\{/gm)?.length).toBe(1);
+    expect(content.match(/^\s*\.ds-section\s*\{/gm)?.length).toBe(1);
+    // Only the design-token <style> and the single top-level shell <style> remain across home/areas/devices
+    const mainBody = content.slice(content.indexOf('<main class="hdp-main">'), content.indexOf('</main>'));
+    expect(mainBody).not.toContain('<style');
   });
 });

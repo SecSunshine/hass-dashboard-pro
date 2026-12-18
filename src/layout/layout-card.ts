@@ -28,6 +28,8 @@ import { safeBlueprintViewId } from '../utils/dom-id';
 import { getConfiguredHiddenAreas, getDashboardFilters } from '../utils/dashboard-model';
 import { generateCardSlotEditorJS, getCardSlotCSS } from '../utils/card-slots';
 import { getEffectiveHDPConfig } from '../utils/effective-config';
+import { getDomainCardCSS } from '../templates/entity-cards';
+import { dedupeStyleBlocks } from '../utils/style-dedupe';
 
 export interface LayoutCardOptions {
   hass: Hass;
@@ -74,14 +76,6 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
   const dashboardBgClass = dashboardBackground ? ' hdp-root--image-bg' : '';
   const runtimeFilters = escapeAttribute(JSON.stringify(getDashboardFilters(config)));
   const showSettings = shouldShowSettings(hass, config);
-  const settingsViewHTML = showSettings
-    ? `<div class="hdp-view" data-view="settings" style="display:none">
-      <div class="hdp-area-header-bar">
-        <span class="hdp-area-title">设置</span>
-      </div>
-      <div class="hdp-area-content">${settingsHTML}</div>
-    </div>`
-    : '';
   const settingsScript = showSettings ? settingsJS || '' : '';
   const cardSlotEditorScript = showSettings ? generateCardSlotEditorJS() : '';
   const cardLayoutMode = config.hdp_config?.cards?.layout?.mode || 'grid';
@@ -95,6 +89,7 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
       ${includeHiddenManagement ? '<button type="button" data-action="manage-hidden-cards">管理隐藏</button>' : ''}
       ${allowAddCard ? '<button type="button" data-action="toggle-freeform-layout" aria-pressed="false">自由布局</button><button type="button" data-action="toggle-card-snap" aria-pressed="true">磁吸：开</button><button type="button" data-action="toggle-card-collision-push" aria-pressed="true">推开卡片：开</button><button type="button" data-action="align-card-grid">对齐网格</button><button type="button" data-action="auto-arrange-cards">自动整理</button>' : ''}
       ${allowAddCard ? '<button type="button" class="hdp-card-history-button" title="撤销布局" aria-label="撤销布局" aria-keyshortcuts="Control+Z Meta+Z" data-action="undo-card-layout" disabled>↶</button><button type="button" class="hdp-card-history-button" title="重做布局" aria-label="重做布局" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" data-action="redo-card-layout" disabled>↷</button>' : ''}
+      ${allowAddCard ? '<div class="hdp-viewport-switcher" role="group" aria-label="视口预览"><button type="button" data-action="preview-viewport" data-viewport="desktop" aria-pressed="true">桌面</button><button type="button" data-action="preview-viewport" data-viewport="tablet" aria-pressed="false">平板</button><button type="button" data-action="preview-viewport" data-viewport="mobile" aria-pressed="false">手机</button></div>' : ''}
       ${allowAddCard ? `<label class="hdp-card-layout-input" title="设置磁吸距离"><span>吸附</span><input type="number" min="0" max="40" step="1" value="10" inputmode="numeric" aria-label="吸附距离（像素）" data-card-layout-input="snap-distance"><span>px</span></label>
       <div class="hdp-card-geometry-editor" data-card-geometry-editor hidden>
         <span class="hdp-card-geometry-label" data-card-geometry-label>未选择卡片</span>
@@ -121,24 +116,48 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
   const sidebarHTML = buildSidebarHTML({
     title,
     areas: areaSummaries,
+    blueprintPages,
     hass,
     config,
     hiddenAreas,
   });
 
   // Build bottom nav
-  const bottomNavHTML = buildBottomNavHTML({ blueprintPages, showSettings });
+  const bottomNavHTML = buildBottomNavHTML({ blueprintPages, areas: areaSummaries, showSettings });
 
-  // Build area view sections
-  const areaViewSections = areaSections.map(a =>
-    `<div class="hdp-view" data-view="${escapeAttribute(a.area_id)}" style="display:none">
+  // Deduplicate and lift shared view <style> blocks once into the monolithic shell
+  const sharedDomainCardCSS = getDomainCardCSS().trim();
+  const seenViewStyles = new Set<string>();
+  if (sharedDomainCardCSS) seenViewStyles.add(sharedDomainCardCSS);
+  const liftedViewCSS: string[] = [];
+
+  const dedupedHome = dedupeStyleBlocks(homeHTML, seenViewStyles);
+  liftedViewCSS.push(...dedupedHome.liftedCSS);
+  const dedupedDevices = dedupeStyleBlocks(devicesHTML, seenViewStyles);
+  liftedViewCSS.push(...dedupedDevices.liftedCSS);
+  const dedupedSettings = showSettings ? dedupeStyleBlocks(settingsHTML, seenViewStyles) : { html: '', liftedCSS: [] };
+  liftedViewCSS.push(...dedupedSettings.liftedCSS);
+  const settingsViewHTML = showSettings
+    ? `<div class="hdp-view" data-view="settings" style="display:none">
+      <div class="hdp-area-header-bar">
+        <span class="hdp-area-title">设置</span>
+      </div>
+      <div class="hdp-area-content">${dedupedSettings.html}</div>
+    </div>`
+    : '';
+
+  // Build area view sections (deduplicating per-area CSS across all rooms)
+  const areaViewSections = areaSections.map(a => {
+    const dedupedArea = dedupeStyleBlocks(a.html, seenViewStyles);
+    liftedViewCSS.push(...dedupedArea.liftedCSS);
+    return `<div class="hdp-view" data-view="${escapeAttribute(a.area_id)}" style="display:none">
       <div class="hdp-area-header-bar">
         <span class="hdp-area-title">${escapeHTML(a.area_name)}</span>
       </div>
       ${pageEditBarHTML}
-      <div class="hdp-area-content">${a.html}</div>
-    </div>`
-  ).join('');
+      <div class="hdp-area-content">${dedupedArea.html}</div>
+    </div>`;
+  }).join('');
 
   // Build blueprint view sections
   const blueprintSections = (opts.blueprintHTML || []).map(bp =>
@@ -289,6 +308,29 @@ ${generateDesignTokenCSS(tokens)}
     opacity: 0.42;
     transform: none;
   }
+  .hdp-viewport-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-control-bg, var(--hdp-card-bg));
+  }
+  .hdp-viewport-switcher button {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--hdp-text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .hdp-viewport-switcher button[aria-pressed="true"] {
+    background: var(--hdp-primary);
+    color: var(--hdp-text-inverse, #fff);
+  }
   .hdp-card-edit-bar[data-editing="false"] [data-action="save-card-edits"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="cancel-card-edits"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="manage-hidden-cards"],
@@ -299,6 +341,7 @@ ${generateDesignTokenCSS(tokens)}
   .hdp-card-edit-bar[data-editing="false"] [data-action="auto-arrange-cards"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="undo-card-layout"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="redo-card-layout"],
+  .hdp-card-edit-bar[data-editing="false"] .hdp-viewport-switcher,
   .hdp-card-edit-bar[data-editing="false"] .hdp-card-layout-input,
   .hdp-card-edit-bar[data-editing="false"] .hdp-card-geometry-editor {
     display: none;
@@ -314,6 +357,7 @@ ${generateDesignTokenCSS(tokens)}
     .hdp-home-edit-bar [data-action="auto-arrange-cards"],
     .hdp-home-edit-bar [data-action="undo-card-layout"],
     .hdp-home-edit-bar [data-action="redo-card-layout"],
+    .hdp-home-edit-bar .hdp-viewport-switcher,
     .hdp-home-edit-bar .hdp-card-layout-input,
     .hdp-home-edit-bar .hdp-card-geometry-editor {
       display: none;
@@ -338,6 +382,8 @@ ${generateDesignTokenCSS(tokens)}
     color: var(--hdp-text);
   }
   ${generateBentoCSS()}
+  ${sharedDomainCardCSS}
+  ${liftedViewCSS.join('\n')}
 </style>
 <div class="hdp-root${dashboardBgClass}" id="hdp-root" data-dashboard-filters="${runtimeFilters}"${dashboardStyle}>
   <aside class="hdp-sidebar">${sidebarHTML}</aside>
@@ -345,14 +391,14 @@ ${generateDesignTokenCSS(tokens)}
   <main class="hdp-main">
     <div class="hdp-view" data-view="home">
       ${homeEditBarHTML}
-      <div class="hdp-home-content" data-hdp-layout-mode="${escapeAttribute(cardLayoutMode)}"${homeCanvasStyle}>${homeHTML}<div class="hdp-snap-guide hdp-snap-guide--x" aria-hidden="true"></div><div class="hdp-snap-guide hdp-snap-guide--y" aria-hidden="true"></div></div>
+      <div class="hdp-home-content" data-hdp-layout-mode="${escapeAttribute(cardLayoutMode)}"${homeCanvasStyle}>${dedupedHome.html}<div class="hdp-snap-guide hdp-snap-guide--x" aria-hidden="true"></div><div class="hdp-snap-guide hdp-snap-guide--y" aria-hidden="true"></div></div>
     </div>
     <div class="hdp-view" data-view="devices" style="display:none">
       <div class="hdp-area-header-bar">
         <span class="hdp-area-title">全部设备</span>
       </div>
       ${pageEditBarHTML}
-      <div class="hdp-area-content">${devicesHTML}</div>
+      <div class="hdp-area-content">${dedupedDevices.html}</div>
     </div>
     ${areaViewSections}
     ${blueprintSections}
