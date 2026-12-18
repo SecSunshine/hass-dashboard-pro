@@ -46,17 +46,26 @@ export function generateBlueprintJS(): string {
     return normalized;
   }
 
-  // Load all blueprint instances
-  window.hdpBlueprintLoad = function() {
+  // Load all blueprint instances (prefer local cache, fall back to Lovelace-synced config)
+  var hdpBlueprintLoad = window.hdpBlueprintLoad = function() {
     try {
       var raw = localStorage.getItem(BP_KEY);
       if (raw) return hdpNormalizeBlueprintPages(JSON.parse(raw));
+    } catch(e) {}
+    try {
+      var cfg = typeof hdpLoadConfig === 'function' ? hdpLoadConfig() : null;
+      if (cfg && cfg.blueprints && Array.isArray(cfg.blueprints.pages)) {
+        return hdpNormalizeBlueprintPages(cfg.blueprints.pages);
+      }
+      if (window.hdpInitialSettingsConfig && window.hdpInitialSettingsConfig.blueprints && Array.isArray(window.hdpInitialSettingsConfig.blueprints.pages)) {
+        return hdpNormalizeBlueprintPages(window.hdpInitialSettingsConfig.blueprints.pages);
+      }
     } catch(e) {}
     return [];
   };
 
   // Save blueprint list
-  window.hdpBlueprintSave = function(pages) {
+  var hdpBlueprintSave = window.hdpBlueprintSave = function(pages) {
     pages = hdpNormalizeBlueprintPages(pages);
     try {
       localStorage.setItem(BP_KEY, JSON.stringify(pages));
@@ -65,7 +74,11 @@ export function generateBlueprintJS(): string {
     }
     // Persist into hdp_config so strategies can read it on next generate()
     if (typeof hdpSaveConfig === 'function') {
-      hdpSaveConfig({ blueprints: { pages: pages, replacements: {} } });
+      var existingCfg = typeof hdpLoadConfig === 'function' ? hdpLoadConfig() : null;
+      var existingReplacements = existingCfg && existingCfg.blueprints && existingCfg.blueprints.replacements && typeof existingCfg.blueprints.replacements === 'object'
+        ? existingCfg.blueprints.replacements
+        : {};
+      hdpSaveConfig({ blueprints: { pages: pages, replacements: existingReplacements } });
     }
     var savePromise = Promise.resolve(pages);
     // Sync to HA Lovelace config (survives cache clear, cross-device)
@@ -85,7 +98,7 @@ export function generateBlueprintJS(): string {
   };
 
   // Add a new blueprint instance
-  window.hdpBlueprintAdd = function(page) {
+  var hdpBlueprintAdd = window.hdpBlueprintAdd = function(page) {
     var pages = hdpBlueprintLoad();
     pages = pages.filter(function(p) { return p.id !== page.id; });
     pages.push(page);
@@ -113,19 +126,36 @@ export function generateBlueprintJS(): string {
     return hdpBlueprintSave(pages);
   };
 
-  // Resolve placeholders in a card template
-  window.hdpBlueprintResolveCard = function(page) {
-    try {
-      var meta = hdpBlueprintParseMeta(page.blueprint_yaml);
-      var cardStr = JSON.stringify(meta.card || {});
-      var inputs = page.inputs || {};
+  function hdpReplacePlaceholdersDeep(value, inputs) {
+    if (typeof value === 'string') {
+      var out = value;
       for (var key in inputs) {
-        if (inputs.hasOwnProperty(key)) {
-          var placeholder = '$' + key + '$';
-          cardStr = cardStr.split(placeholder).join(String(inputs[key]));
+        if (Object.prototype.hasOwnProperty.call(inputs, key)) {
+          out = out.split('$' + key + '$').join(String(inputs[key]));
         }
       }
-      return JSON.parse(cardStr);
+      return out;
+    }
+    if (Array.isArray(value)) {
+      return value.map(function(item) { return hdpReplacePlaceholdersDeep(item, inputs); });
+    }
+    if (value && typeof value === 'object') {
+      var next = {};
+      for (var prop in value) {
+        if (Object.prototype.hasOwnProperty.call(value, prop)) {
+          next[prop] = hdpReplacePlaceholdersDeep(value[prop], inputs);
+        }
+      }
+      return next;
+    }
+    return value;
+  }
+
+  // Resolve placeholders in a card template
+  var hdpBlueprintResolveCard = window.hdpBlueprintResolveCard = function(page) {
+    try {
+      var meta = hdpBlueprintParseMeta(page.blueprint_yaml);
+      return hdpReplacePlaceholdersDeep(meta.card || {}, page.inputs || {});
     } catch(e) {
       console.error('[HDP Blueprint] Resolve failed:', e);
       return {};
@@ -133,7 +163,7 @@ export function generateBlueprintJS(): string {
   };
 
   // Parse meta from YAML (simplified client-side parser)
-  window.hdpBlueprintParseMeta = function(yaml) {
+  var hdpBlueprintParseMeta = window.hdpBlueprintParseMeta = function(yaml) {
     var result = {
       name: '',
       description: '',
@@ -144,6 +174,8 @@ export function generateBlueprintJS(): string {
 
     var lines = yaml.split('\\n');
     var section = '';
+    var inputsIndent = -1;
+    var inputKeyIndent = -1;
     var currentInput = '';
     var cardLines = [];
 
@@ -155,7 +187,13 @@ export function generateBlueprintJS(): string {
 
       if (trimmed === 'meta:') { section = 'meta'; continue; }
       if (trimmed === 'card:') { section = 'card'; continue; }
-      if (trimmed === 'inputs:') { section = 'inputs'; continue; }
+      if (trimmed === 'inputs:') {
+        section = 'inputs';
+        inputsIndent = line.length - line.replace(/^\\s+/, '').length;
+        inputKeyIndent = -1;
+        currentInput = '';
+        continue;
+      }
 
       if (section === 'meta') {
         var kv = hdpParseKV(trimmed);
@@ -168,13 +206,22 @@ export function generateBlueprintJS(): string {
 
       if (section === 'inputs') {
         var indent = line.length - line.replace(/^\\s+/, '').length;
-        if (indent === 4 && trimmed.charAt(trimmed.length - 1) === ':' && trimmed.indexOf(':') === trimmed.length - 1) {
-          currentInput = trimmed.replace(/:$/, '');
-          result.inputs[currentInput] = { name: currentInput, type: 'text-field' };
-        } else if (indent >= 6 && currentInput) {
-          var kv2 = hdpParseKV(trimmed);
-          if (kv2) {
-            result.inputs[currentInput][kv2[0]] = kv2[1];
+        if (indent <= inputsIndent) {
+          section = 'meta';
+          currentInput = '';
+          inputKeyIndent = -1;
+        } else {
+          if (inputKeyIndent === -1 && trimmed.charAt(trimmed.length - 1) === ':' && trimmed.indexOf(':') === trimmed.length - 1) {
+            inputKeyIndent = indent;
+          }
+          if (indent === inputKeyIndent && trimmed.charAt(trimmed.length - 1) === ':' && trimmed.indexOf(':') === trimmed.length - 1) {
+            currentInput = trimmed.replace(/:$/, '');
+            result.inputs[currentInput] = { name: currentInput, type: 'text-field' };
+          } else if (inputKeyIndent !== -1 && indent > inputKeyIndent && currentInput) {
+            var kv2 = hdpParseKV(trimmed);
+            if (kv2) {
+              result.inputs[currentInput][kv2[0]] = kv2[1];
+            }
           }
         }
       }
@@ -191,10 +238,34 @@ export function generateBlueprintJS(): string {
     return result;
   };
 
+  function hdpParseScalarYAML(rawVal) {
+    var trimmed = String(rawVal == null ? '' : rawVal).trim();
+    if (trimmed.charAt(0) === '[' && trimmed.charAt(trimmed.length - 1) === ']') {
+      var inner = trimmed.slice(1, -1).trim();
+      if (!inner) return [];
+      return inner.split(',').map(function(item) { return hdpParseScalarYAML(item); });
+    }
+    if (trimmed === 'true') return true;
+    if (trimmed === 'false') return false;
+    if (trimmed === 'null' || trimmed === '~') return null;
+    if (/^-?\\d+$/.test(trimmed)) return parseInt(trimmed, 10);
+    if (/^-?\\d+\\.\\d+$/.test(trimmed)) return parseFloat(trimmed);
+    return trimmed.replace(/^["']|["']$/g, '');
+  }
+
+  function hdpPeekNextCardLine(lines, startIndex) {
+    for (var j = startIndex; j < lines.length; j++) {
+      var t = lines[j].trim();
+      if (!t || t.indexOf('#') === 0) continue;
+      return { indent: lines[j].length - lines[j].replace(/^\\s+/, '').length, trimmed: t };
+    }
+    return null;
+  }
+
   // Parse card YAML lines into a config object (client-side)
   function hdpParseCardObject(lines) {
     var result = {};
-    var stack = [{ obj: result, indent: -1 }];
+    var stack = [{ container: result, indent: -1, isArray: false }];
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
@@ -202,17 +273,62 @@ export function generateBlueprintJS(): string {
 
       var indent = line.length - line.replace(/^\\s+/, '').length;
       var trimmed = line.trim();
+      var isListItem = trimmed === '-' || trimmed.indexOf('- ') === 0;
 
       // Pop stack to find parent
-      while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
-        stack.pop();
+      while (stack.length > 1) {
+        var top = stack[stack.length - 1];
+        if (isListItem && top.isArray && top.indent === indent) break;
+        if (top.indent >= indent) stack.pop();
+        else break;
       }
-      var parent = stack[stack.length - 1].obj;
+      var parentFrame = stack[stack.length - 1];
 
-      // Multi-line block string (| literal or > folded)
-      if (trimmed.charAt(trimmed.length - 1) === '|' || trimmed.charAt(trimmed.length - 1) === '>') {
-        var key = trimmed.replace(/[|>]\\s*$/, '').replace(/:$/, '').trim();
-        var isFolded = trimmed.charAt(trimmed.length - 1) === '>';
+      if (isListItem && parentFrame.isArray && Array.isArray(parentFrame.container)) {
+        var itemText = trimmed === '-' ? '' : trimmed.slice(2).trim();
+        if (!itemText) {
+          var emptyItem = {};
+          parentFrame.container.push(emptyItem);
+          stack.push({ container: emptyItem, indent: indent, isArray: false });
+          continue;
+        }
+        var itemColon = (itemText.charAt(0) !== '<' && itemText.charAt(0) !== '"' && itemText.charAt(0) !== "'")
+          ? itemText.indexOf(':')
+          : -1;
+        var itemKey = itemColon > 0 ? itemText.slice(0, itemColon).trim() : '';
+        if (itemKey && /^[a-zA-Z0-9_-]+$/.test(itemKey)) {
+          var itemRawVal = itemText.slice(itemColon + 1).trim();
+          var itemObj = {};
+          parentFrame.container.push(itemObj);
+          stack.push({ container: itemObj, indent: indent + 1, isArray: false });
+          if (itemRawVal === '') {
+            var nextAfterItem = hdpPeekNextCardLine(lines, i + 1);
+            if (nextAfterItem && (nextAfterItem.trimmed === '-' || nextAfterItem.trimmed.indexOf('- ') === 0) && nextAfterItem.indent >= indent + 2) {
+              var subArr = [];
+              itemObj[itemKey] = subArr;
+              stack.push({ container: subArr, indent: indent + 2, isArray: true });
+            } else {
+              var subObj = {};
+              itemObj[itemKey] = subObj;
+              stack.push({ container: subObj, indent: indent + 2, isArray: false });
+            }
+          } else {
+            itemObj[itemKey] = hdpParseScalarYAML(itemRawVal);
+          }
+        } else {
+          parentFrame.container.push(hdpParseScalarYAML(itemText));
+        }
+        continue;
+      }
+
+      if (parentFrame.isArray) continue;
+      var parent = parentFrame.container;
+
+      // Multi-line block string (| literal or > folded, with optional chomping indicator)
+      var blockMatch = trimmed.match(/^([^:]+):\\s*([|>])[-+]?\\s*$/);
+      if (blockMatch) {
+        var key = blockMatch[1].trim();
+        var isFolded = blockMatch[2] === '>';
         var blockLines = [];
         var blockIndent = -1;
 
@@ -232,26 +348,25 @@ export function generateBlueprintJS(): string {
         continue;
       }
 
-      // Key-value or nested object
+      // Key-value or nested object / list
       var colonIdx = trimmed.indexOf(':');
       if (colonIdx === -1) continue;
       var key = trimmed.substring(0, colonIdx).trim();
       var val = trimmed.substring(colonIdx + 1).trim();
 
       if (val === '' || val === undefined) {
-        // Nested object
-        var child = {};
-        parent[key] = child;
-        stack.push({ obj: child, indent: indent });
+        var nextLineInfo = hdpPeekNextCardLine(lines, i + 1);
+        if (nextLineInfo && (nextLineInfo.trimmed === '-' || nextLineInfo.trimmed.indexOf('- ') === 0) && nextLineInfo.indent >= indent) {
+          var childArr = [];
+          parent[key] = childArr;
+          stack.push({ container: childArr, indent: indent, isArray: true });
+        } else {
+          var child = {};
+          parent[key] = child;
+          stack.push({ container: child, indent: indent, isArray: false });
+        }
       } else {
-        // Parse value: strip quotes, handle bool/null/number
-        val = val.replace(/^["']|["']$/g, '');
-        if (val === 'true') val = true;
-        else if (val === 'false') val = false;
-        else if (val === 'null' || val === '~') val = null;
-        else if (/^-?\\d+$/.test(val)) val = parseInt(val, 10);
-        else if (/^-?\\d+\\.\\d+$/.test(val)) val = parseFloat(val);
-        parent[key] = val;
+        parent[key] = hdpParseScalarYAML(val);
       }
     }
 
@@ -269,7 +384,10 @@ export function generateBlueprintJS(): string {
   // Import blueprint from URL (fetch YAML)
   window.hdpBlueprintImportURL = function(url, callback) {
     fetch(url)
-      .then(function(r) { return r.text(); })
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
       .then(function(yaml) {
         var page = hdpBlueprintImportYAML(yaml);
         if (page) {
@@ -287,12 +405,32 @@ export function generateBlueprintJS(): string {
       });
   };
 
+  function hdpBlueprintNotify(msg, type) {
+    if (typeof window.hdpNotify === 'function') { window.hdpNotify(msg, type); return; }
+    if (typeof hdpShowToast === 'function') { hdpShowToast(msg, type || 'info'); return; }
+    if (typeof alert === 'function') alert(msg);
+  }
+
+  function hdpBlueprintPrompt(opts, onConfirm) {
+    if (typeof window.hdpOpenDialog === 'function' && window.hdpOpenDialog({
+      kind: 'prompt',
+      title: opts.title,
+      message: opts.message,
+      defaultValue: opts.defaultValue || '',
+      placeholder: opts.placeholder || '',
+      confirmText: opts.confirmText || '确定',
+      onConfirm: onConfirm
+    })) return;
+    var val = typeof prompt === 'function' ? prompt(opts.message || opts.title, opts.defaultValue) : null;
+    if (val !== null) onConfirm(val);
+  }
+
   // Import blueprint from pasted YAML
   window.hdpBlueprintImportYAML = function(yaml) {
     try {
       var meta = hdpBlueprintParseMeta(yaml);
       if (!meta.name) {
-        alert('无法解析蓝图：未找到 name 字段');
+        hdpBlueprintNotify('无法解析蓝图：未找到 name 字段', 'error');
         return null;
       }
 
@@ -321,7 +459,7 @@ export function generateBlueprintJS(): string {
       return page;
     } catch(e) {
       console.error('[HDP Blueprint] Parse failed:', e);
-      alert('蓝图解析失败: ' + e.message);
+      hdpBlueprintNotify('蓝图解析失败: ' + e.message, 'error');
       return null;
     }
   };
@@ -371,52 +509,66 @@ export function generateBlueprintJS(): string {
   };
 
   window.hdpImportOnlineTemplate = function() {
-    var catalogUrl = prompt('输入模板库 JSON URL', '/local/hass-dashboard-pro/templates/catalog.json');
-    if (!catalogUrl) return;
-    fetch(catalogUrl)
-      .then(function(r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function(catalog) {
-        var templates = Array.isArray(catalog) ? catalog : (catalog.templates || []);
-        templates = templates.filter(function(item) { return item && item.name && item.url; });
-        if (!templates.length) throw new Error('模板库为空或格式不正确');
-
-        var menu = templates.map(function(item, index) {
-          return (index + 1) + '. ' + item.name + (item.description ? ' - ' + item.description : '');
-        }).join('\\n');
-        var choice = prompt('选择要导入的模板编号:\\n' + menu, '1');
-        var idx = parseInt(choice || '1', 10) - 1;
-        if (idx < 0 || idx >= templates.length) return;
-
-        return fetch(templates[idx].url).then(function(r) {
+    hdpBlueprintPrompt({
+      title: '在线模板库',
+      message: '输入模板库 JSON URL：',
+      defaultValue: '/local/hass-dashboard-pro/templates/catalog.json',
+      confirmText: '加载列表'
+    }, function(catalogUrl) {
+      catalogUrl = String(catalogUrl || '').trim();
+      if (!catalogUrl) return;
+      fetch(catalogUrl)
+        .then(function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.text();
-        }).then(function(yaml) {
-          var page = hdpBlueprintImportYAML(yaml);
-          if (!page) return;
-          page.source = templates[idx].url;
+          return r.json();
+        })
+        .then(function(catalog) {
+          var templates = Array.isArray(catalog) ? catalog : (catalog.templates || []);
+          templates = templates.filter(function(item) { return item && item.name && item.url; });
+          if (!templates.length) throw new Error('模板库为空或格式不正确');
 
-          if (typeof hdpBuildEntityMapping === 'function' && typeof hdpApplyEntityMapping === 'function') {
-            var refs = [];
-            var re = /\\b([a-z_]+\\.[a-z0-9_]+)\\b/g;
-            var match;
-            while ((match = re.exec(yaml))) refs.push(match[1]);
-            var result = hdpBuildEntityMapping(refs);
-            if (typeof hdpSaveImportReport === 'function') hdpSaveImportReport('online-template', result);
-            page.inputs = hdpApplyEntityMapping(page.inputs || {}, result.mapping);
-            page.card = hdpBlueprintResolveCard(page);
-          }
+          var menu = templates.map(function(item, index) {
+            return (index + 1) + '. ' + item.name + (item.description ? ' - ' + item.description : '');
+          }).join('\\n');
+          hdpBlueprintPrompt({
+            title: '选择在线模板',
+            message: '输入要导入的模板编号：\\n' + menu,
+            defaultValue: '1',
+            confirmText: '导入模板'
+          }, function(choice) {
+            var idx = parseInt(String(choice || '').trim(), 10) - 1;
+            if (isNaN(idx) || idx < 0 || idx >= templates.length) return;
+            fetch(templates[idx].url).then(function(r) {
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              return r.text();
+            }).then(function(yaml) {
+              var page = hdpBlueprintImportYAML(yaml);
+              if (!page) return;
+              page.source = templates[idx].url;
 
-          hdpBlueprintAdd(page);
-          if (typeof hdpShowToast === 'function') hdpShowToast('在线模板已导入并尝试自动适配实体', 'success');
-          if (typeof hdpRefreshBlueprintGallery === 'function') hdpRefreshBlueprintGallery();
+              if (typeof hdpBuildEntityMapping === 'function' && typeof hdpApplyEntityMapping === 'function') {
+                var refs = [];
+                var re = /\\b([a-z_]+\\.[a-z0-9_]+)\\b/g;
+                var match;
+                while ((match = re.exec(yaml))) refs.push(match[1]);
+                var result = hdpBuildEntityMapping(refs);
+                if (typeof hdpSaveImportReport === 'function') hdpSaveImportReport('online-template', result);
+                page.inputs = hdpApplyEntityMapping(page.inputs || {}, result.mapping);
+                page.card = hdpBlueprintResolveCard(page);
+              }
+
+              hdpBlueprintAdd(page);
+              hdpBlueprintNotify('在线模板已导入并尝试自动适配实体', 'success');
+              if (typeof hdpRefreshBlueprintGallery === 'function') hdpRefreshBlueprintGallery();
+            }).catch(function(err) {
+              hdpBlueprintNotify('在线模板库导入失败: ' + (err && err.message ? err.message : err), 'error');
+            });
+          });
+        })
+        .catch(function(err) {
+          hdpBlueprintNotify('在线模板库导入失败: ' + (err && err.message ? err.message : err), 'error');
         });
-      })
-      .catch(function(err) {
-        alert('在线模板库导入失败: ' + (err && err.message ? err.message : err));
-      });
+    });
   };
 
   function hdpSanitizeImageUrl(url) {
@@ -440,76 +592,82 @@ export function generateBlueprintJS(): string {
   }
 
   window.hdpImportScreenshotDraft = function() {
-    var rawUrl = prompt('粘贴截图 URL 或 /local 图片路径');
-    var imageUrl = hdpSanitizeImageUrl(rawUrl);
-    if (!imageUrl) {
-      alert('截图地址无效，仅支持 http(s)、data:image 或相对路径');
-      return;
-    }
+    hdpBlueprintPrompt({
+      title: '截图复刻草稿',
+      message: '粘贴截图 URL 或 /local 图片路径：',
+      placeholder: '/local/hass-dashboard-pro/reference.png',
+      confirmText: '生成草稿'
+    }, function(rawUrl) {
+      var imageUrl = hdpSanitizeImageUrl(rawUrl);
+      if (!imageUrl) {
+        hdpBlueprintNotify('截图地址无效，仅支持 http(s)、data:image 或相对路径', 'error');
+        return;
+      }
 
-    var detectedLight = hdpFirstEntityByDomain('light');
-    var detectedSensor = hdpFirstEntityByDomain('sensor');
-    var mainLight = detectedLight || 'light.living_room';
-    var tempSensor = detectedSensor || 'sensor.living_temperature';
-    var safeImage = imageUrl.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      var detectedLight = hdpFirstEntityByDomain('light');
+      var detectedSensor = hdpFirstEntityByDomain('sensor');
+      var mainLight = detectedLight || 'light.living_room';
+      var tempSensor = detectedSensor || 'sensor.living_temperature';
+      var safeImage = imageUrl.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    var yaml = [
-      'meta:',
-      '  name: Screenshot Replication Draft',
-      '  description: Screenshot-guided replication draft',
-      '  version: 1.0.0',
-      'inputs:',
-      '    screenshot_url:',
-      '      name: Screenshot URL',
-      '      type: text-field',
-      '      default: "' + safeImage + '"',
-      '    main_light:',
-      '      name: Main Light',
-      '      type: entity-picker',
-      '      domain: light',
-      '      default: ' + mainLight,
-      '    temp_sensor:',
-      '      name: Temperature Sensor',
-      '      type: entity-picker',
-      '      domain: sensor',
-      '      default: ' + tempSensor,
-      'card:',
-      '  type: custom:html-pro-card',
-      '  title: Screenshot Draft',
-      '  do_not_parse: true',
-      '  content: |',
-      '    <section class="hdp-screenshot-draft" data-view="screenshot-replication">',
-      '      <div style="border-radius:16px; overflow:hidden; border:1px solid var(--hdp-border); margin-bottom:12px;">',
-      '        <img src="$screenshot_url$" alt="dashboard reference" style="width:100%; display:block;" />',
-      '      </div>',
-      '      <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;">',
-      '        <button data-entity="$main_light$" data-action="toggle" style="min-height:72px; border-radius:14px; border:1px solid var(--hdp-border); background:var(--hdp-card-bg); color:var(--hdp-text);">Main light</button>',
-      '        <div data-entity="$temp_sensor$" style="min-height:72px; border-radius:14px; border:1px solid var(--hdp-border); background:var(--hdp-card-bg); color:var(--hdp-text); display:flex; align-items:center; justify-content:center;">Temperature</div>',
-      '      </div>',
-      '    </section>'
-    ].join('\\n');
+      var yaml = [
+        'meta:',
+        '  name: Screenshot Replication Draft',
+        '  description: Screenshot-guided replication draft',
+        '  version: 1.0.0',
+        'inputs:',
+        '    screenshot_url:',
+        '      name: Screenshot URL',
+        '      type: text-field',
+        '      default: "' + safeImage + '"',
+        '    main_light:',
+        '      name: Main Light',
+        '      type: entity-picker',
+        '      domain: light',
+        '      default: ' + mainLight,
+        '    temp_sensor:',
+        '      name: Temperature Sensor',
+        '      type: entity-picker',
+        '      domain: sensor',
+        '      default: ' + tempSensor,
+        'card:',
+        '  type: custom:html-pro-card',
+        '  title: Screenshot Draft',
+        '  do_not_parse: true',
+        '  content: |',
+        '    <section class="hdp-screenshot-draft" data-view="screenshot-replication">',
+        '      <div style="border-radius:16px; overflow:hidden; border:1px solid var(--hdp-border); margin-bottom:12px;">',
+        '        <img src="$screenshot_url$" alt="dashboard reference" style="width:100%; display:block;" />',
+        '      </div>',
+        '      <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;">',
+        '        <button data-entity="$main_light$" data-action="toggle" style="min-height:72px; border-radius:14px; border:1px solid var(--hdp-border); background:var(--hdp-card-bg); color:var(--hdp-text);">Main light</button>',
+        '        <div data-entity="$temp_sensor$" style="min-height:72px; border-radius:14px; border:1px solid var(--hdp-border); background:var(--hdp-card-bg); color:var(--hdp-text); display:flex; align-items:center; justify-content:center;">Temperature</div>',
+        '      </div>',
+        '    </section>'
+      ].join('\\n');
 
-    var page = hdpBlueprintImportYAML(yaml);
-    if (!page) return;
-    if (typeof hdpSaveImportReport === 'function') {
-      hdpSaveImportReport('screenshot-draft', {
-        mapping: {
-          'light.living_room': mainLight,
-          'sensor.living_temperature': tempSensor
-        },
-        matches: [
-          { source: 'light.living_room', target: mainLight, score: detectedLight ? 999 : 0, confidence: detectedLight ? 'exact' : 'low' },
-          { source: 'sensor.living_temperature', target: tempSensor, score: detectedSensor ? 999 : 0, confidence: detectedSensor ? 'exact' : 'low' }
-        ].filter(function(item) { return item.score > 0; }),
-        unmapped: [
-          detectedLight ? '' : 'light.living_room',
-          detectedSensor ? '' : 'sensor.living_temperature'
-        ].filter(Boolean)
-      });
-    }
-    hdpBlueprintAdd(page);
-    if (typeof hdpShowToast === 'function') hdpShowToast('截图复刻草稿已生成', 'success');
-    if (typeof hdpRefreshBlueprintGallery === 'function') hdpRefreshBlueprintGallery();
+      var page = hdpBlueprintImportYAML(yaml);
+      if (!page) return;
+      if (typeof hdpSaveImportReport === 'function') {
+        hdpSaveImportReport('screenshot-draft', {
+          mapping: {
+            'light.living_room': mainLight,
+            'sensor.living_temperature': tempSensor
+          },
+          matches: [
+            { source: 'light.living_room', target: mainLight, score: detectedLight ? 999 : 0, confidence: detectedLight ? 'exact' : 'low' },
+            { source: 'sensor.living_temperature', target: tempSensor, score: detectedSensor ? 999 : 0, confidence: detectedSensor ? 'exact' : 'low' }
+          ].filter(function(item) { return item.score > 0; }),
+          unmapped: [
+            detectedLight ? '' : 'light.living_room',
+            detectedSensor ? '' : 'sensor.living_temperature'
+          ].filter(Boolean)
+        });
+      }
+      hdpBlueprintAdd(page);
+      hdpBlueprintNotify('截图复刻草稿已生成', 'success');
+      if (typeof hdpRefreshBlueprintGallery === 'function') hdpRefreshBlueprintGallery();
+    });
   };
 
   // Check for blueprint updates (compare version with remote)
@@ -520,7 +678,10 @@ export function generateBlueprintJS(): string {
     }
 
     fetch(page.source)
-      .then(function(r) { return r.text(); })
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
       .then(function(yaml) {
         var remoteMeta = hdpBlueprintParseMeta(yaml);
         var localMeta = hdpBlueprintParseMeta(page.blueprint_yaml);

@@ -144,6 +144,11 @@ export function getCardSlotCSS(): string {
     grid-auto-rows: var(--hdp-density-row-height, 120px);
     align-items: start;
   }
+  @media (max-width: 639px) {
+    .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content {
+      grid-auto-rows: auto;
+    }
+  }
   .hdp-bento--dragging {
     opacity: 0.42;
   }
@@ -181,7 +186,9 @@ export function getCardSlotCSS(): string {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--hdp-primary) 18%, transparent);
   }
   .hdp-root--card-edit .hdp-view .hdp-card-slot:hover > .hdp-slot-edit-panel,
-  .hdp-root--card-edit .hdp-view .hdp-card-slot:focus-within > .hdp-slot-edit-panel {
+  .hdp-root--card-edit .hdp-view .hdp-card-slot:focus-within > .hdp-slot-edit-panel,
+  .hdp-root--card-edit .hdp-view .hdp-bento--selected > .hdp-card-slot > .hdp-slot-edit-panel,
+  .hdp-root--card-edit .hdp-view .hdp-card-slot.hdp-bento--selected > .hdp-slot-edit-panel {
     display: flex;
     flex-wrap: nowrap;
     opacity: 1;
@@ -286,8 +293,10 @@ export function getCardSlotCSS(): string {
   }
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:hover > .hdp-slot-resize-handle,
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:focus-within > .hdp-slot-resize-handle,
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle,
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:hover > .hdp-slot-resize-handle[data-resize-edge="se"],
-  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:focus-within > .hdp-slot-resize-handle[data-resize-edge="se"] {
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:focus-within > .hdp-slot-resize-handle[data-resize-edge="se"],
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"] {
     display: block;
     opacity: 1;
     pointer-events: auto;
@@ -499,6 +508,22 @@ export function getCardSlotCSS(): string {
     font: inherit;
     font-size: 13px;
     line-height: 1.5;
+  }
+  .hdp-bg-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hdp-text);
+    cursor: pointer;
+  }
+  .hdp-bg-check-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--hdp-primary);
+    cursor: pointer;
   }
   .hdp-card-slot--image {
     --hdp-slot-bg-opacity: 1;
@@ -712,6 +737,32 @@ var HDP_HOME_CARD_SLOTS = [
 var hdpSelectedCardSlotId = null;
 var hdpCardLayoutHistory = { undo: [], redo: [] };
 
+function hdpCardRoot(hint) {
+  if (typeof window.hdpGetRoot === 'function') {
+    var r = window.hdpGetRoot(hint);
+    if (r) return r;
+  }
+  return typeof document !== 'undefined' && document.getElementById ? document.getElementById('hdp-root') : null;
+}
+
+function hdpCardQuery(selector, hint) {
+  var root = hdpCardRoot(hint);
+  if (root && root.querySelector) {
+    var found = root.querySelector(selector);
+    if (found) return found;
+  }
+  return typeof document !== 'undefined' && document.querySelector ? document.querySelector(selector) : null;
+}
+
+function hdpCardQueryAll(selector, hint) {
+  var root = hdpCardRoot(hint);
+  if (root && root.querySelectorAll) {
+    var found = root.querySelectorAll(selector);
+    if (found && found.length) return found;
+  }
+  return typeof document !== 'undefined' && document.querySelectorAll ? document.querySelectorAll(selector) : [];
+}
+
 function hdpGetCardEditDraft() {
   if (typeof window.hdpGetSettingsDraft === 'function') return window.hdpGetSettingsDraft();
   if (!window.hdpCardEditDraft) {
@@ -758,13 +809,80 @@ function hdpSnapshotCardLayout() {
   var draft = hdpGetCardEditDraft();
   var cards = draft.cards && typeof draft.cards === 'object' && !Array.isArray(draft.cards) ? draft.cards : {};
   var slots = cards.slots && typeof cards.slots === 'object' && !Array.isArray(cards.slots) ? cards.slots : {};
-  var freeform = {};
-  Object.keys(slots).forEach(function(slotId) {
-    if (slots[slotId] && slots[slotId].freeform && typeof slots[slotId].freeform === 'object') {
-      freeform[slotId] = hdpCloneCardLayoutValue(slots[slotId].freeform);
+  var homeOrder = hdpGetHomeSlotWrappers().map(hdpGetWrapperSlotId).filter(Boolean);
+  return {
+    layout: hdpCloneCardLayoutValue(cards.layout),
+    slots: hdpCloneCardLayoutValue(slots),
+    homeOrder: homeOrder
+  };
+}
+
+function hdpApplySlotBackgroundDOM(card, slot) {
+  if (!card || !card.classList || !card.style) return;
+  var bgUrl = slot && slot.background_image_url ? hdpSafeSlotImageUrl(slot.background_image_url) : '';
+  if (bgUrl) {
+    card.classList.add('hdp-card-slot--image');
+    card.classList.toggle('hdp-card-slot--theme-image', slot.theme_from_image === true);
+    card.style.setProperty('--hdp-slot-bg-image', 'url(' + bgUrl + ')');
+    hdpClearCardSlotImageTheme(card);
+    if (slot.theme_from_image === true) hdpApplyCardSlotImageThemes(card);
+  } else {
+    card.classList.remove('hdp-card-slot--image');
+    card.classList.remove('hdp-card-slot--theme-image');
+    card.style.removeProperty('--hdp-slot-bg-image');
+    hdpClearCardSlotImageTheme(card);
+  }
+}
+
+function hdpSyncSlotElementFromDraft(slotId, slot) {
+  var allowed = ['sm', 'md', 'lg', 'wide', 'tall'];
+  var card = hdpGetSlotElement(slotId);
+  var wrapper = hdpGetSlotWrapper(slotId);
+  if (card && card.classList) {
+    card.classList.toggle('hdp-card-slot--draft-hidden', Boolean(slot && slot.enabled === false));
+    hdpApplySlotBackgroundDOM(card, slot);
+  }
+  if (!wrapper) return;
+  if (wrapper.classList && wrapper.classList.contains('hdp-bento')) {
+    if (!wrapper._hdpInitialSize) {
+      for (var i = 0; i < allowed.length; i++) {
+        if (wrapper.classList.contains('hdp-bento--' + allowed[i])) {
+          wrapper._hdpInitialSize = allowed[i];
+          break;
+        }
+      }
     }
-  });
-  return { layout: hdpCloneCardLayoutValue(cards.layout), freeform: freeform };
+    var targetSize = (slot && allowed.indexOf(slot.size) >= 0) ? slot.size : wrapper._hdpInitialSize;
+    if (targetSize) {
+      if (wrapper.setAttribute) wrapper.setAttribute('data-card-slot-size', targetSize);
+      allowed.forEach(function(value) { wrapper.classList.remove('hdp-bento--' + value); });
+      wrapper.classList.add('hdp-bento--' + targetSize);
+    }
+  }
+  if (wrapper.style) {
+    if (slot && (slot.grid_columns != null || slot.grid_rows != null)) {
+      var cols = Math.max(1, Math.min(4, Math.round(Number(slot.grid_columns) || 2)));
+      var rows = Math.max(1, Math.min(6, Math.round(Number(slot.grid_rows) || 1)));
+      if (wrapper.setAttribute) wrapper.setAttribute('data-hdp-bento-custom', 'true');
+      wrapper.style.setProperty('--hdp-bento-column-span', cols);
+      wrapper.style.setProperty('--hdp-bento-tablet-column-span', Math.min(cols, 2));
+      wrapper.style.setProperty('--hdp-bento-row-span', rows);
+    } else {
+      if (wrapper.removeAttribute) wrapper.removeAttribute('data-hdp-bento-custom');
+      if (wrapper.style.removeProperty) {
+        wrapper.style.removeProperty('--hdp-bento-column-span');
+        wrapper.style.removeProperty('--hdp-bento-tablet-column-span');
+        wrapper.style.removeProperty('--hdp-bento-row-span');
+      }
+    }
+    if (slot && typeof slot.order === 'number' && isFinite(slot.order)) {
+      wrapper.style.order = slot.order;
+    } else if (wrapper.style.removeProperty) {
+      wrapper.style.removeProperty('order');
+    } else {
+      wrapper.style.order = '';
+    }
+  }
 }
 
 function hdpResetCardLayoutHistory(root) {
@@ -780,7 +898,7 @@ function hdpPushCardLayoutHistory(snapshot) {
   if (!latest || JSON.stringify(latest) !== JSON.stringify(snapshot)) undo.push(snapshot);
   if (undo.length > 50) undo.shift();
   hdpCardLayoutHistory.redo = [];
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   if (root) hdpSyncCardLayoutHistoryControls(root);
 }
 
@@ -801,18 +919,56 @@ function hdpSyncCardLayoutHistoryControls(root) {
 function hdpApplyCardLayoutSnapshot(snapshot) {
   var draft = hdpGetCardEditDraft();
   if (!draft.cards || typeof draft.cards !== 'object' || Array.isArray(draft.cards)) draft.cards = {};
-  if (!draft.cards.slots || typeof draft.cards.slots !== 'object' || Array.isArray(draft.cards.slots)) draft.cards.slots = {};
   draft.cards.layout = hdpCloneCardLayoutValue(snapshot.layout);
-  Object.keys(draft.cards.slots).forEach(function(slotId) {
-    if (draft.cards.slots[slotId] && typeof draft.cards.slots[slotId] === 'object') delete draft.cards.slots[slotId].freeform;
-  });
-  Object.keys(snapshot.freeform || {}).forEach(function(slotId) {
-    hdpEnsureCardSlot(slotId).freeform = hdpCloneCardLayoutValue(snapshot.freeform[slotId]);
-  });
-  var root = document.getElementById('hdp-root');
+  if (snapshot.slots && typeof snapshot.slots === 'object' && !Array.isArray(snapshot.slots)) {
+    draft.cards.slots = hdpCloneCardLayoutValue(snapshot.slots);
+  } else {
+    if (!draft.cards.slots || typeof draft.cards.slots !== 'object' || Array.isArray(draft.cards.slots)) draft.cards.slots = {};
+    Object.keys(draft.cards.slots).forEach(function(slotId) {
+      if (draft.cards.slots[slotId] && typeof draft.cards.slots[slotId] === 'object') delete draft.cards.slots[slotId].freeform;
+    });
+    Object.keys(snapshot.freeform || {}).forEach(function(slotId) {
+      hdpEnsureCardSlot(slotId).freeform = hdpCloneCardLayoutValue(snapshot.freeform[slotId]);
+    });
+  }
+  var root = hdpCardRoot();
   var home = root && root.querySelector('.hdp-home-content');
+  var restoredSlots = draft.cards.slots || {};
+  if (home) {
+    hdpGetHomeSlotWrappers().forEach(function(wrapper) {
+      var id = hdpGetWrapperSlotId(wrapper);
+      if (id && id.indexOf('home.custom.') === 0 && !restoredSlots[id]) {
+        if (wrapper.remove) wrapper.remove();
+        else if (wrapper.parentNode && wrapper.parentNode.removeChild) wrapper.parentNode.removeChild(wrapper);
+      }
+    });
+    Object.keys(restoredSlots).forEach(function(slotId) {
+      if (slotId.indexOf('home.custom.') === 0 && !hdpGetSlotElement(slotId)) {
+        hdpAppendDraftAddedHomeCard(slotId, restoredSlots[slotId], true);
+      }
+    });
+    if (Array.isArray(snapshot.homeOrder) && snapshot.homeOrder.length && home.insertBefore) {
+      var anchor = home.querySelector ? home.querySelector('.hdp-snap-guide') : null;
+      snapshot.homeOrder.forEach(function(slotId) {
+        var wrapper = hdpGetSlotWrapper(slotId);
+        if (wrapper && wrapper.parentNode === home) {
+          home.insertBefore(wrapper, anchor || null);
+        }
+      });
+    }
+  }
+  var seenIds = {};
+  var allCards = hdpCardQueryAll('[data-card-slot]');
+    for (var i = 0; i < allCards.length; i++) {
+      var sid = allCards[i].getAttribute && allCards[i].getAttribute('data-card-slot');
+      if (sid) seenIds[sid] = true;
+    }
+  Object.keys(restoredSlots).forEach(function(sid) { seenIds[sid] = true; });
+  Object.keys(seenIds).forEach(function(sid) {
+    hdpSyncSlotElementFromDraft(sid, restoredSlots[sid]);
+  });
   var layout = hdpEnsureCardLayout();
-  if (home && layout.mode === 'freeform' && window.innerWidth > 639) {
+  if (home && layout.mode === 'freeform' && !hdpIsMobileViewport()) {
     hdpActivateFreeformLayout(home);
   } else if (home) {
     home.setAttribute('data-hdp-layout-mode', 'grid');
@@ -833,7 +989,7 @@ window.hdpUndoCardLayout = function() {
   hdpCardLayoutHistory.redo.push(current);
   hdpApplyCardLayoutSnapshot(previous);
   hdpMarkCardDraftDirty();
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   if (root) {
     hdpSyncCardLayoutHistoryControls(root);
     hdpAnnounceCardLayout(root, '已撤销上一步布局编辑');
@@ -848,7 +1004,7 @@ window.hdpRedoCardLayout = function() {
   if (hdpCardLayoutHistory.undo.length > 50) hdpCardLayoutHistory.undo.shift();
   hdpApplyCardLayoutSnapshot(next);
   hdpMarkCardDraftDirty();
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   if (root) {
     hdpSyncCardLayoutHistoryControls(root);
     hdpAnnounceCardLayout(root, '已重做布局编辑');
@@ -857,7 +1013,7 @@ window.hdpRedoCardLayout = function() {
 
 function hdpMarkCardDraftDirty() {
   if (typeof hdpMarkSettingsDirty === 'function') hdpMarkSettingsDirty();
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   if (root) root.setAttribute('data-card-dirty', 'true');
 }
 
@@ -893,6 +1049,7 @@ function hdpInitCardSlotEditorActions() {
     var toolbarAction = toolbarControl && toolbarControl.getAttribute('data-action');
     if (toolbarAction === 'enter-card-edit' || toolbarAction === 'add-card' || toolbarAction === 'manage-hidden-cards' ||
         toolbarAction === 'toggle-freeform-layout' || toolbarAction === 'toggle-card-snap' || toolbarAction === 'toggle-card-collision-push' || toolbarAction === 'align-card-grid' || toolbarAction === 'auto-arrange-cards' || toolbarAction === 'undo-card-layout' || toolbarAction === 'redo-card-layout' ||
+        toolbarAction === 'preview-viewport' ||
         toolbarAction === 'save-card-edits' || toolbarAction === 'cancel-card-edits') {
       e.preventDefault();
       e.stopPropagation();
@@ -906,6 +1063,7 @@ function hdpInitCardSlotEditorActions() {
       else if (toolbarAction === 'auto-arrange-cards') window.hdpAutoArrangeCards();
       else if (toolbarAction === 'undo-card-layout') window.hdpUndoCardLayout();
       else if (toolbarAction === 'redo-card-layout') window.hdpRedoCardLayout();
+      else if (toolbarAction === 'preview-viewport') window.hdpSetPreviewViewport(toolbarControl.getAttribute('data-viewport') || 'desktop');
       else if (toolbarAction === 'save-card-edits') window.hdpSaveCardEdits();
       else window.hdpCancelCardEdits();
       return;
@@ -925,12 +1083,13 @@ function hdpInitCardSlotEditorActions() {
     else if (action === 'reset') window.hdpResetCardSlot(slotId);
   }, true);
   document.addEventListener('change', function(e) {
-    var layoutInput = e.target && e.target.closest && e.target.closest('[data-card-layout-input]');
+    var rawTarget = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || (e && e.target);
+    var layoutInput = rawTarget && rawTarget.closest && rawTarget.closest('[data-card-layout-input]');
     if (layoutInput && layoutInput.getAttribute('data-card-layout-input') === 'snap-distance') {
       window.hdpSetCardSnapDistance(layoutInput.value);
       return;
     }
-    var geometryInput = e.target && e.target.closest && e.target.closest('[data-card-geometry-field]');
+    var geometryInput = rawTarget && rawTarget.closest && rawTarget.closest('[data-card-geometry-field]');
     if (geometryInput) {
       window.hdpUpdateSelectedCardGeometry();
       return;
@@ -953,9 +1112,9 @@ function hdpInitCardLayoutShortcuts() {
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return;
     var key = String(e.key || '').toLowerCase();
     if (key !== 'z' && key !== 'y') return;
-    var root = document.getElementById('hdp-root');
+    var root = hdpCardRoot();
     if (!root || !root.classList.contains('hdp-root--card-edit')) return;
-    var target = e.target;
+    var target = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
     var tag = String(target && target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || (target && target.isContentEditable)) return;
     if (target && target.closest && target.closest('.hdp-slot-editor-modal')) return;
@@ -966,21 +1125,35 @@ function hdpInitCardLayoutShortcuts() {
   }, true);
 }
 
+function hdpIsHomeViewVisible(home) {
+  if (!home) return false;
+  var view = home.closest ? home.closest('.hdp-view') : null;
+  if (view && view.style && view.style.display === 'none') return false;
+  var width = home.clientWidth || (home.getBoundingClientRect ? home.getBoundingClientRect().width : 0);
+  if (view && width === 0) return false;
+  return true;
+}
+
 window.hdpToggleCardEditMode = function(force) {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   if (!root) return;
   var editing = typeof force === 'boolean' ? force : !root.classList.contains('hdp-root--card-edit');
   var wasEditing = root.classList.contains('hdp-root--card-edit');
   root.classList.toggle('hdp-root--card-edit', editing);
-  var bars = document.querySelectorAll('.hdp-card-edit-bar');
+  var bars = hdpCardQueryAll('.hdp-card-edit-bar');
   for (var i = 0; i < bars.length; i++) bars[i].setAttribute('data-editing', editing ? 'true' : 'false');
   if (editing) {
     hdpInitCardLayoutShortcuts();
     if (!wasEditing) hdpResetCardLayoutHistory(root);
     var home = root.querySelector('.hdp-home-content');
-    if (window.innerWidth > 639 && hdpEnsureCardLayout().mode !== 'freeform') hdpMigrateHomeToFreeform(home);
-    else hdpActivateFreeformLayout(home);
+    if (hdpIsHomeViewVisible(home)) {
+      if (!hdpIsMobileViewport() && hdpEnsureCardLayout().mode !== 'freeform') hdpMigrateHomeToFreeform(home);
+      else hdpActivateFreeformLayout(home);
+    }
   } else {
+    hdpPreviewViewport = 'auto';
+    var exitHome = root.querySelector('.hdp-home-content');
+    if (exitHome && exitHome.removeAttribute) exitHome.removeAttribute('data-hdp-preview-viewport');
     hdpSelectCardSlot(null, root);
   }
   hdpSyncCardLayoutToolbar(root);
@@ -989,7 +1162,7 @@ window.hdpToggleCardEditMode = function(force) {
 };
 
 function hdpGetHomeSlotWrappers() {
-  var home = document.querySelector('.hdp-home-content');
+  var home = hdpCardQuery('.hdp-home-content');
   if (!home) return [];
   return Array.prototype.slice.call(home.children).filter(function(child) {
     return child.classList && child.classList.contains('hdp-bento') && child.querySelector('[data-card-slot]');
@@ -997,7 +1170,7 @@ function hdpGetHomeSlotWrappers() {
 }
 
 function hdpGetSlotElement(slotId) {
-  var cards = document.querySelectorAll('[data-card-slot]');
+  var cards = hdpCardQueryAll('[data-card-slot]');
   for (var i = 0; i < cards.length; i++) {
     if (cards[i].getAttribute('data-card-slot') === String(slotId)) return cards[i];
   }
@@ -1067,7 +1240,7 @@ function hdpPersistSlotGroupOrder(wrappers, markDirty) {
 }
 
 function hdpSetHomeCardDraggable(enabled) {
-  var cards = document.querySelectorAll('.hdp-home-content [data-card-slot]');
+  var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot]');
   var wrappers = [];
   for (var i = 0; i < cards.length; i++) {
     var wrapper = hdpGetSlotWrapperFromElement(cards[i]);
@@ -1086,9 +1259,96 @@ function hdpPersistHomeSlotDomOrder(markDirty) {
   hdpPersistSlotGroupOrder(hdpGetHomeSlotWrappers(), markDirty);
 }
 
+var hdpPreviewViewport = 'auto';
+
+function hdpIsMobileViewport() {
+  if (hdpPreviewViewport === 'mobile') return true;
+  if (hdpPreviewViewport === 'desktop' || hdpPreviewViewport === 'tablet') return false;
+  return window.innerWidth <= 639;
+}
+
 function hdpGetFreeformBreakpoint() {
+  if (hdpPreviewViewport === 'tablet') return 'tablet';
+  if (hdpPreviewViewport === 'desktop') return 'desktop';
   return window.innerWidth <= 1023 ? 'tablet' : 'desktop';
 }
+
+function hdpRecordFreeformCanvasWidth(breakpoint, width) {
+  var safeWidth = Math.round(Number(width) || 0);
+  if (!isFinite(safeWidth) || safeWidth < 320) return;
+  var layout = hdpEnsureCardLayout();
+  if (breakpoint === 'tablet') layout.tablet_canvas_width = Math.min(2048, safeWidth);
+  else layout.canvas_width = Math.min(4096, safeWidth);
+}
+
+function hdpGetAuthoredCanvasWidth(breakpoint) {
+  var layout = hdpEnsureCardLayout();
+  var val = breakpoint === 'tablet' ? layout.tablet_canvas_width : layout.canvas_width;
+  var num = Number(val);
+  return isFinite(num) && num >= 320 ? num : 0;
+}
+
+function hdpScaleFreeformRect(rect, authoredWidth, currentWidth) {
+  var safeCurrent = Math.max(150, Math.round(Number(currentWidth) || 1200));
+  if (!authoredWidth || safeCurrent >= authoredWidth - 24) {
+    return hdpSanitizeFreeformRect(rect, safeCurrent);
+  }
+  var scale = safeCurrent / authoredWidth;
+  var scaledWidth = Math.max(150, Math.min(safeCurrent, Math.round((Number(rect && rect.width) || 300) * scale)));
+  var scaledX = Math.max(0, Math.min(safeCurrent - scaledWidth, Math.round((Number(rect && rect.x) || 0) * scale)));
+  return hdpSanitizeFreeformRect({
+    x: scaledX,
+    y: rect && rect.y,
+    width: scaledWidth,
+    height: rect && rect.height
+  }, safeCurrent);
+}
+
+function hdpSyncFreeformMobileOrder(home) {
+  if (!home) return;
+  var wrappers = hdpGetHomeSlotWrappers();
+  if (!wrappers.length) return;
+  var items = wrappers.map(function(wrapper, index) {
+    var slotId = hdpGetWrapperSlotId(wrapper);
+    var savedDesktop = slotId ? hdpGetSavedFreeformRect(slotId, 'desktop') : null;
+    var savedTablet = slotId ? hdpGetSavedFreeformRect(slotId, 'tablet') : null;
+    var rect = savedDesktop || savedTablet || hdpRectFromWrapper(wrapper, home);
+    return { wrapper: wrapper, slotId: slotId, rect: rect, index: index };
+  });
+  items.sort(function(a, b) {
+    var rowDiff = Math.floor((a.rect.y || 0) / 24) - Math.floor((b.rect.y || 0) / 24);
+    return rowDiff || ((a.rect.x || 0) - (b.rect.x || 0)) || (a.index - b.index);
+  });
+  items.forEach(function(item, orderIdx) {
+    if (!item.slotId) return;
+    hdpEnsureCardSlot(item.slotId).order = orderIdx;
+    if (item.wrapper && item.wrapper.style) item.wrapper.style.order = orderIdx;
+  });
+}
+
+window.hdpSetPreviewViewport = function(mode) {
+  var allowed = ['desktop', 'tablet', 'mobile'];
+  var next = allowed.indexOf(mode) >= 0 ? mode : 'desktop';
+  var root = hdpCardRoot();
+  var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
+  hdpPreviewViewport = next;
+  if (home) {
+    if (next === 'desktop') home.removeAttribute('data-hdp-preview-viewport');
+    else home.setAttribute('data-hdp-preview-viewport', next);
+    if (next === 'mobile') {
+      hdpActiveFreeformBreakpoint = null;
+      home.style.removeProperty('--hdp-freeform-canvas-height');
+      home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
+      hdpSyncFreeformMobileOrder(home);
+    } else if (hdpEnsureCardLayout().mode === 'freeform') {
+      hdpActivateFreeformLayout(home);
+    }
+  }
+  if (root) {
+    hdpSyncCardLayoutToolbar(root);
+    hdpAnnounceCardLayout(root, '已切换为' + (next === 'mobile' ? '手机' : next === 'tablet' ? '平板' : '桌面') + '预览');
+  }
+};
 
 function hdpGetWrapperSlotId(wrapper) {
   var card = wrapper && wrapper.getAttribute && wrapper.getAttribute('data-card-slot')
@@ -1214,12 +1474,13 @@ function hdpUpdateFreeformCanvasHeight(home) {
 var hdpActiveFreeformBreakpoint = null;
 
 function hdpActivateFreeformLayout(home) {
-  if (!home || window.innerWidth <= 639) return;
+  if (!home || hdpIsMobileViewport()) return;
   var layout = hdpEnsureCardLayout();
   if (layout.mode !== 'freeform') return;
   var breakpoint = hdpGetFreeformBreakpoint();
   var alternate = breakpoint === 'desktop' ? 'tablet' : 'desktop';
   var width = Math.max(150, Math.round(home.clientWidth || home.getBoundingClientRect().width || 1200));
+  var authoredWidth = hdpGetAuthoredCanvasWidth(breakpoint);
   var wrappers = hdpGetHomeSlotWrappers();
   var measured = wrappers.map(function(wrapper) {
     return { wrapper: wrapper, slotId: hdpGetWrapperSlotId(wrapper), rect: hdpRectFromWrapper(wrapper, home) };
@@ -1230,7 +1491,7 @@ function hdpActivateFreeformLayout(home) {
     var saved = hdpGetSavedFreeformRect(item.slotId, breakpoint);
     var safe;
     if (saved) {
-      safe = hdpSanitizeFreeformRect(saved, width);
+      safe = authoredWidth ? hdpScaleFreeformRect(saved, authoredWidth, width) : hdpSanitizeFreeformRect(saved, width);
     } else {
       var alternateRect = hdpGetSavedFreeformRect(item.slotId, alternate);
       var alternateWidth = hdpGetAlternateCanvasWidth(width, breakpoint);
@@ -1249,7 +1510,7 @@ function hdpActivateFreeformLayout(home) {
 }
 
 function hdpMigrateHomeToFreeform(home) {
-  if (!home || window.innerWidth <= 639) return;
+  if (!hdpIsHomeViewVisible(home) || hdpIsMobileViewport()) return;
   var breakpoint = hdpGetFreeformBreakpoint();
   var alternate = breakpoint === 'desktop' ? 'tablet' : 'desktop';
   var width = Math.max(150, Math.round(home.clientWidth || home.getBoundingClientRect().width || 1200));
@@ -1263,11 +1524,14 @@ function hdpMigrateHomeToFreeform(home) {
   var alternateWidth = hdpGetAlternateCanvasWidth(width, breakpoint);
   var alternateRects = hdpPackFreeformItems(items, alternateWidth, width);
   hdpEnsureCardLayout().mode = 'freeform';
+  hdpRecordFreeformCanvasWidth(breakpoint, width);
+  hdpRecordFreeformCanvasWidth(alternate, alternateWidth);
   home.setAttribute('data-hdp-layout-mode', 'freeform');
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, item.rect, breakpoint, false, width);
     hdpSetFreeformRect(item.slotId, item.wrapper, alternateRects[item.slotId], alternate, false, alternateWidth);
   });
+  hdpSyncFreeformMobileOrder(home);
   hdpActiveFreeformBreakpoint = breakpoint;
   hdpMarkCardDraftDirty();
   hdpUpdateFreeformCanvasHeight(home);
@@ -1411,13 +1675,18 @@ function hdpAnnounceCardLayout(root, text) {
 }
 
 function hdpSelectCardSlot(slotId, root) {
-  root = root || document.getElementById('hdp-root');
+  root = root || hdpCardRoot();
   hdpSelectedCardSlotId = slotId ? String(slotId) : null;
-  hdpGetHomeSlotWrappers().forEach(function(wrapper) {
-    wrapper.classList.remove('hdp-bento--selected');
-  });
+  if (root && root.querySelectorAll) {
+    var prev = root.querySelectorAll('.hdp-bento--selected');
+    for (var i = 0; i < prev.length; i++) prev[i].classList.remove('hdp-bento--selected');
+  } else {
+    hdpGetHomeSlotWrappers().forEach(function(wrapper) {
+      wrapper.classList.remove('hdp-bento--selected');
+    });
+  }
   var selected = hdpSelectedCardSlotId && hdpGetSlotWrapper(hdpSelectedCardSlotId);
-  if (selected && selected.parentNode && selected.parentNode.classList && selected.parentNode.classList.contains('hdp-home-content')) {
+  if (selected && selected.classList) {
     selected.classList.add('hdp-bento--selected');
   } else if (hdpSelectedCardSlotId) {
     hdpSelectedCardSlotId = null;
@@ -1434,7 +1703,7 @@ function hdpSyncCardGeometryEditor(root) {
   var visible = Boolean(
     hdpSelectedCardSlotId && wrapper && home && wrapper.parentNode === home &&
     root.classList.contains('hdp-root--card-edit') &&
-    home.getAttribute('data-hdp-layout-mode') === 'freeform' && window.innerWidth > 639
+    home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()
   );
   editor.hidden = !visible;
   editor.setAttribute('aria-hidden', visible ? 'false' : 'true');
@@ -1449,7 +1718,7 @@ function hdpSyncCardGeometryEditor(root) {
 }
 
 window.hdpSetCardSnapDistance = function(value) {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var layout = hdpEnsureCardLayout();
   var nextDistance = hdpNormalizeSnapDistance(value);
   if (layout.snap_distance === nextDistance) {
@@ -1463,11 +1732,11 @@ window.hdpSetCardSnapDistance = function(value) {
 };
 
 window.hdpUpdateSelectedCardGeometry = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var home = root && root.querySelector('.hdp-home-content');
   var editor = root && root.querySelector('[data-card-geometry-editor]');
   var wrapper = hdpSelectedCardSlotId && hdpGetSlotWrapper(hdpSelectedCardSlotId);
-  if (!root || !home || !editor || !wrapper || wrapper.parentNode !== home || window.innerWidth <= 639) return;
+  if (!root || !home || !editor || !wrapper || wrapper.parentNode !== home || hdpIsMobileViewport()) return;
   var width = home.clientWidth || home.getBoundingClientRect().width || 1200;
   var current = hdpRectFromWrapper(wrapper, home);
   var candidate = { x: current.x, y: current.y, width: current.width, height: current.height };
@@ -1485,8 +1754,10 @@ window.hdpUpdateSelectedCardGeometry = function() {
   var peers = hdpGetPeerRects(home, wrapper);
   var resolved = hdpResolveFreeformDrop(candidate, peers, width, 12, layout.collision_push);
   var breakpoint = hdpGetFreeformBreakpoint();
+  hdpRecordFreeformCanvasWidth(breakpoint, width);
   var finalRect = hdpSetFreeformRect(hdpSelectedCardSlotId, wrapper, resolved, breakpoint, false, width);
   if (layout.collision_push) hdpPushCollidingPeers(home, wrapper, finalRect, breakpoint, width, 12);
+  hdpSyncFreeformMobileOrder(home);
   hdpUpdateFreeformCanvasHeight(home);
   hdpMarkCardDraftDirty();
   hdpSyncCardGeometryEditor(root);
@@ -1557,14 +1828,22 @@ function hdpSyncCardLayoutToolbar(root) {
     collisionPush.textContent = layout.collision_push ? '推开卡片：开' : '推开卡片：关';
   }
   if (snapDistance && document.activeElement !== snapDistance) snapDistance.value = String(layout.snap_distance);
+  if (root.querySelectorAll) {
+    var activeVp = hdpPreviewViewport === 'auto' ? (window.innerWidth <= 639 ? 'mobile' : window.innerWidth <= 1023 ? 'tablet' : 'desktop') : hdpPreviewViewport;
+    var vpButtons = root.querySelectorAll('[data-action="preview-viewport"]');
+    for (var v = 0; v < vpButtons.length; v++) {
+      var vpMode = vpButtons[v].getAttribute('data-viewport');
+      vpButtons[v].setAttribute('aria-pressed', vpMode === activeVp ? 'true' : 'false');
+    }
+  }
   hdpSyncCardLayoutHistoryControls(root);
   hdpSyncCardGeometryEditor(root);
 }
 
 window.hdpToggleFreeformLayout = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var home = root && root.querySelector('.hdp-home-content');
-  if (!root || !home || window.innerWidth <= 639) return;
+  if (!root || !home || hdpIsMobileViewport()) return;
   var layout = hdpEnsureCardLayout();
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   if (layout.mode === 'freeform') {
@@ -1582,7 +1861,7 @@ window.hdpToggleFreeformLayout = function() {
 };
 
 window.hdpToggleCardSnap = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var layout = hdpEnsureCardLayout();
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   layout.snap_enabled = !layout.snap_enabled;
@@ -1591,7 +1870,7 @@ window.hdpToggleCardSnap = function() {
 };
 
 window.hdpToggleCardCollisionPush = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var layout = hdpEnsureCardLayout();
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   layout.collision_push = !layout.collision_push;
@@ -1629,7 +1908,7 @@ function hdpAlignFreeformRectsToGrid(items, width, gap) {
 }
 
 window.hdpAlignCardsToGrid = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var home = root && root.querySelector('.hdp-home-content');
   if (!home || hdpEnsureCardLayout().mode !== 'freeform') return;
   var breakpoint = hdpGetFreeformBreakpoint();
@@ -1639,17 +1918,19 @@ window.hdpAlignCardsToGrid = function() {
   });
   var aligned = hdpAlignFreeformRectsToGrid(items, width, 12);
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
+  hdpRecordFreeformCanvasWidth(breakpoint, width);
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, aligned[item.slotId], breakpoint, false, width);
   });
+  hdpSyncFreeformMobileOrder(home);
   hdpMarkCardDraftDirty();
   hdpUpdateFreeformCanvasHeight(home);
 };
 
 window.hdpAutoArrangeCards = function() {
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var home = root && root.querySelector('.hdp-home-content');
-  if (!home || window.innerWidth <= 639) return;
+  if (!home || hdpIsMobileViewport()) return;
   if (hdpEnsureCardLayout().mode !== 'freeform') hdpMigrateHomeToFreeform(home);
   var width = home.clientWidth || home.getBoundingClientRect().width;
   var breakpoint = hdpGetFreeformBreakpoint();
@@ -1658,9 +1939,11 @@ window.hdpAutoArrangeCards = function() {
   });
   var packed = hdpPackFreeformItems(items, width, width);
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
+  hdpRecordFreeformCanvasWidth(breakpoint, width);
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, packed[item.slotId], breakpoint, false, width);
   });
+  hdpSyncFreeformMobileOrder(home);
   hdpMarkCardDraftDirty();
   hdpUpdateFreeformCanvasHeight(home);
   hdpSyncCardLayoutToolbar(root);
@@ -1677,7 +1960,7 @@ function hdpInitCardSlotDragging(root) {
       wrapper.classList.remove('hdp-bento--dragging');
       wrapper.classList.remove('hdp-bento--drag-over');
     });
-    var cards = document.querySelectorAll('.hdp-home-content [data-card-slot]');
+    var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot]');
     for (var i = 0; i < cards.length; i++) {
       var wrapper = hdpGetSlotWrapperFromElement(cards[i]);
       if (wrapper) {
@@ -1719,6 +2002,7 @@ function hdpInitCardSlotDragging(root) {
     draggingGroup.forEach(function(wrapper) { wrapper.classList.remove('hdp-bento--drag-over'); });
     if (!target || target === dragging || target.parentNode !== dragging.parentNode) return;
     e.preventDefault();
+    hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
     var rect = target.getBoundingClientRect();
     var after = e.clientY > rect.top + rect.height / 2 || (Math.abs(e.clientY - (rect.top + rect.height / 2)) < 12 && e.clientX > rect.left + rect.width / 2);
     target.parentNode.insertBefore(dragging, after ? target.nextSibling : target);
@@ -1733,12 +2017,13 @@ function hdpInitCardSlotDragging(root) {
   var pointerDragging = null;
   var pointerHandle = null;
   var pointerMoved = false;
+  var pointerDragHistory = null;
   var pointerResize = null;
   var pointerFreeform = null;
   root.addEventListener('pointerdown', function(e) {
     if (!root.classList.contains('hdp-root--card-edit')) return;
     var selectedWrapper = hdpFindSlotWrapperFromTarget(e.target);
-    if (selectedWrapper && selectedWrapper.parentNode && selectedWrapper.parentNode.classList && selectedWrapper.parentNode.classList.contains('hdp-home-content')) {
+    if (selectedWrapper) {
       hdpSelectCardSlot(hdpGetWrapperSlotId(selectedWrapper), root);
     }
     var handle = hdpClosestCardEditControl(e);
@@ -1753,7 +2038,7 @@ function hdpInitCardSlotDragging(root) {
         wrapper.parentNode.getAttribute('data-hdp-layout-mode') === 'freeform') {
       freeformHome = wrapper.parentNode;
     }
-    if (freeformHome && window.innerWidth > 639) {
+    if (freeformHome && !hdpIsMobileViewport()) {
       var freeformSlotId = handle.getAttribute('data-slot-id') || hdpGetWrapperSlotId(wrapper);
       var freeformRect = hdpRectFromWrapper(wrapper, freeformHome);
       pointerFreeform = {
@@ -1824,6 +2109,7 @@ function hdpInitCardSlotDragging(root) {
     draggingGroup = hdpGetSlotGroupWrappers(wrapper);
     pointerHandle = handle;
     pointerMoved = false;
+    pointerDragHistory = hdpSnapshotCardLayout();
     wrapper.classList.add('hdp-bento--dragging');
     if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -1914,6 +2200,8 @@ function hdpInitCardSlotDragging(root) {
       hdpShowSnapGuides(freeform.home, null, null);
       hdpUpdateFreeformCanvasHeight(freeform.home);
       if (freeform.moved) {
+        hdpRecordFreeformCanvasWidth(freeform.breakpoint, freeform.width);
+        hdpSyncFreeformMobileOrder(freeform.home);
         hdpPushCardLayoutHistory(freeform.historySnapshot);
         hdpMarkCardDraftDirty();
       }
@@ -1936,10 +2224,14 @@ function hdpInitCardSlotDragging(root) {
       try { pointerHandle.releasePointerCapture(e.pointerId); } catch(err) {}
     }
     pointerDragging.classList.remove('hdp-bento--dragging');
-    if (pointerMoved) hdpPersistSlotGroupOrder(draggingGroup, true);
+    if (pointerMoved) {
+      if (pointerDragHistory) hdpPushCardLayoutHistory(pointerDragHistory);
+      hdpPersistSlotGroupOrder(draggingGroup, true);
+    }
     pointerDragging = null;
     pointerHandle = null;
     pointerMoved = false;
+    pointerDragHistory = null;
     draggingGroup = [];
   }
   root.addEventListener('pointerup', finishPointerDrag);
@@ -1962,7 +2254,7 @@ function hdpInitCardSlotDragging(root) {
     var deltaX = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     var deltaY = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
 
-    if (home && home.getAttribute('data-hdp-layout-mode') === 'freeform' && window.innerWidth > 639) {
+    if (home && home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()) {
       var width = home.clientWidth || home.getBoundingClientRect().width || 1200;
       var height = home.clientHeight || home.getBoundingClientRect().height || 320;
       var current = hdpRectFromWrapper(wrapper, home);
@@ -1984,8 +2276,10 @@ function hdpInitCardSlotDragging(root) {
         : hdpSnapFreeformRect(candidate, peers, width, layout.snap_enabled, layout.snap_distance, height);
       var resolved = hdpResolveFreeformDrop(snapped.rect, peers, width, 12, layout.collision_push);
       var breakpoint = hdpGetFreeformBreakpoint();
+      hdpRecordFreeformCanvasWidth(breakpoint, width);
       var finalRect = hdpSetFreeformRect(slotId, wrapper, resolved, breakpoint, false, width);
       if (layout.collision_push) hdpPushCollidingPeers(home, wrapper, finalRect, breakpoint, width, 12);
+      hdpSyncFreeformMobileOrder(home);
       hdpShowSnapGuides(home, snapped.guideX, snapped.guideY);
       clearTimeout(home.__hdpKeyboardGuideTimer);
       home.__hdpKeyboardGuideTimer = setTimeout(function() { hdpShowSnapGuides(home, null, null); }, 500);
@@ -2024,10 +2318,19 @@ function hdpInitCardSlotDragging(root) {
 window.hdpSetCardSlotSize = function(slotId, size) {
   var allowed = ['sm', 'md', 'lg', 'wide', 'tall'];
   var safeSize = allowed.indexOf(size) >= 0 ? size : 'md';
+  var wrapper = hdpGetSlotWrapper(slotId);
+  if (wrapper && wrapper.classList && !wrapper._hdpInitialSize) {
+    for (var i = 0; i < allowed.length; i++) {
+      if (wrapper.classList.contains('hdp-bento--' + allowed[i])) {
+        wrapper._hdpInitialSize = allowed[i];
+        break;
+      }
+    }
+  }
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   var slot = hdpEnsureCardSlot(slotId);
   slot.size = safeSize;
   hdpMarkCardDraftDirty();
-  var wrapper = hdpGetSlotWrapper(slotId);
   if (wrapper) {
     wrapper.setAttribute('data-card-slot-size', safeSize);
     if (wrapper.classList && wrapper.classList.contains('hdp-bento')) {
@@ -2038,6 +2341,7 @@ window.hdpSetCardSlotSize = function(slotId, size) {
 };
 
 window.hdpSetCardSlotGridSpan = function(slotId, columns, rows) {
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   var slot = hdpEnsureCardSlot(slotId);
   var currentColumns = parseInt(slot.grid_columns, 10);
   var currentRows = parseInt(slot.grid_rows, 10);
@@ -2067,22 +2371,25 @@ window.hdpMoveCardSlot = function(slotId, delta) {
   var current = wrappers[index];
   var targetWrapper = wrappers[target];
   if (!current.parentNode) return;
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   current.parentNode.insertBefore(current, delta > 0 ? targetWrapper.nextSibling : targetWrapper);
   hdpPersistSlotGroupOrder(wrappers, true);
 };
 
 window.hdpHideCardSlot = function(slotId) {
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   hdpEnsureCardSlot(slotId).enabled = false;
   hdpMarkCardDraftDirty();
-  var card = document.querySelector('[data-card-slot="' + slotId + '"]');
+  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
   if (card) card.classList.add('hdp-card-slot--draft-hidden');
   if (typeof hdpShowToast === 'function') hdpShowToast('卡片已隐藏，保存后生效', 'info');
 };
 
 window.hdpResetCardSlot = function(slotId) {
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   var draft = hdpGetCardEditDraft();
   if (draft.cards && draft.cards.slots) delete draft.cards.slots[slotId];
-  var card = document.querySelector('[data-card-slot="' + slotId + '"]');
+  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
   if (String(slotId).indexOf('home.custom.') === 0) {
     var wrapper = hdpGetSlotWrapperFromElement(card);
     if (wrapper && wrapper.remove) wrapper.remove();
@@ -2102,6 +2409,7 @@ window.hdpRestoreHiddenCardSlot = function(slotId) {
   var slots = draft.cards && draft.cards.slots;
   var slot = slots && slots[slotId];
   if (String(slotId).indexOf('home.custom.') === 0 && slot) {
+    hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
     delete slot.enabled;
     var card = hdpGetSlotElement(slotId);
     if (card) card.classList.remove('hdp-card-slot--draft-hidden');
@@ -2281,17 +2589,22 @@ function hdpBuildDraftAddedCardControls(slotId) {
 }
 
 function hdpAppendDraftAddedHomeCard(slotId, slot) {
-  var home = document.querySelector('.hdp-home-content');
+  var isRestore = arguments.length > 2 && arguments[2] === true;
+  var home = hdpCardQuery('.hdp-home-content');
   if (!home || !document.createElement) return;
   var wrapper = document.createElement('div');
-  wrapper.className = 'hdp-bento hdp-bento--lg';
+  var sizeClass = (slot && slot.size) ? slot.size : 'lg';
+  wrapper.className = 'hdp-bento hdp-bento--' + sizeClass;
   wrapper.setAttribute('data-hdp-bento-custom', 'true');
-  wrapper.style.setProperty('--hdp-bento-column-span', slot.grid_columns || 2);
-  wrapper.style.setProperty('--hdp-bento-tablet-column-span', Math.min(slot.grid_columns || 2, 2));
-  wrapper.style.setProperty('--hdp-bento-row-span', slot.grid_rows || 2);
-  wrapper.innerHTML = '<div class="hdp-card-slot hdp-card-slot--default hdp-card-slot--draft-added" data-card-slot="' + hdpEscapeSlotText(slotId) + '" data-card-custom="false" data-card-slot-size="lg">' +
-    hdpBuildDraftAddedCardControls(slotId) + hdpBuildDraftAddedCardPreview(slot) + '</div>';
-  home.appendChild(wrapper);
+  wrapper.style.setProperty('--hdp-bento-column-span', (slot && slot.grid_columns) || 2);
+  wrapper.style.setProperty('--hdp-bento-tablet-column-span', Math.min((slot && slot.grid_columns) || 2, 2));
+  wrapper.style.setProperty('--hdp-bento-row-span', (slot && slot.grid_rows) || 2);
+  wrapper.innerHTML = '<div class="hdp-card-slot hdp-card-slot--default hdp-card-slot--draft-added" data-card-slot="' + hdpEscapeSlotText(slotId) + '" data-card-custom="false" data-card-slot-size="' + hdpEscapeSlotText(sizeClass) + '">' +
+    hdpBuildDraftAddedCardControls(slotId) + hdpBuildDraftAddedCardPreview(slot || {}) + '</div>';
+  var guide = home.querySelector ? home.querySelector('.hdp-snap-guide') : null;
+  if (guide && home.insertBefore) home.insertBefore(wrapper, guide);
+  else home.appendChild(wrapper);
+  if (isRestore) return;
   hdpPersistHomeSlotDomOrder();
   if (home.getAttribute('data-hdp-layout-mode') !== 'freeform' || window.innerWidth <= 639) {
     wrapper.draggable = true;
@@ -2372,34 +2685,42 @@ window.hdpOpenAddCard = function() {
     var eventPath = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
     if (e.target === modal || eventPath[0] === modal || action === 'close') { close(); return; }
     if (action !== 'create') return;
-    var slotId = hdpNextCustomHomeSlotId();
-    var slot = hdpEnsureCardSlot(slotId);
-    slot.kind = kind.value;
-    slot.title = String(modal.querySelector('#hdp-add-card-title').value || '').trim().slice(0, 80);
-    slot.grid_columns = Math.max(1, Math.min(4, Math.round(Number(modal.querySelector('#hdp-add-card-columns').value) || 2)));
-    slot.grid_rows = Math.max(1, Math.min(6, Math.round(Number(modal.querySelector('#hdp-add-card-rows').value) || 2)));
-    slot.order = hdpGetHomeSlotWrappers().length;
-    if (kind.value === 'custom') {
-      slot.yaml = hdpGetSlotTemplate('blank', slotId);
-    } else if (kind.value === 'domain') {
-      var domain = String(modal.querySelector('#hdp-add-card-domain').value || '').trim().toLowerCase();
-      if (!/^[a-z_][a-z0-9_]*$/.test(domain)) {
+    var createHistory = hdpSnapshotCardLayout();
+    var nextKind = kind.value;
+    var nextDomain = '';
+    var nextEntityId = '';
+    if (nextKind === 'domain') {
+      nextDomain = String(modal.querySelector('#hdp-add-card-domain').value || '').trim().toLowerCase();
+      if (!/^[a-z_][a-z0-9_]*$/.test(nextDomain)) {
         if (typeof hdpShowToast === 'function') hdpShowToast('请选择有效的设备类别', 'error');
         return;
       }
-      slot.domain = domain;
-    } else {
-      var entityId = String(modal.querySelector('#hdp-add-card-entity').value || '').trim().toLowerCase();
-      if (!/^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/.test(entityId)) {
+    } else if (nextKind === 'entity') {
+      nextEntityId = String(modal.querySelector('#hdp-add-card-entity').value || '').trim().toLowerCase();
+      if (!/^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/.test(nextEntityId)) {
         if (typeof hdpShowToast === 'function') hdpShowToast('请输入有效的实体 ID，例如 climate.living_room', 'error');
         return;
       }
       var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
-      if (!hass || !hass.states || !hass.states[entityId]) {
+      if (!hass || !hass.states || !hass.states[nextEntityId]) {
         if (typeof hdpShowToast === 'function') hdpShowToast('未找到该实体，请从列表选择现有设备', 'error');
         return;
       }
-      slot.entity_id = entityId;
+    }
+    hdpPushCardLayoutHistory(createHistory);
+    var slotId = hdpNextCustomHomeSlotId();
+    var slot = hdpEnsureCardSlot(slotId);
+    slot.kind = nextKind;
+    slot.title = String(modal.querySelector('#hdp-add-card-title').value || '').trim().slice(0, 80);
+    slot.grid_columns = Math.max(1, Math.min(4, Math.round(Number(modal.querySelector('#hdp-add-card-columns').value) || 2)));
+    slot.grid_rows = Math.max(1, Math.min(6, Math.round(Number(modal.querySelector('#hdp-add-card-rows').value) || 2)));
+    slot.order = hdpGetHomeSlotWrappers().length;
+    if (nextKind === 'custom') {
+      slot.yaml = hdpGetSlotTemplate('blank', slotId);
+    } else if (nextKind === 'domain') {
+      slot.domain = nextDomain;
+    } else {
+      slot.entity_id = nextEntityId;
     }
     hdpMarkCardDraftDirty();
     hdpAppendDraftAddedHomeCard(slotId, slot);
@@ -2435,7 +2756,7 @@ window.hdpOpenHiddenCardSlots = function() {
   document.body.appendChild(modal);
   var close = hdpBindCardSlotModal(modal, modal.querySelector('[data-action="close"]'));
   modal.addEventListener('click', function(e) {
-    var target = e.target;
+    var target = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
     if (target === modal || (target && target.getAttribute && target.getAttribute('data-action') === 'close')) {
       close();
       return;
@@ -2447,34 +2768,83 @@ window.hdpOpenHiddenCardSlots = function() {
   });
 };
 
+function hdpCommitCardSlotBackground(slotId, rawUrl, themeFromImage) {
+  var trimmed = String(rawUrl || '').trim();
+  var safeUrl = hdpSafeSlotImageUrl(trimmed);
+  if (trimmed && !safeUrl) {
+    if (typeof hdpShowToast === 'function') hdpShowToast('背景图片地址无效，请使用 HTTP(S)、/local/ 或相对路径', 'error');
+    return false;
+  }
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
+  var slot = hdpEnsureCardSlot(slotId);
+  slot.background_image_url = safeUrl;
+  slot.theme_from_image = Boolean(slot.background_image_url) && Boolean(themeFromImage);
+  hdpMarkCardDraftDirty();
+  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
+  hdpApplySlotBackgroundDOM(card, slot);
+  return true;
+}
+
 window.hdpEditCardSlotBackground = function(slotId) {
   var slot = hdpEnsureCardSlot(slotId);
   var current = slot.background_image_url || '';
-  var url = prompt('输入卡片背景图片 URL（留空清除）', current);
-  if (url === null) return;
-  var rawUrl = String(url || '').trim();
-  var safeUrl = hdpSafeSlotImageUrl(rawUrl);
-  if (rawUrl && !safeUrl) {
-    if (typeof hdpShowToast === 'function') hdpShowToast('背景图片地址无效，请使用 HTTP(S)、/local/ 或相对路径', 'error');
+  var currentTheme = slot.theme_from_image === true;
+  if (typeof document === 'undefined' || !document.createElement || !document.body) {
+    var url = prompt('输入卡片背景图片 URL（留空清除）', current);
+    if (url === null) return;
+    var rawUrl = String(url || '').trim();
+    var safeUrl = hdpSafeSlotImageUrl(rawUrl);
+    if (rawUrl && !safeUrl) {
+      if (typeof hdpShowToast === 'function') hdpShowToast('背景图片地址无效，请使用 HTTP(S)、/local/ 或相对路径', 'error');
+      return;
+    }
+    var useTheme = Boolean(safeUrl) && confirm('是否根据图片自动调整该卡片强调色？');
+    hdpCommitCardSlotBackground(slotId, safeUrl, useTheme);
     return;
   }
-  slot.background_image_url = safeUrl;
-  slot.theme_from_image = Boolean(slot.background_image_url) && confirm('是否根据图片自动调整该卡片强调色？');
-  hdpMarkCardDraftDirty();
-  var card = document.querySelector('[data-card-slot="' + slotId + '"]');
-  if (!card) return;
-  if (slot.background_image_url) {
-    card.classList.add('hdp-card-slot--image');
-    card.classList.toggle('hdp-card-slot--theme-image', slot.theme_from_image === true);
-    card.style.setProperty('--hdp-slot-bg-image', 'url(' + hdpSafeSlotImageUrl(slot.background_image_url) + ')');
-    hdpClearCardSlotImageTheme(card);
-    if (slot.theme_from_image === true) hdpApplyCardSlotImageThemes(card);
-  } else {
-    card.classList.remove('hdp-card-slot--image');
-    card.classList.remove('hdp-card-slot--theme-image');
-    card.style.removeProperty('--hdp-slot-bg-image');
-    hdpClearCardSlotImageTheme(card);
-  }
+  hdpDismissExistingCardSlotModals();
+  var modal = document.createElement('div');
+  modal.id = 'hdp-bg-card-modal';
+  modal.className = 'hdp-slot-editor-modal';
+  if (typeof hdpApplyThemeVarsToOverlay === 'function') hdpApplyThemeVarsToOverlay(modal);
+  modal.innerHTML =
+    '<div class="hdp-slot-editor-dialog hdp-add-card-dialog" role="dialog" aria-modal="true" aria-label="设置卡片背景">' +
+      '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">设置卡片背景</div><button type="button" data-action="close" aria-label="关闭">×</button></div>' +
+      '<label class="hdp-add-card-field">背景图片地址（留空清除）<input id="hdp-bg-card-url" type="text" placeholder="/local/hass-dashboard-pro/bg.jpg 或 https://..." /></label>' +
+      '<label class="hdp-bg-check-row"><input id="hdp-bg-card-theme" type="checkbox" />根据图片自动调整该卡片强调色</label>' +
+      '<div class="hdp-slot-editor-error" id="hdp-bg-card-error"></div>' +
+      '<div class="hdp-slot-editor-actions"><button type="button" data-action="clear">清除背景</button><span></span><button type="button" data-action="close">取消</button><button type="button" class="hdp-primary" data-action="apply">应用</button></div>' +
+    '</div>';
+  hdpPrepareCardSlotModal(modal);
+  document.body.appendChild(modal);
+  var urlInput = modal.querySelector('#hdp-bg-card-url');
+  var themeInput = modal.querySelector('#hdp-bg-card-theme');
+  var errorEl = modal.querySelector('#hdp-bg-card-error');
+  if (urlInput) urlInput.value = current;
+  if (themeInput) themeInput.checked = currentTheme;
+  var close = hdpBindCardSlotModal(modal, urlInput);
+  modal.addEventListener('click', function(e) {
+    var control = hdpClosestCardSlotModalAction(e, modal);
+    var action = control && control.getAttribute('data-action');
+    var eventPath = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
+    if (e.target === modal || eventPath[0] === modal || action === 'close') { close(); return; }
+    if (action === 'clear') {
+      hdpCommitCardSlotBackground(slotId, '', false);
+      if (typeof hdpShowToast === 'function') hdpShowToast('背景已清除，保存后生效', 'info');
+      close();
+      return;
+    }
+    if (action === 'apply') {
+      var val = urlInput ? urlInput.value : '';
+      var ok = hdpCommitCardSlotBackground(slotId, val, themeInput ? themeInput.checked : false);
+      if (!ok) {
+        if (errorEl) errorEl.textContent = '背景图片地址无效，请使用 HTTP(S)、/local/ 或相对路径';
+        return;
+      }
+      if (typeof hdpShowToast === 'function') hdpShowToast('卡片背景已暂存，保存后生效', 'success');
+      close();
+    }
+  });
 };
 
 window.hdpEditCardSlotYAML = function(slotId) {
@@ -2519,7 +2889,7 @@ function hdpOpenSlotEditor(slotId, yaml) {
   };
   textarea.addEventListener('input', schedulePreview);
   modal.addEventListener('click', function(e) {
-    var target = e.target;
+    var target = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
     var action = target && target.getAttribute && target.getAttribute('data-action');
     var template = target && target.getAttribute && target.getAttribute('data-template');
     if (target === modal || action === 'close') close();
@@ -2530,12 +2900,14 @@ function hdpOpenSlotEditor(slotId, yaml) {
     }
     if (action === 'preview') hdpPreviewSlotYaml(textarea.value, modal);
     if (action === 'clear') {
+      hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
       hdpEnsureCardSlot(slotId).yaml = '';
       hdpMarkCardDraftDirty();
       close();
     }
     if (action === 'save') {
       if (!hdpPreviewSlotYaml(textarea.value, modal)) return;
+      hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
       hdpEnsureCardSlot(slotId).yaml = textarea.value;
       hdpMarkCardDraftDirty();
       if (typeof hdpShowToast === 'function') hdpShowToast('自定义卡片已暂存，保存后生效', 'success');
@@ -2939,10 +3311,10 @@ function hdpClearCardSlotImageTheme(card) {
 }
 
 function hdpApplyCardSlotImageThemes(scope) {
-  var root = scope && scope.matches && scope.matches('.hdp-card-slot--theme-image') ? scope : document;
-  var cards = root.matches && root.matches('.hdp-card-slot--theme-image')
+  var root = scope && scope.matches && scope.matches('.hdp-card-slot--theme-image') ? scope : null;
+  var cards = root
     ? [root]
-    : Array.prototype.slice.call(root.querySelectorAll('.hdp-card-slot--theme-image'));
+    : Array.prototype.slice.call(hdpCardQueryAll('.hdp-card-slot--theme-image'));
   cards.forEach(function(card) {
     var raw = card.style.getPropertyValue('--hdp-slot-bg-image') || '';
     var url = raw.replace(/^url\\((.*)\\)$/i, '$1').replace(/^["']|["']$/g, '').trim();
@@ -3001,6 +3373,8 @@ window.hdpSaveCardEdits = function() {
   }
   try {
     localStorage.setItem('hdp_config', JSON.stringify(hdpGetCardEditDraft()));
+    localStorage.setItem('hdp_config_pending_sync', 'true');
+    localStorage.setItem('hdp_config_local_override_at', String(Date.now()));
   } catch(e) {}
   location.reload();
 };
@@ -3017,7 +3391,7 @@ window.hdpCancelCardEdits = function() {
 function hdpInitCardSlotRuntime() {
   hdpApplyCardSlotImageThemes();
   if (typeof document.getElementById !== 'function') return;
-  var root = document.getElementById('hdp-root');
+  var root = hdpCardRoot();
   var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
   if (home) hdpActivateFreeformLayout(home);
   if (root) hdpSyncCardLayoutToolbar(root);
@@ -3034,18 +3408,16 @@ if (window.addEventListener) {
     clearTimeout(hdpFreeformResizeTimer);
     hdpFreeformResizeTimer = setTimeout(function() {
       if (typeof document.getElementById !== 'function') return;
-      var root = document.getElementById('hdp-root');
+      var root = hdpCardRoot();
       var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
-      if (!home) return;
-      if (window.innerWidth <= 639) {
+      if (!hdpIsHomeViewVisible(home)) return;
+      if (hdpIsMobileViewport()) {
         hdpActiveFreeformBreakpoint = null;
         home.style.removeProperty('--hdp-freeform-canvas-height');
         home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
         return;
       }
-      if (hdpEnsureCardLayout().mode === 'freeform' && hdpActiveFreeformBreakpoint !== hdpGetFreeformBreakpoint()) {
-        hdpActivateFreeformLayout(home);
-      } else if (hdpEnsureCardLayout().mode === 'freeform') {
+      if (hdpEnsureCardLayout().mode === 'freeform') {
         hdpActivateFreeformLayout(home);
       }
     }, 80);

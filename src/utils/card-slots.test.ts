@@ -1685,4 +1685,384 @@ window.testClearCardSlotImageTheme = hdpClearCardSlotImageTheme;`,
 
     expect(resolved).toBe(control);
   });
+
+  it('does not migrate or overwrite the hidden home layout when editing another page', () => {
+    const draft: any = {
+      cards: {
+        layout: { mode: 'grid' },
+        slots: {
+          'home.summary': { grid_columns: 2, grid_rows: 2 },
+        },
+      },
+    };
+    let dirtyCalls = 0;
+    const hiddenHomeView = { style: { display: 'none' } };
+    const home = {
+      clientWidth: 0,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+      closest: (selector: string) => selector === '.hdp-view' ? hiddenHomeView : null,
+      setAttribute: () => {},
+      style: { setProperty: () => {}, removeProperty: () => {} },
+      children: [],
+    };
+    const rootClasses = new Set<string>();
+    const root = {
+      classList: {
+        contains: (name: string) => rootClasses.has(name),
+        toggle: (name: string, force?: boolean) => {
+          const enabled = force == null ? !rootClasses.has(name) : force;
+          if (enabled) rootClasses.add(name); else rootClasses.delete(name);
+        },
+      },
+      querySelector: (selector: string) => selector === '.hdp-home-content' ? home : null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    };
+    const documentStub = {
+      readyState: 'loading',
+      addEventListener: () => {},
+      getElementById: (id: string) => id === 'hdp-root' ? root : null,
+      querySelector: (selector: string) => selector === '.hdp-home-content' ? home : null,
+      querySelectorAll: () => [],
+    };
+    const windowStub: Record<string, any> = {
+      innerWidth: 1440,
+      hdpGetSettingsDraft: () => draft,
+      hdpMarkSettingsDirty: () => { dirtyCalls += 1; },
+    };
+    new Function(
+      'window',
+      'document',
+      'localStorage',
+      'Image',
+      'prompt',
+      'confirm',
+      'location',
+      'setTimeout',
+      'clearTimeout',
+      generateCardSlotEditorJS(),
+    )(
+      windowStub,
+      documentStub,
+      { getItem: () => null, setItem: () => {} },
+      function ImageStub() {},
+      () => null,
+      () => false,
+      { reload: () => {} },
+      setTimeout,
+      clearTimeout,
+    );
+
+    windowStub.hdpToggleCardEditMode(true);
+
+    expect(draft.cards.layout.mode).toBe('grid');
+    expect(draft.cards.slots['home.summary'].freeform).toBeUndefined();
+    expect(dirtyCalls).toBe(0);
+  });
+
+  it('supports full undo and redo across grid spans, hiding, background changes, and custom card deletion', () => {
+    const draft: any = {
+      cards: {
+        layout: { mode: 'grid', snap_enabled: true, snap_distance: 10, collision_push: true },
+        slots: {
+          'home.summary': { size: 'lg' },
+          'home.custom.demo': { kind: 'domain', domain: 'light', title: 'Lights', grid_columns: 2, grid_rows: 2, order: 1 },
+        },
+      },
+    };
+    const createMockNode = (slotId: string, sizeClass = 'lg') => {
+      const cardClasses = new Set<string>(['hdp-card-slot']);
+      const wrapperClasses = new Set<string>(['hdp-bento', `hdp-bento--${sizeClass}`]);
+      const styleMap = new Map<string, string>();
+      const wrapperAttrs = new Map<string, string>();
+      const card: any = {
+        slotId,
+        classList: {
+          add: (c: string) => cardClasses.add(c),
+          remove: (c: string) => cardClasses.delete(c),
+          toggle: (c: string, force?: boolean) => { const on = force ?? !cardClasses.has(c); if (on) cardClasses.add(c); else cardClasses.delete(c); },
+          contains: (c: string) => cardClasses.has(c),
+        },
+        style: {
+          setProperty: (k: string, v: string) => styleMap.set(k, v),
+          removeProperty: (k: string) => styleMap.delete(k),
+        },
+        getAttribute: (name: string) => name === 'data-card-slot' ? slotId : null,
+        removeAttribute: () => {},
+        matches: (sel: string) => sel === '[data-card-slot]',
+        querySelectorAll: () => [],
+      };
+      const wrapper: any = {
+        slotId,
+        card,
+        parentNode: null as any,
+        classList: {
+          add: (c: string) => wrapperClasses.add(c),
+          remove: (c: string) => wrapperClasses.delete(c),
+          contains: (c: string) => wrapperClasses.has(c),
+        },
+        style: {
+          order: '',
+          setProperty: (k: string, v: string) => styleMap.set(k, String(v)),
+          removeProperty: (k: string) => styleMap.delete(k),
+        },
+        setAttribute: (k: string, v: string) => wrapperAttrs.set(k, v),
+        removeAttribute: (k: string) => wrapperAttrs.delete(k),
+        getAttribute: (k: string) => wrapperAttrs.get(k) ?? null,
+        querySelector: (sel: string) => sel === '[data-card-slot]' ? card : null,
+        closest: () => null,
+        remove: () => {
+          const idx = home.children.indexOf(wrapper);
+          if (idx >= 0) home.children.splice(idx, 1);
+          wrapper.parentNode = null;
+        },
+      };
+      card.parentNode = wrapper;
+      card.closest = (sel: string) => sel === '.hdp-bento' ? wrapper : null;
+      return { wrapper, card, cardClasses, wrapperClasses, styleMap };
+    };
+
+    const summary = createMockNode('home.summary', 'lg');
+    const custom = createMockNode('home.custom.demo', 'lg');
+    const home: any = {
+      children: [summary.wrapper, custom.wrapper],
+      getAttribute: (name: string) => name === 'data-hdp-layout-mode' ? 'grid' : null,
+      setAttribute: () => {},
+      style: { setProperty: () => {}, removeProperty: () => {} },
+      querySelector: () => null,
+      appendChild: (node: any) => {
+        node.parentNode = home;
+        if (!home.children.includes(node)) home.children.push(node);
+        return node;
+      },
+      insertBefore: (node: any) => {
+        const idx = home.children.indexOf(node);
+        if (idx >= 0) home.children.splice(idx, 1);
+        node.parentNode = home;
+        home.children.push(node);
+        return node;
+      },
+    };
+    summary.wrapper.parentNode = home;
+    custom.wrapper.parentNode = home;
+
+    const createdNodes: any[] = [];
+    const root = {
+      classList: { contains: () => true, toggle: () => {} },
+      setAttribute: () => {},
+      querySelector: (sel: string) => sel === '.hdp-home-content' ? home : null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    };
+    const allCards = () => home.children.map((w: any) => w.card || w.querySelector('[data-card-slot]')).filter(Boolean);
+    const documentStub: any = {
+      readyState: 'loading',
+      addEventListener: () => {},
+      getElementById: (id: string) => id === 'hdp-root' ? root : null,
+      querySelector: (sel: string) => {
+        if (sel === '.hdp-home-content') return home;
+        const m = sel.match(/\[data-card-slot="([^"]+)"\]/);
+        if (m) return allCards().find((c: any) => c.getAttribute('data-card-slot') === m[1]) || null;
+        return null;
+      },
+      querySelectorAll: (sel: string) => {
+        if (sel === '[data-card-slot]' || sel === '.hdp-home-content [data-card-slot]') return allCards();
+        return [];
+      },
+      createElement: () => {
+        const created = createMockNode('home.custom.demo', 'lg');
+        createdNodes.push(created);
+        return created.wrapper;
+      },
+    };
+    const windowStub: Record<string, any> = {
+      innerWidth: 1440,
+      hdpGetSettingsDraft: () => draft,
+    };
+    new Function(
+      'window',
+      'document',
+      'localStorage',
+      'Image',
+      'prompt',
+      'confirm',
+      'location',
+      'setTimeout',
+      'clearTimeout',
+      generateCardSlotEditorJS(),
+    )(
+      windowStub,
+      documentStub,
+      { getItem: () => null, setItem: () => {} },
+      function ImageStub() {},
+      () => '/local/bg.jpg',
+      () => false,
+      { reload: () => {} },
+      setTimeout,
+      clearTimeout,
+    );
+
+    // 1. Grid span change -> undo restores
+    windowStub.hdpSetCardSlotGridSpan('home.summary', 4, 3);
+    expect(draft.cards.slots['home.summary'].grid_columns).toBe(4);
+    expect(draft.cards.slots['home.summary'].grid_rows).toBe(3);
+
+    // 2. Hide card -> undo unhides
+    windowStub.hdpHideCardSlot('home.summary');
+    expect(draft.cards.slots['home.summary'].enabled).toBe(false);
+    expect(summary.cardClasses.has('hdp-card-slot--draft-hidden')).toBe(true);
+
+    // 3. Background change -> undo removes background
+    windowStub.hdpEditCardSlotBackground('home.summary');
+    expect(draft.cards.slots['home.summary'].background_image_url).toBe('/local/bg.jpg');
+    expect(summary.cardClasses.has('hdp-card-slot--image')).toBe(true);
+
+    // 4. Delete custom card -> undo restores custom slot & DOM wrapper, redo removes cleanly
+    windowStub.hdpResetCardSlot('home.custom.demo');
+    expect(draft.cards.slots['home.custom.demo']).toBeUndefined();
+    expect(home.children).toHaveLength(1);
+
+    windowStub.hdpUndoCardLayout();
+    expect(draft.cards.slots['home.custom.demo']).toBeDefined();
+    expect(home.children).toHaveLength(2);
+    expect(createdNodes).toHaveLength(1);
+
+    windowStub.hdpRedoCardLayout();
+    expect(draft.cards.slots['home.custom.demo']).toBeUndefined();
+    expect(home.children).toHaveLength(1);
+
+    // Undo back through delete -> background -> hide -> span
+    windowStub.hdpUndoCardLayout();
+    windowStub.hdpUndoCardLayout();
+    expect(draft.cards.slots['home.summary'].background_image_url).toBeUndefined();
+    expect(summary.cardClasses.has('hdp-card-slot--image')).toBe(false);
+
+    windowStub.hdpUndoCardLayout();
+    expect(draft.cards.slots['home.summary'].enabled).toBeUndefined();
+    expect(summary.cardClasses.has('hdp-card-slot--draft-hidden')).toBe(false);
+
+    windowStub.hdpUndoCardLayout();
+    expect(draft.cards.slots['home.summary'].grid_columns).toBeUndefined();
+    expect(draft.cards.slots['home.summary'].grid_rows).toBeUndefined();
+  });
+
+  it('scales freeform rects proportionally on narrower screens, syncs mobile reading order, and switches preview viewports', () => {
+    const css = getCardSlotCSS();
+    expect(css).toContain('.hdp-bento--selected > .hdp-card-slot > .hdp-slot-edit-panel');
+    expect(css).toContain('.hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle');
+
+    const draft: any = {
+      cards: {
+        layout: { mode: 'freeform', snap_enabled: true, snap_distance: 10, collision_push: true, canvas_width: 1600 },
+        slots: {
+          a: { freeform: { desktop: { x: 800, y: 200, width: 400, height: 180 }, tablet: { x: 0, y: 0, width: 320, height: 160 } } },
+          b: { freeform: { desktop: { x: 0, y: 20, width: 400, height: 180 }, tablet: { x: 340, y: 0, width: 320, height: 160 } } },
+        },
+      },
+    };
+    const makeWrapper = (slotId: string) => {
+      const styles = new Map<string, string>();
+      const attrs = new Map<string, string>();
+      const card: any = {
+        getAttribute: (name: string) => name === 'data-card-slot' ? slotId : null,
+      };
+      const wrapper: any = {
+        slotId,
+        styles,
+        attrs,
+        classList: { contains: (c: string) => c === 'hdp-bento', add: () => {}, remove: () => {} },
+        style: {
+          order: '',
+          setProperty: (k: string, v: string) => styles.set(k, v),
+          removeProperty: (k: string) => styles.delete(k),
+        },
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+        querySelector: (sel: string) => sel === '[data-card-slot]' ? card : null,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 180 }),
+      };
+      card.parentNode = wrapper;
+      return wrapper;
+    };
+    const wA = makeWrapper('a');
+    const wB = makeWrapper('b');
+    const homeAttrs = new Map<string, string>([['data-hdp-layout-mode', 'freeform']]);
+    const home: any = {
+      clientWidth: 1000,
+      children: [wA, wB],
+      setAttribute: (k: string, v: string) => homeAttrs.set(k, v),
+      getAttribute: (k: string) => homeAttrs.get(k) ?? null,
+      removeAttribute: (k: string) => homeAttrs.delete(k),
+      style: { setProperty: () => {}, removeProperty: () => {} },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 600 }),
+    };
+    wA.parentNode = home;
+    wB.parentNode = home;
+    const vpBtns = ['desktop', 'tablet', 'mobile'].map(mode => {
+      const attrs: Record<string, string> = { 'data-viewport': mode, 'aria-pressed': mode === 'desktop' ? 'true' : 'false' };
+      return {
+        mode,
+        attrs,
+        getAttribute: (k: string) => attrs[k] ?? null,
+        setAttribute: (k: string, v: string) => { attrs[k] = v; },
+      };
+    });
+    const root: any = {
+      classList: { contains: () => true, toggle: () => {} },
+      querySelector: (sel: string) => sel === '.hdp-home-content' ? home : null,
+      querySelectorAll: (sel: string) => sel === '[data-action="preview-viewport"]' ? vpBtns : [],
+      addEventListener: () => {},
+    };
+    const documentStub: any = {
+      readyState: 'complete',
+      addEventListener: () => {},
+      getElementById: (id: string) => id === 'hdp-root' ? root : null,
+      querySelector: (sel: string) => sel === '.hdp-home-content' ? home : null,
+      querySelectorAll: () => [],
+    };
+    const windowStub: Record<string, any> = {
+      innerWidth: 1200,
+      hdpGetSettingsDraft: () => draft,
+    };
+    new Function(
+      'window',
+      'document',
+      'localStorage',
+      'Image',
+      'prompt',
+      'confirm',
+      'location',
+      'setTimeout',
+      'clearTimeout',
+      generateCardSlotEditorJS(),
+    )(
+      windowStub,
+      documentStub,
+      { getItem: () => null, setItem: () => {} },
+      function ImageStub() {},
+      () => null,
+      () => false,
+      { reload: () => {} },
+      setTimeout,
+      clearTimeout,
+    );
+
+    // 1000 / 1600 = 0.625 scale: a.x 800->500, a.width 400->250; stored draft remains untouched!
+    expect(wA.styles.get('--hdp-ff-x')).toBe('500px');
+    expect(wA.styles.get('--hdp-ff-width')).toBe('250px');
+    expect(draft.cards.slots.a.freeform.desktop).toEqual({ x: 800, y: 200, width: 400, height: 180 });
+
+    // Switch preview to tablet -> sets attribute and updates button aria-pressed
+    windowStub.hdpSetPreviewViewport('tablet');
+    expect(homeAttrs.get('data-hdp-preview-viewport')).toBe('tablet');
+    expect(vpBtns[1].attrs['aria-pressed']).toBe('true');
+
+    // Switch preview to mobile -> syncs reading order (b is at y=20 before a at y=200)
+    windowStub.hdpSetPreviewViewport('mobile');
+    expect(homeAttrs.get('data-hdp-preview-viewport')).toBe('mobile');
+    expect(draft.cards.slots.b.order).toBe(0);
+    expect(draft.cards.slots.a.order).toBe(1);
+    expect(wB.style.order).toBe(0);
+    expect(wA.style.order).toBe(1);
+  });
 });

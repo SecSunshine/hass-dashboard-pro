@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardConfigToHTML } from './blueprint-parser';
+import { cardConfigToHTML, parseBlueprintYAML, parseCardYAML } from './blueprint-parser';
 
 function getScopeSelector(html: string): string {
   const token = html.match(/data-blueprint-scope="([a-z0-9-]+)"/)?.[1];
@@ -201,5 +201,56 @@ describe('blueprint parser rendering', () => {
     expect(html).toContain(`${scope} .responsive-row`);
     expect(html).not.toMatch(/\{\s*\.responsive-(?:tile|row)\b/);
     expect(html).not.toContain('.bp-html-card :host');
+  });
+
+  it('parses single-line HTML values ending in > and YAML block chomping indicators', () => {
+    const inlineCard = parseCardYAML('type: custom:html-pro-card\ncontent: <div>Hi</div>');
+    expect(inlineCard?.type).toBe('custom:html-pro-card');
+    expect(inlineCard?.content).toBe('<div>Hi</div>');
+
+    const chompedCard = parseCardYAML('type: custom:html-pro-card\ncontent: |-\n  <span>Hello</span>');
+    expect(chompedCard?.type).toBe('custom:html-pro-card');
+    expect(chompedCard?.content).toBe('<span>Hello</span>');
+  });
+
+  it('parses YAML block lists, inline arrays, folded scalars, and 2-space inputs', () => {
+    const def = parseBlueprintYAML([
+      'meta:',
+      '  name: Multi Sensor',
+      '  version: 2.0.0',
+      'inputs:',
+      '  room_light:',
+      '    name: Room Light',
+      '    type: entity-picker',
+      '    domain: light',
+      '    default: light.bedroom',
+      'card:',
+      '  type: entities',
+      '  title: >-',
+      '    Room',
+      '    Overview',
+      '  tags: [home, night, 3]',
+      '  entities:',
+      '    - light.bedroom',
+      '    - entity: sensor.bedroom_temp',
+      '      name: Temperature',
+      '    - entity: switch.fan',
+      '      secondary_info: last-changed',
+    ].join('\n'));
+
+    expect(def.meta.name).toBe('Multi Sensor');
+    expect(def.meta.inputs.room_light).toEqual({
+      name: 'Room Light',
+      type: 'entity-picker',
+      domain: 'light',
+      default: 'light.bedroom',
+    });
+    expect(def.card.title).toBe('Room Overview');
+    expect(def.card.tags).toEqual(['home', 'night', 3]);
+    expect(def.card.entities).toEqual([
+      'light.bedroom',
+      { entity: 'sensor.bedroom_temp', name: 'Temperature' },
+      { entity: 'switch.fan', secondary_info: 'last-changed' },
+    ]);
   });
 });

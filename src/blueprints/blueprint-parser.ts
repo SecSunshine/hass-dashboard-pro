@@ -74,6 +74,8 @@ function parseMeta(lines: string[]): BlueprintMeta {
 
   let inMeta = false;
   let inInputs = false;
+  let inputsIndent = -1;
+  let inputKeyIndent = -1;
   let currentInputKey = '';
   let currentInput: Partial<BlueprintInput> = {};
 
@@ -87,53 +89,55 @@ function parseMeta(lines: string[]): BlueprintMeta {
     if (line.match(/^meta:/)) { inMeta = true; inInputs = false; continue; }
     if (line.match(/^card:/)) { inMeta = false; inInputs = false; break; }
 
-    if (!inMeta) continue;
-
     const indent = getIndent(line);
 
-    // inputs: subsection
+    // inputs: subsection (under meta: or at top-level)
     if (line.trim() === 'inputs:') {
       inInputs = true;
+      inputsIndent = indent;
+      inputKeyIndent = -1;
       continue;
     }
 
+    if (!inMeta && !inInputs) continue;
+
     if (inInputs) {
-      // Input key (indent level 4)
-      if (indent === 4 && line.trim().endsWith(':')) {
-        // Save previous input
-        if (currentInputKey && currentInput.name) {
-          meta.inputs[currentInputKey] = currentInput as BlueprintInput;
-        }
-        currentInputKey = line.trim().replace(/:$/, '');
-        currentInput = { name: currentInputKey, type: 'text-field' };
-        continue;
-      }
-
-      // Input properties (indent level 6+)
-      if (indent >= 6 && currentInputKey) {
-        const [key, val] = parseKeyValue(line.trim());
-        switch (key) {
-          case 'name': currentInput.name = val; break;
-          case 'description': currentInput.description = val; break;
-          case 'type': currentInput.type = val as BlueprintInputType; break;
-          case 'default': currentInput.default = parseDefaultValue(val); break;
-          case 'domain': currentInput.domain = val; break;
-        }
-        continue;
-      }
-
-      // End of inputs (back to meta level)
-      if (indent <= 2) {
+      // End of inputs when indent returns to or below inputs: level
+      if (indent <= inputsIndent) {
         if (currentInputKey && currentInput.name) {
           meta.inputs[currentInputKey] = currentInput as BlueprintInput;
         }
         currentInputKey = '';
         currentInput = {};
         inInputs = false;
+        inputKeyIndent = -1;
+      } else {
+        if (inputKeyIndent === -1 && line.trim().endsWith(':')) {
+          inputKeyIndent = indent;
+        }
+        if (indent === inputKeyIndent && line.trim().endsWith(':')) {
+          if (currentInputKey && currentInput.name) {
+            meta.inputs[currentInputKey] = currentInput as BlueprintInput;
+          }
+          currentInputKey = line.trim().replace(/:$/, '');
+          currentInput = { name: currentInputKey, type: 'text-field' };
+          continue;
+        }
+        if (inputKeyIndent !== -1 && indent > inputKeyIndent && currentInputKey) {
+          const [key, val] = parseKeyValue(line.trim());
+          switch (key) {
+            case 'name': currentInput.name = val; break;
+            case 'description': currentInput.description = val; break;
+            case 'type': currentInput.type = val as BlueprintInputType; break;
+            case 'default': currentInput.default = parseDefaultValue(val); break;
+            case 'domain': currentInput.domain = val; break;
+          }
+          continue;
+        }
       }
     }
 
-    if (!inInputs) {
+    if (!inInputs && inMeta) {
       const [key, val] = parseKeyValue(line.trim());
       switch (key) {
         case 'name': meta.name = val; break;
@@ -183,13 +187,24 @@ function parseCard(lines: string[]): LovelaceCardConfig {
   return parseSimpleYAMLObject(cardLines);
 }
 
+function peekNextYAMLLine(lines: string[], startIndex: number): { indent: number; trimmed: string } | null {
+  for (let j = startIndex; j < lines.length; j++) {
+    const trimmed = lines[j].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    return { indent: getIndent(lines[j]), trimmed };
+  }
+  return null;
+}
+
 /**
  * Parse simple YAML key-value lines into an object.
- * Handles: strings, numbers, booleans, simple nested objects, and multi-line strings (|).
+ * Handles: strings, numbers, booleans, inline/block lists, nested objects, and multi-line strings (| / >).
  */
 function parseSimpleYAMLObject(lines: string[]): LovelaceCardConfig {
   const result: Record<string, unknown> = {};
-  const stack: Array<{ obj: Record<string, unknown>; indent: number }> = [{ obj: result, indent: -1 }];
+  const stack: Array<{ container: Record<string, unknown> | unknown[]; indent: number; isArray: boolean }> = [
+    { container: result, indent: -1, isArray: false },
+  ];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -197,17 +212,63 @@ function parseSimpleYAMLObject(lines: string[]): LovelaceCardConfig {
 
     const indent = getIndent(line);
     const trimmed = line.trim();
+    const isListItem = trimmed === '-' || trimmed.startsWith('- ');
 
     // Pop stack to find parent at correct indent level
-    while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
-      stack.pop();
+    while (stack.length > 1) {
+      const top = stack[stack.length - 1];
+      if (isListItem && top.isArray && top.indent === indent) break;
+      if (top.indent >= indent) stack.pop();
+      else break;
     }
-    const parent = stack[stack.length - 1].obj;
+    const parentFrame = stack[stack.length - 1];
 
-    // Check for multi-line string indicator
-    if (trimmed.endsWith('|') || trimmed.endsWith('>')) {
-      const key = trimmed.replace(/[|>]\s*$/, '').trim().replace(/:$/, '').trim();
-      const isFolded = trimmed.endsWith('>');
+    // Block list item (- scalar or - key: value)
+    if (isListItem && parentFrame.isArray && Array.isArray(parentFrame.container)) {
+      const itemText = trimmed === '-' ? '' : trimmed.slice(2).trim();
+      if (!itemText) {
+        const itemObj: Record<string, unknown> = {};
+        parentFrame.container.push(itemObj);
+        stack.push({ container: itemObj, indent, isArray: false });
+        continue;
+      }
+      const itemColon = !itemText.startsWith('<') && !itemText.startsWith('"') && !itemText.startsWith("'")
+        ? itemText.indexOf(':')
+        : -1;
+      const itemKey = itemColon > 0 ? itemText.slice(0, itemColon).trim() : '';
+      if (itemKey && /^[a-zA-Z0-9_-]+$/.test(itemKey)) {
+        const itemRawVal = itemText.slice(itemColon + 1).trim();
+        const itemObj: Record<string, unknown> = {};
+        parentFrame.container.push(itemObj);
+        stack.push({ container: itemObj, indent: indent + 1, isArray: false });
+        if (itemRawVal === '') {
+          const next = peekNextYAMLLine(lines, i + 1);
+          if (next && (next.trimmed === '-' || next.trimmed.startsWith('- ')) && next.indent >= indent + 2) {
+            const nestedArr: unknown[] = [];
+            itemObj[itemKey] = nestedArr;
+            stack.push({ container: nestedArr, indent: indent + 2, isArray: true });
+          } else {
+            const nestedObj: Record<string, unknown> = {};
+            itemObj[itemKey] = nestedObj;
+            stack.push({ container: nestedObj, indent: indent + 2, isArray: false });
+          }
+        } else {
+          itemObj[itemKey] = parseYAMLValue(itemRawVal);
+        }
+      } else {
+        parentFrame.container.push(parseYAMLValue(itemText));
+      }
+      continue;
+    }
+
+    if (parentFrame.isArray) continue;
+    const parent = parentFrame.container as Record<string, unknown>;
+
+    // Check for multi-line string indicator (| literal or > folded, with optional chomping)
+    const blockMatch = trimmed.match(/^([^:]+):\s*([|>])[-+]?\s*$/);
+    if (blockMatch) {
+      const key = blockMatch[1].trim();
+      const isFolded = blockMatch[2] === '>';
       const blockLines: string[] = [];
       let blockIndent = -1;
 
@@ -228,16 +289,25 @@ function parseSimpleYAMLObject(lines: string[]): LovelaceCardConfig {
       continue;
     }
 
-    const [key, val] = parseKeyValue(trimmed);
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx === -1) continue;
+    const key = trimmed.substring(0, colonIdx).trim();
+    const rawVal = trimmed.substring(colonIdx + 1).trim();
     if (!key) continue;
 
-    if (val === '' || val === undefined) {
-      // This is a nested object
-      const child: Record<string, unknown> = {};
-      parent[key] = child;
-      stack.push({ obj: child, indent });
+    if (rawVal === '') {
+      const next = peekNextYAMLLine(lines, i + 1);
+      if (next && (next.trimmed === '-' || next.trimmed.startsWith('- ')) && next.indent >= indent) {
+        const childArr: unknown[] = [];
+        parent[key] = childArr;
+        stack.push({ container: childArr, indent, isArray: true });
+      } else {
+        const child: Record<string, unknown> = {};
+        parent[key] = child;
+        stack.push({ container: child, indent, isArray: false });
+      }
     } else {
-      parent[key] = parseYAMLValue(val);
+      parent[key] = parseYAMLValue(rawVal);
     }
   }
 
@@ -665,12 +735,19 @@ function parseKeyValue(line: string): [string, string] {
 }
 
 function parseYAMLValue(val: string): unknown {
-  if (val === 'true') return true;
-  if (val === 'false') return false;
-  if (val === 'null' || val === '~') return null;
-  if (/^-?\d+$/.test(val)) return parseInt(val, 10);
-  if (/^-?\d+\.\d+$/.test(val)) return parseFloat(val);
-  return val.replace(/^["']|["']$/g, '');
+  const trimmed = val.trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    const inner = trimmed.slice(1, -1).trim();
+    if (!inner) return [];
+    return inner.split(',').map(item => parseYAMLValue(item.trim()));
+  }
+  const unquoted = trimmed.replace(/^["']|["']$/g, '');
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (trimmed === 'null' || trimmed === '~') return null;
+  if (/^-?\d+$/.test(trimmed)) return parseInt(trimmed, 10);
+  if (/^-?\d+\.\d+$/.test(trimmed)) return parseFloat(trimmed);
+  return unquoted;
 }
 
 function parseDefaultValue(val: string): string | number | boolean {

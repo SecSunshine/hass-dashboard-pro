@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { generateCardSlotEditorJS, getCardSlotCSS } from '../src/utils/card-slots';
+import { generateBentoCSS } from '../src/utils/bento-layout';
 
 type LayoutRect = { x: number; y: number; width: number; height: number };
 
@@ -21,6 +22,8 @@ function card(slotId: string): string {
       <article class="hdp-card-slot" data-card-slot="${slotId}">
         <div class="hdp-slot-edit-panel">
           <button type="button" data-card-edit-action="drag" data-slot-id="${slotId}" aria-label="拖动 ${slotId}">拖</button>
+          <button type="button" data-card-edit-action="background" data-slot-id="${slotId}" aria-label="背景 ${slotId}">背景</button>
+          <button type="button" data-card-edit-action="hide" data-slot-id="${slotId}" aria-label="隐藏 ${slotId}">隐藏</button>
         </div>
         <strong>${slotId}</strong>
         ${['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map(edge =>
@@ -42,6 +45,7 @@ async function mountLayout(page: Page, width: number) {
     <html lang="zh-CN">
       <head>
         <meta charset="utf-8">
+        <style>${generateBentoCSS()}</style>
         <style>${getCardSlotCSS()}</style>
         <style>
           * { box-sizing: border-box; }
@@ -84,6 +88,11 @@ async function mountLayout(page: Page, width: number) {
             <button type="button" data-action="auto-arrange-cards">自动整理</button>
             <button type="button" data-action="undo-card-layout" aria-label="撤销布局" aria-keyshortcuts="Control+Z Meta+Z" disabled>↶</button>
             <button type="button" data-action="redo-card-layout" aria-label="重做布局" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled>↷</button>
+            <div class="hdp-viewport-switcher" role="group" aria-label="视口预览">
+              <button type="button" data-action="preview-viewport" data-viewport="desktop" aria-pressed="true">桌面</button>
+              <button type="button" data-action="preview-viewport" data-viewport="tablet" aria-pressed="false">平板</button>
+              <button type="button" data-action="preview-viewport" data-viewport="mobile" aria-pressed="false">手机</button>
+            </div>
             <label>吸附 <input type="number" min="0" max="40" step="1" data-card-layout-input="snap-distance"></label>
             <div data-card-geometry-editor hidden>
               <span data-card-geometry-label></span>
@@ -308,5 +317,52 @@ test('drags, snaps, pushes collisions, resizes and runs layout tools', async ({ 
       expect(overlaps).toBe(false);
     }
   }
+  expect(browserErrors).toEqual([]);
+});
+
+test('switches preview viewports, keeps selected controls visible for touch, and edits background via themed modal with full undo', async ({ page }) => {
+  const browserErrors = await mountLayout(page, 1440);
+
+  // Tap/click a card (without hovering over its panel) -> selected card reveals edit panel & resize handles
+  const firstCard = page.locator('[data-card-slot="first"]');
+  await firstCard.click({ position: { x: 10, y: 120 } });
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.hdp-bento--selected [data-card-slot="first"]')).toBeVisible();
+  await expect(firstCard.locator('.hdp-slot-edit-panel')).toHaveCSS('opacity', '1');
+  await expect(firstCard.locator('.hdp-slot-resize-handle[data-resize-edge="se"]')).toHaveCSS('opacity', '1');
+
+  // Preview switcher: tablet & mobile
+  await page.locator('[data-action="preview-viewport"][data-viewport="tablet"]').click();
+  await expect(page.locator('.hdp-home-content')).toHaveAttribute('data-hdp-preview-viewport', 'tablet');
+  await expect(page.locator('[data-action="preview-viewport"][data-viewport="tablet"]')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('[data-action="preview-viewport"][data-viewport="mobile"]').click();
+  await expect(page.locator('.hdp-home-content')).toHaveAttribute('data-hdp-preview-viewport', 'mobile');
+  const mobileRects = await renderedRects(page);
+  expect(mobileRects.every(r => r.position !== 'absolute')).toBe(true);
+
+  await page.locator('[data-action="preview-viewport"][data-viewport="desktop"]').click();
+  await expect(page.locator('.hdp-home-content')).not.toHaveAttribute('data-hdp-preview-viewport', /.+/);
+
+  // Themed background modal (zero native prompt/confirm) + undo/redo
+  await firstCard.locator('[data-card-edit-action="background"]').click();
+  const bgModal = page.locator('#hdp-bg-card-modal');
+  await expect(bgModal).toBeVisible();
+  await bgModal.locator('#hdp-bg-card-url').fill('javascript:alert(1)');
+  await bgModal.locator('[data-action="apply"]').click();
+  await expect(bgModal.locator('#hdp-bg-card-error')).toContainText('背景图片地址无效');
+  await bgModal.locator('#hdp-bg-card-url').fill('/local/room.jpg');
+  await bgModal.locator('[data-action="apply"]').click();
+  await expect(bgModal).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__draft.cards.slots.first.background_image_url)).toBe('/local/room.jpg');
+
+  // Hide card and undo both hide & background
+  await firstCard.locator('[data-card-edit-action="hide"]').click();
+  expect(await page.evaluate(() => (window as any).__draft.cards.slots.first.enabled)).toBe(false);
+  await page.locator('[data-action="undo-card-layout"]').click();
+  expect(await page.evaluate(() => (window as any).__draft.cards.slots.first.enabled)).toBeUndefined();
+  await page.locator('[data-action="undo-card-layout"]').click();
+  expect(await page.evaluate(() => (window as any).__draft.cards.slots.first.background_image_url)).toBeUndefined();
+
   expect(browserErrors).toEqual([]);
 });

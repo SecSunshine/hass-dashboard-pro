@@ -177,4 +177,81 @@ describe('blueprint gallery rendering', () => {
 
     expect(calls).toEqual(['built-in', 'modal:url', 'edit:weather', 'check:weather', 'remove:weather', 'close', 'confirm']);
   });
+
+  it('renders typed entity/area/boolean/number/icon pickers in input editor and saves typed values', () => {
+    const fieldsRoot = { innerHTML: '' };
+    const modal = { classList: { add: () => {}, remove: () => {} } };
+    const savedUpdates: Array<{ id: string; inputs: Record<string, unknown> }> = [];
+    const mockFields = [
+      { type: 'text', value: 'light.living', getAttribute: (k: string) => ({ 'data-input-key': 'lamp', 'data-input-type': 'entity-picker' })[k] ?? null },
+      { type: 'select-one', value: 'living', getAttribute: (k: string) => ({ 'data-input-key': 'room', 'data-input-type': 'area-picker' })[k] ?? null },
+      { type: 'checkbox', checked: true, value: 'on', getAttribute: (k: string) => ({ 'data-input-key': 'enabled', 'data-input-type': 'boolean' })[k] ?? null },
+      { type: 'number', value: '24.5', getAttribute: (k: string) => ({ 'data-input-key': 'target', 'data-input-type': 'number' })[k] ?? null },
+    ];
+    const windowStub = {} as any;
+    const documentStub = {
+      getElementById: (id: string) => {
+        if (id === 'bp-import-modal') return modal;
+        if (id === 'bp-input-fields') return fieldsRoot;
+        return { style: {}, textContent: '', value: '' };
+      },
+      querySelectorAll: (sel: string) => sel === '#bp-input-fields [data-input-key]' ? mockFields : [],
+      addEventListener: () => {},
+    };
+    const hassStub = {
+      states: {
+        'light.living': { entity_id: 'light.living', state: 'on', attributes: { friendly_name: 'Living Light' } },
+        'switch.fan': { entity_id: 'switch.fan', state: 'off', attributes: { friendly_name: 'Fan' } },
+      },
+      areas: {
+        living: { area_id: 'living', name: '客厅' },
+        bedroom: { area_id: 'bedroom', name: '卧室' },
+      },
+    };
+    const code = generateBlueprintModalJS() + '\nreturn window;';
+    const runtime = new Function(
+      'window', 'document', 'alert', 'confirm', 'location', 'Promise',
+      'hdpFindHass', 'hdpBlueprintLoad', 'hdpBlueprintParseMeta', 'hdpBlueprintImportURL', 'hdpBlueprintImportYAML',
+      'hdpBlueprintAdd', 'hdpBlueprintUpdateInputs', 'hdpBlueprintRemove', 'hdpBlueprintCheckUpdate',
+      'hdpBlueprintResolveCard', 'hdpBlueprintSave', code,
+    )(
+      windowStub, documentStub, () => {}, () => true, { reload: () => {} }, Promise,
+      () => hassStub,
+      () => [{ id: 'bp1', name: 'Demo', blueprint_yaml: 'meta:\n  name: Demo', inputs: { lamp: 'light.living', room: 'living', enabled: true, target: 22 } }],
+      () => ({
+        inputs: {
+          lamp: { name: 'Main Light', type: 'entity-picker', domain: 'light' },
+          room: { name: 'Room', type: 'area-picker' },
+          enabled: { name: 'Enable', type: 'boolean' },
+          target: { name: 'Target', type: 'number' },
+          icon: { name: 'Icon', type: 'icon-picker' },
+        },
+      }),
+      () => {}, () => null, () => {},
+      (id: string, inputs: Record<string, unknown>) => { savedUpdates.push({ id, inputs }); },
+      () => {}, () => {}, () => ({}), () => Promise.resolve([]),
+    );
+
+    runtime.hdpShowInputEditor('bp1');
+
+    expect(fieldsRoot.innerHTML).toContain('data-input-type="entity-picker" list="bp-ent-list-lamp"');
+    expect(fieldsRoot.innerHTML).toContain('<option value="light.living">Living Light (light.living)</option>');
+    expect(fieldsRoot.innerHTML).not.toContain('switch.fan');
+    expect(fieldsRoot.innerHTML).toContain('<select name="hdp_blueprint_room" class="bp-modal-input" data-input-key="room" data-input-type="area-picker">');
+    expect(fieldsRoot.innerHTML).toContain('<option value="living" selected>客厅</option>');
+    expect(fieldsRoot.innerHTML).toContain('type="checkbox" name="hdp_blueprint_enabled" data-input-key="enabled" data-input-type="boolean" checked');
+    expect(fieldsRoot.innerHTML).toContain('type="number" step="any" name="hdp_blueprint_target"');
+    expect(fieldsRoot.innerHTML).toContain('id="bp-icons-datalist"');
+
+    runtime.hdpSaveInputEditor();
+    expect(savedUpdates).toEqual([{
+      id: 'bp1',
+      inputs: {
+        lamp: 'light.living',
+        room: 'living',
+        enabled: true,
+        target: 24.5,
+      },
+    }]);
+  });
 });

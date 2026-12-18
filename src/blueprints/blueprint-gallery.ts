@@ -402,6 +402,23 @@ export function buildImportModalHTML(): string {
     color: var(--hdp-text-muted);
     overflow-wrap: anywhere;
   }
+  .bp-bool-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hdp-text);
+    cursor: pointer;
+    min-height: 36px;
+  }
+  .bp-bool-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--hdp-primary);
+    cursor: pointer;
+  }
   @media (max-width: 480px) {
     .bp-modal-overlay { padding: 12px; }
     .bp-modal {
@@ -483,6 +500,10 @@ export function generateBlueprintModalJS(): string {
   }
 
   function hdpModalElement(id) {
+    if (typeof window.hdpById === 'function') {
+      var found = window.hdpById(id);
+      if (found) return found;
+    }
     return document.getElementById(id);
   }
 
@@ -537,29 +558,47 @@ export function generateBlueprintModalJS(): string {
     if (modal) modal.classList.remove('bp-modal-overlay--active');
   };
 
+  function hdpModalNotify(msg, type) {
+    if (typeof window.hdpNotify === 'function') { window.hdpNotify(msg, type); return; }
+    if (typeof hdpShowToast === 'function') { hdpShowToast(msg, type || 'info'); return; }
+    if (typeof alert === 'function') alert(msg);
+  }
+
+  function hdpModalConfirm(opts, onConfirm) {
+    if (typeof window.hdpOpenDialog === 'function' && window.hdpOpenDialog({
+      kind: 'confirm',
+      title: opts.title || '请确认',
+      message: opts.message || '',
+      confirmText: opts.confirmText || '确定',
+      danger: Boolean(opts.danger),
+      onConfirm: onConfirm
+    })) return;
+    if (typeof confirm === 'function' && confirm(opts.message || opts.title)) onConfirm();
+  }
+
   window.hdpConfirmImport = function() {
     if (currentMode === 'url') {
       var url = hdpModalValue('bp-url-input').trim();
-      if (!url) { alert('请输入 URL'); return; }
+      if (!url) { hdpModalNotify('请输入 URL', 'error'); return; }
       hdpBlueprintImportURL(url, function(page, err) {
         if (page) {
           window.hdpCloseImportModal();
-          alert('蓝图 "' + page.name + '" 导入成功！');
+          hdpModalNotify('蓝图 "' + page.name + '" 导入成功！', 'success');
           hdpShowBlueprintView(page.id);
           // Re-render gallery in settings
           window.hdpRefreshBlueprintGallery();
         } else {
-          alert('导入失败: ' + (err || '未知错误'));
+          hdpModalNotify('导入失败: ' + (err || '未知错误'), 'error');
         }
       });
     } else if (currentMode === 'paste') {
       var yaml = hdpModalValue('bp-yaml-input').trim();
-      if (!yaml) { alert('请粘贴 YAML 内容'); return; }
+      if (!yaml) { hdpModalNotify('请粘贴 YAML 内容', 'error'); return; }
       var page = hdpBlueprintImportYAML(yaml);
       if (page) {
         hdpBlueprintAdd(page);
         window.hdpCloseImportModal();
-        alert('蓝图 "' + page.name + '" 导入成功！');
+        hdpModalNotify('蓝图 "' + page.name + '" 导入成功！', 'success');
         hdpShowBlueprintView(page.id);
         window.hdpRefreshBlueprintGallery();
       }
@@ -587,22 +626,77 @@ export function generateBlueprintModalJS(): string {
     hdpSetModalText('bp-modal-title', '编辑: ' + page.name);
     hdpSetModalText('bp-modal-confirm', '保存');
 
-    // Build input fields
+    // Build typed input fields (entity-picker, area-picker, boolean, number, icon-picker, text-field)
     var meta = hdpBlueprintParseMeta(page.blueprint_yaml);
     var fieldsHTML = '';
     var inputs = page.inputs || {};
+    var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
+    var states = (hass && hass.states) ? hass.states : {};
+    var areas = (hass && hass.areas) ? hass.areas : {};
+    var allEntityIds = Object.keys(states).sort();
+    var allAreaIds = Object.keys(areas).sort(function(a, b) {
+      return String((areas[a] && areas[a].name) || a).localeCompare(String((areas[b] && areas[b].name) || b));
+    });
+    var hasIconPicker = false;
 
     for (var key in meta.inputs) {
       if (!meta.inputs.hasOwnProperty(key)) continue;
       var inp = meta.inputs[key];
-      var val = inputs[key] !== undefined ? inputs[key] : (inp['default'] || '');
+      var val = inputs[key] !== undefined ? inputs[key] : (inp['default'] !== undefined ? inp['default'] : '');
       var safeKey = hdpEscapeAttribute(key);
+      var inputType = inp.type || 'text-field';
+      var controlHTML = '';
+
+      if (inputType === 'entity-picker') {
+        var domainFilter = inp.domain ? String(inp.domain).trim().toLowerCase() : '';
+        var listId = 'bp-ent-list-' + hdpSafeDomIdSegment(key);
+        var optsHTML = '';
+        for (var eIdx = 0; eIdx < allEntityIds.length; eIdx++) {
+          var eid = allEntityIds[eIdx];
+          if (domainFilter && eid.split('.')[0] !== domainFilter) continue;
+          var st = states[eid];
+          var fname = st && st.attributes && st.attributes.friendly_name ? String(st.attributes.friendly_name) : '';
+          var labelText = fname && fname !== eid ? (fname + ' (' + eid + ')') : eid;
+          optsHTML += '<option value="' + hdpEscapeAttribute(eid) + '">' + hdpEscapeHTML(labelText) + '</option>';
+        }
+        controlHTML = '<input type="text" name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" data-input-type="entity-picker" list="' + listId + '" value="' + hdpEscapeAttribute(val) + '" placeholder="' + hdpEscapeAttribute(domainFilter ? (domainFilter + '.* 实体 ID') : '搜索或输入实体 ID') + '" />' +
+          '<datalist id="' + listId + '">' + optsHTML + '</datalist>';
+      } else if (inputType === 'area-picker') {
+        var areaOpts = '<option value="">请选择区域...</option>';
+        var matchedArea = false;
+        for (var aIdx = 0; aIdx < allAreaIds.length; aIdx++) {
+          var aid = allAreaIds[aIdx];
+          var aname = (areas[aid] && areas[aid].name) || aid;
+          var sel = String(val) === aid ? ' selected' : '';
+          if (sel) matchedArea = true;
+          areaOpts += '<option value="' + hdpEscapeAttribute(aid) + '"' + sel + '>' + hdpEscapeHTML(aname) + '</option>';
+        }
+        if (val && !matchedArea) {
+          areaOpts += '<option value="' + hdpEscapeAttribute(val) + '" selected>' + hdpEscapeHTML(String(val)) + '</option>';
+        }
+        controlHTML = '<select name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" data-input-type="area-picker">' + areaOpts + '</select>';
+      } else if (inputType === 'boolean') {
+        var isChecked = val === true || val === 'true';
+        controlHTML = '<label class="bp-bool-row"><input type="checkbox" name="hdp_blueprint_' + safeKey + '" data-input-key="' + safeKey + '" data-input-type="boolean"' + (isChecked ? ' checked' : '') + ' /><span>启用</span></label>';
+      } else if (inputType === 'number') {
+        controlHTML = '<input type="number" step="any" name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" data-input-type="number" value="' + hdpEscapeAttribute(val) + '" placeholder="' + safeKey + '" />';
+      } else if (inputType === 'icon-picker') {
+        hasIconPicker = true;
+        controlHTML = '<input type="text" name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" data-input-type="icon-picker" list="bp-icons-datalist" value="' + hdpEscapeAttribute(val) + '" placeholder="mdi:home" />';
+      } else {
+        controlHTML = '<input type="text" name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" data-input-type="text-field" value="' + hdpEscapeAttribute(val) + '" placeholder="' + safeKey + '" />';
+      }
 
       fieldsHTML += '<div class="bp-input-row">' +
         '<label class="bp-input-label">' + hdpEscapeHTML(inp.name || key) + '</label>' +
         (inp.description ? '<span class="bp-input-desc">' + hdpEscapeHTML(inp.description) + '</span>' : '') +
-        '<input name="hdp_blueprint_' + safeKey + '" class="bp-modal-input" data-input-key="' + safeKey + '" value="' + hdpEscapeAttribute(val) + '" placeholder="' + safeKey + '" />' +
+        controlHTML +
         '</div>';
+    }
+
+    if (hasIconPicker) {
+      var presetIcons = ['mdi:home', 'mdi:lightbulb', 'mdi:thermometer', 'mdi:flash', 'mdi:shield-home', 'mdi:television', 'mdi:fan', 'mdi:curtains', 'mdi:lock', 'mdi:camera', 'mdi:weather-partly-cloudy', 'mdi:puzzle'];
+      fieldsHTML += '<datalist id="bp-icons-datalist">' + presetIcons.map(function(ic) { return '<option value="' + ic + '"></option>'; }).join('') + '</datalist>';
     }
 
     if (!fieldsHTML) {
@@ -616,11 +710,23 @@ export function generateBlueprintModalJS(): string {
 
   window.hdpSaveInputEditor = function() {
     if (!editingPageId) return;
-    var fields = document.querySelectorAll('#bp-input-fields [data-input-key]');
+    var fieldsRoot = hdpModalElement('bp-input-fields');
+    var fields = (fieldsRoot && fieldsRoot.querySelectorAll)
+      ? fieldsRoot.querySelectorAll('[data-input-key]')
+      : document.querySelectorAll('#bp-input-fields [data-input-key]');
     var inputs = {};
     for (var i = 0; i < fields.length; i++) {
-      var key = fields[i].getAttribute('data-input-key');
-      inputs[key] = fields[i].value;
+      var field = fields[i];
+      var key = field.getAttribute('data-input-key');
+      var type = field.getAttribute('data-input-type') || '';
+      if (type === 'boolean' || field.type === 'checkbox') {
+        inputs[key] = Boolean(field.checked);
+      } else if (type === 'number') {
+        var num = Number(field.value);
+        inputs[key] = field.value !== '' && isFinite(num) ? num : field.value;
+      } else {
+        inputs[key] = field.value;
+      }
     }
     hdpBlueprintUpdateInputs(editingPageId, inputs);
     window.hdpCloseImportModal();
@@ -630,10 +736,16 @@ export function generateBlueprintModalJS(): string {
 
   // Remove blueprint
   window.hdpRemoveBlueprint = function(id) {
-    if (!confirm('确定删除此蓝图页面？')) return;
-    hdpBlueprintRemove(id);
-    if (typeof window.hdpShowView === 'function') window.hdpShowView('home');
-    window.hdpRefreshBlueprintGallery();
+    hdpModalConfirm({
+      title: '删除蓝图页面',
+      message: '确定删除此蓝图页面？此操作不可撤销。',
+      confirmText: '确认删除',
+      danger: true
+    }, function() {
+      hdpBlueprintRemove(id);
+      if (typeof window.hdpShowView === 'function') window.hdpShowView('home');
+      window.hdpRefreshBlueprintGallery();
+    });
   };
 
   // Check for updates
@@ -646,9 +758,13 @@ export function generateBlueprintModalJS(): string {
     if (!page) return;
 
     hdpBlueprintCheckUpdate(page, function(result, err) {
-      if (err) { alert('检查更新失败: ' + err); return; }
+      if (err) { hdpModalNotify('检查更新失败: ' + err, 'error'); return; }
       if (result && result.hasUpdate) {
-        if (confirm('发现新版本 ' + result.remoteVersion + '（当前 ' + result.localVersion + '），是否更新？')) {
+        hdpModalConfirm({
+          title: '发现蓝图更新',
+          message: '发现新版本 ' + result.remoteVersion + '（当前 ' + result.localVersion + '），是否更新？',
+          confirmText: '立即更新'
+        }, function() {
           // Update YAML but preserve inputs
           page.blueprint_yaml = result.remoteYaml;
           page.card = hdpBlueprintResolveCard(page);
@@ -659,10 +775,10 @@ export function generateBlueprintModalJS(): string {
           hdpBlueprintSave(allPages);
           hdpShowBlueprintView(id);
           window.hdpRefreshBlueprintGallery();
-          alert('蓝图已更新到 ' + result.remoteVersion);
-        }
+          hdpModalNotify('蓝图已更新到 ' + result.remoteVersion, 'success');
+        });
       } else {
-        alert('当前已是最新版本 (' + (result ? result.localVersion : '未知') + ')');
+        hdpModalNotify('当前已是最新版本 (' + (result ? result.localVersion : '未知') + ')', 'info');
       }
     });
   };
