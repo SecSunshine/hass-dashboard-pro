@@ -241,7 +241,7 @@ describe('settings view', () => {
     expect(html).toContain('.st-plan-hero > div');
     expect(html).toContain('.st-plan-hero > .st-btn');
     expect(html).toContain('.st-about-val {\n    font-weight: 600;\n    color: var(--hdp-text);\n    text-align: right;\n    min-width: 0;\n    overflow-wrap: anywhere;');
-    expect(html).toContain('<span class="st-about-val">v4.7.0</span>');
+    expect(html).toContain('<span class="st-about-val">v5.0.0</span>');
     expect(html).toContain('.st-plan-choice {\n    appearance: none;');
     expect(html).toContain('<button type="button" class="st-plan-choice');
     expect(html).toContain('data-design-plan="{&quot;pack_id&quot;:');
@@ -644,6 +644,25 @@ describe('settings view', () => {
     const html = buildSettingsHTML(config, undefined, hass);
 
     expect(html.indexOf('data-value="__unassigned"')).toBeLessThan(html.indexOf('data-value="kitchen"'));
+    expect(html).toContain('data-order-list="areas.area_order"');
+    expect(html.indexOf('data-order-item="__unassigned"')).toBeLessThan(html.indexOf('data-order-item="kitchen"'));
+  });
+
+  it('renders home section order controls and favorites include-chip picker', () => {
+    const config: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        home: {
+          section_order: ['favorites', 'environment'],
+          favorite_entities: ['number.speaker_volume'],
+        },
+      } as any,
+    };
+    const html = buildSettingsHTML(config, undefined, hass);
+
+    expect(html).toContain('data-order-list="home.section_order"');
+    expect(html.indexOf('data-order-item="favorites"')).toBeLessThan(html.indexOf('data-order-item="environment"'));
+    expect(html).toContain('data-action="toggle-favorite-entity" data-setting="home.favorite_entities" data-value="number.speaker_volume" data-array-mode="include" data-default-active="true" aria-pressed="true"');
   });
 
   it('offers visual skin overrides for the virtual unassigned area', () => {

@@ -150,12 +150,16 @@ function normalizeHDPConfig(config: unknown): Partial<HDPConfig> | undefined {
   delete normalized.hidden_persons;
 
   if (isRecord(normalized.home)) {
-    normalized.home = {
+    const home: Record<string, unknown> = {
       ...normalized.home,
       section_order: normalizeStringArray(normalized.home.section_order),
       hidden_sections: normalizeStringArray(normalized.home.hidden_sections),
       hidden_info_cards: normalizeStringArray(normalized.home.hidden_info_cards),
     };
+    if ('favorite_entities' in normalized.home) {
+      home.favorite_entities = normalizeStringArray(normalized.home.favorite_entities);
+    }
+    normalized.home = home;
   }
 
   if (isRecord(normalized.dashboard)) {
@@ -184,11 +188,15 @@ function normalizeHDPConfig(config: unknown): Partial<HDPConfig> | undefined {
     };
   }
 
+  delete normalized.permissions;
+
   if (isRecord(normalized.cards)) {
-    normalized.cards = {
-      ...normalized.cards,
+    const cards: Record<string, unknown> = {
       slots: normalizeCardSlots(normalized.cards.slots),
     };
+    const layout = normalizeCardLayout(normalized.cards.layout);
+    if (layout) cards.layout = layout;
+    normalized.cards = cards;
   }
 
   return normalized as Partial<HDPConfig>;
@@ -243,6 +251,8 @@ function normalizeCardSlots(value: unknown): Record<string, unknown> {
     if (typeof slotValue.grid_rows === 'number' && Number.isFinite(slotValue.grid_rows)) {
       slot.grid_rows = Math.max(1, Math.min(6, Math.round(slotValue.grid_rows)));
     }
+    const freeform = normalizeCardFreeform(slotValue.freeform);
+    if (freeform) slot.freeform = freeform;
     if (slotValue.kind === 'custom' || slotValue.kind === 'domain' || slotValue.kind === 'entity') {
       slot.kind = slotValue.kind;
     }
@@ -260,6 +270,49 @@ function normalizeCardSlots(value: unknown): Record<string, unknown> {
     result[slotId] = slot;
   }
   return result;
+}
+
+function normalizeCardLayout(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined;
+  const layout: Record<string, unknown> = {};
+  if (value.mode === 'grid' || value.mode === 'freeform') layout.mode = value.mode;
+  if (typeof value.snap_enabled === 'boolean') layout.snap_enabled = value.snap_enabled;
+  if (typeof value.snap_distance === 'number' && Number.isFinite(value.snap_distance)) {
+    layout.snap_distance = Math.max(0, Math.min(40, Math.round(value.snap_distance)));
+  }
+  if (typeof value.collision_push === 'boolean') layout.collision_push = value.collision_push;
+  if (typeof value.canvas_width === 'number' && Number.isFinite(value.canvas_width) && value.canvas_width >= 320) {
+    layout.canvas_width = Math.min(4096, Math.round(value.canvas_width));
+  }
+  if (typeof value.tablet_canvas_width === 'number' && Number.isFinite(value.tablet_canvas_width) && value.tablet_canvas_width >= 320) {
+    layout.tablet_canvas_width = Math.min(2048, Math.round(value.tablet_canvas_width));
+  }
+  return Object.keys(layout).length ? layout : undefined;
+}
+
+function normalizeCardFreeformRect(value: unknown): { x: number; y: number; width: number; height: number } | undefined {
+  if (!isRecord(value)) return undefined;
+  const x = Number(value.x);
+  const y = Number(value.y);
+  const width = Number(value.width);
+  const height = Number(value.height);
+  if (![x, y, width, height].every(Number.isFinite)) return undefined;
+  return {
+    x: Math.max(0, Math.round(x)),
+    y: Math.max(0, Math.round(y)),
+    width: Math.max(150, Math.round(width)),
+    height: Math.max(96, Math.round(height)),
+  };
+}
+
+function normalizeCardFreeform(value: unknown): Record<string, { x: number; y: number; width: number; height: number }> | undefined {
+  if (!isRecord(value)) return undefined;
+  const freeform: Record<string, { x: number; y: number; width: number; height: number }> = {};
+  const desktop = normalizeCardFreeformRect(value.desktop);
+  const tablet = normalizeCardFreeformRect(value.tablet);
+  if (desktop) freeform.desktop = desktop;
+  if (tablet) freeform.tablet = tablet;
+  return Object.keys(freeform).length ? freeform : undefined;
 }
 
 function normalizeStringArray(value: unknown): string[] {

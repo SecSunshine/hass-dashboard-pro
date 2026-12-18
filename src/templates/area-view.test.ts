@@ -220,4 +220,46 @@ describe('area view', () => {
     expect(html).toContain('data-card-slot="entity.sensor.power_meter"');
     expect(html).not.toContain('data-card-custom="true" data-card-slot="entity.sensor.power_meter"');
   });
+
+  it('uses more-info instead of toggle switches for non-toggleable domains like camera', () => {
+    const cameraEntity: EntityInfo = {
+      entity_id: 'camera.porch',
+      name: 'Porch Camera',
+      domain: 'camera',
+      icon: null,
+      state: 'idle',
+      unit: null,
+      area_name: 'Porch',
+    };
+    const html = buildAreaHTML('Porch', [cameraEntity], {
+      ...hass,
+      states: {
+        ...hass.states,
+        'camera.porch': {
+          entity_id: 'camera.porch',
+          state: 'idle',
+          attributes: { friendly_name: 'Porch Camera' },
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+    });
+    expect(html).toContain('data-entity="camera.porch" data-action="more-info"');
+    expect(html).not.toContain('data-entity="camera.porch" data-action="toggle"');
+  });
+
+  it('renders room all-lights-off action when lights are active and search input for larger areas', () => {
+    const html = buildAreaHTML('Kitchen', entities, hass);
+    expect(html).toContain('data-action="area-lights-off"');
+    expect(html).toContain('data-entity-ids="light.kitchen_counter"');
+    expect(html).toContain('关闭本区灯光 (1)');
+
+    const manyEntities = Array.from({ length: 6 }, (_, idx) => ({
+      ...entities[0],
+      entity_id: `light.k_${idx}`,
+      name: `Light ${idx}`,
+    }));
+    const largeAreaHtml = buildAreaHTML('Large Room', manyEntities, hass);
+    expect(largeAreaHtml).toContain('data-area-search="true"');
+  });
 });

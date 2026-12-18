@@ -329,4 +329,73 @@ describe('devices view', () => {
     expect(html).toContain('A Active Switch：开启');
     expect(html).toContain('data-card-slot="entity.switch.z_inactive"');
   });
+
+  it('renders search, status filter, and expand-all toolbar and filters sections at runtime', () => {
+    const html = buildDevicesHTML(hass, { type: 'custom:hass-dashboard-pro' });
+    expect(html).toContain('data-device-search="true"');
+    expect(html).toContain('data-device-filter="all"');
+    expect(html).toContain('data-device-filter="active"');
+    expect(html).toContain('data-device-filter="unavailable"');
+    expect(html).toContain('data-device-expand-all="false"');
+
+    const js = generateDevicesJS();
+    const listeners: Record<string, Array<(e: any) => void>> = {};
+    const makeSlot = (entityId: string, text: string, active: boolean, unavailable = false) => {
+      const entityNode = {
+        getAttribute: (name: string) => ({
+          'data-entity': entityId,
+          'data-entity-active': active ? 'true' : 'false',
+          'data-entity-unavailable': unavailable ? 'true' : 'false',
+        })[name] ?? null,
+        classList: { contains: () => false },
+      };
+      return {
+        textContent: text,
+        style: { display: '' },
+        querySelector: (sel: string) => sel === '[data-entity]' ? entityNode : null,
+      };
+    };
+    const activeSlot = makeSlot('switch.a_active', 'A Active Switch Kitchen', true, false);
+    const inactiveSlot = makeSlot('switch.z_inactive', 'Z Inactive Switch Kitchen', false, false);
+    const sectionWrapper = { style: { display: '' } };
+    const section = {
+      open: false,
+      style: { display: '' },
+      closest: (sel: string) => sel === '.hdp-bento' ? sectionWrapper : null,
+      querySelectorAll: (sel: string) => sel === '.dv-grid > .hdp-card-slot' ? [activeSlot, inactiveSlot] : [],
+    };
+    const searchInput = { value: '' };
+    const activeFilterBtn = { getAttribute: (name: string) => name === 'data-device-filter' ? 'active' : null };
+    const emptyEl = { style: { display: '' } };
+    const scope = {
+      querySelector: (sel: string) => {
+        if (sel === '[data-device-search]') return searchInput;
+        if (sel === '[data-device-filter].dv-filter-btn--active') return activeFilterBtn;
+        if (sel === '[data-device-filter-empty]') return emptyEl;
+        return null;
+      },
+      querySelectorAll: (sel: string) => sel === '.dv-section' ? [section] : [],
+    };
+    const windowStub: Record<string, any> = { setTimeout };
+    const documentStub = {
+      addEventListener: (type: string, fn: (e: any) => void) => { (listeners[type] ||= []).push(fn); },
+      querySelector: () => scope,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    };
+
+    new Function('window', 'document', js)(windowStub, documentStub);
+    windowStub.hdpApplyDeviceFilters(scope);
+
+    expect(activeSlot.style.display).toBe('');
+    expect(inactiveSlot.style.display).toBe('none');
+    expect(section.open).toBe(true);
+    expect(emptyEl.style.display).toBe('none');
+
+    searchInput.value = 'no-match-xyz';
+    windowStub.hdpApplyDeviceFilters(scope);
+    expect(activeSlot.style.display).toBe('none');
+    expect(sectionWrapper.style.display).toBe('none');
+    expect(emptyEl.style.display).toBe('block');
+  });
 });

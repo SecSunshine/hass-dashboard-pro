@@ -18,8 +18,11 @@ import { generateDesignTokenCSS } from '../styles/design-tokens';
 import type { ResolvedTokens } from '../utils/visual-config';
 import { bentoWrap, resolveCardSize } from '../utils/bento-layout';
 import { DOMAIN_GROUPS } from '../types';
-import { formatState, isEntityOn } from '../utils/area-entities';
+import { formatState, isEntityOn, isToggleableDomain } from '../utils/area-entities';
 import { buildDomainCard, getDomainCardCSS } from './entity-cards';
+import { getDomainIconSVG, getEntityIconSVG } from '../utils/domain-icons';
+import { getDomainLabel } from '../utils/i18n';
+import { dedupeInlineStyles } from '../utils/style-dedupe';
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { cardSkinClass, sanitizeCardSkin } from '../utils/card-skin';
 import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
@@ -34,9 +37,9 @@ import { formatTemperatureCelsius, isAmbientTemperatureEntity, normalizeTemperat
 const AREA_SKIN_KEYWORDS: Array<{ keywords: string[]; skin: string }> = [
   { keywords: ['bedroom', '卧室', '主卧', '次卧', '客房'], skin: 'soft' },      // 柔影 — 温馨
   { keywords: ['living', '客厅', '起居'], skin: 'glass' },                      // 毛玻璃 — 通透大气
-  { keywords: ['kitchen', '厨房', '厨房'], skin: 'classic' },                    // 经典 — 清晰实用
+  { keywords: ['kitchen', '厨房'], skin: 'classic' },                    // 经典 — 清晰实用
   { keywords: ['study', '书房', 'office', '办公室', '工作室'], skin: 'gradient' }, // 渐变 — 专注层次
-  { keywords: ['bath', '卫生间', '浴室', '洗手间', ' toilet'], skin: 'glass' },   // 毛玻璃 — 干净明亮
+  { keywords: ['bath', '卫生间', '浴室', '洗手间', 'toilet'], skin: 'glass' },   // 毛玻璃 — 干净明亮
   { keywords: ['balcony', '阳台', '露台'], skin: 'classic' },
   { keywords: ['garage', '车库'], skin: 'classic' },
   { keywords: ['dining', '餐厅', '饭厅'], skin: 'gradient' },
@@ -131,7 +134,7 @@ export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Ha
     }
   }
 
-  return sortSlottedCards(sections).map(section => bentoWrap(section.html, section.size)).join('\n');
+  return dedupeInlineStyles(sortSlottedCards(sections).map(section => bentoWrap(section.html, section.size)).join('\n'));
 }
 
 function extractAreaHTML(card: LovelaceCardConfig): string {
@@ -167,7 +170,7 @@ function groupByDomain(entities: EntityInfo[]): DomainSection[] {
 
   return sorted.map(([domain, ents]) => ({
     domain,
-    label: DOMAIN_GROUPS[domain]?.label || '其他设备',
+    label: getDomainLabel(domain, DOMAIN_GROUPS[domain]?.label || '其他设备'),
     entities: ents,
     active_count: ents.filter(e => isEntityOn(e.state, e.domain)).length,
     total: ents.length,
@@ -216,7 +219,13 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
       const celsius = normalizeTemperatureToCelsius(e.state, e.unit);
       if (!isNaN(celsius)) roomTemp = formatTemperatureCelsius(celsius);
     }
-    if (e.unit === '%' && (e.entity_id.includes('humidity') || e.entity_id.includes('humid')) && !roomHum) roomHum = `${e.state}%`;
+    if (!roomHum) {
+      const attrs = hass.states[e.entity_id]?.attributes || {};
+      const isHumidity = attrs.device_class === 'humidity'
+        || e.device_class === 'humidity'
+        || (e.unit === '%' && (e.entity_id.includes('humidity') || e.entity_id.includes('humid')));
+      if (isHumidity && !isNaN(parseFloat(e.state))) roomHum = `${e.state}%`;
+    }
   }
 
   // Find room power usage
@@ -237,6 +246,16 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
   metaItems.push(`<span class="ah-stat"><span class="ah-dot ah-dot--on"></span>${activeCount} 运行中</span>`);
   metaItems.push(`<span class="ah-stat"><span class="ah-dot ah-dot--off"></span>${totalCount} 设备</span>`);
 
+  const activeLightIds = entities
+    .filter(e => e.domain === 'light' && isEntityOn(e.state, e.domain))
+    .map(e => e.entity_id);
+  const allLightsOffHTML = activeLightIds.length > 0
+    ? `<button type="button" class="ah-action-btn" data-action="area-lights-off" data-entity-ids="${escapeAttribute(activeLightIds.join(','))}">关闭本区灯光 (${activeLightIds.length})</button>`
+    : '';
+  const areaSearchHTML = entities.length >= 6
+    ? `<input type="search" class="ah-search" data-area-search="true" placeholder="筛选本区域设备..." aria-label="筛选本区域设备" />`
+    : '';
+
   const envItems: string[] = [];
   if (roomTemp) envItems.push(`<span class="ah-env">${escapeHTML(roomTemp)}</span>`);
   if (roomHum) envItems.push(`<span class="ah-env">${escapeHTML(roomHum)}</span>`);
@@ -249,11 +268,6 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
     content: /* html */ `
 ${generateDesignTokenCSS(tokens)}
 <style>
-  .ds-section {
-    min-width: 0;
-    padding: 8px;
-    box-sizing: border-box;
-  }
   .ah {
     padding: 2px 0 0 0;
     min-width: 0;
@@ -272,7 +286,6 @@ ${generateDesignTokenCSS(tokens)}
     gap: 14px;
     align-items: center;
     flex-wrap: wrap;
-    margin-bottom: ${envItems.length > 0 ? '10px' : '0'};
   }
   .ah-stat {
     font: inherit;
@@ -294,6 +307,7 @@ ${generateDesignTokenCSS(tokens)}
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+    margin-top: 10px;
   }
   .ah-env {
     font: inherit;
@@ -308,11 +322,49 @@ ${generateDesignTokenCSS(tokens)}
     color: var(--hdp-warning);
     background: var(--hdp-warning-light);
   }
+  .ah-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .ah-action-btn {
+    appearance: none;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-control-bg, var(--hdp-surface-card, var(--hdp-card-bg)));
+    color: var(--hdp-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .ah-action-btn:hover {
+    border-color: var(--hdp-primary);
+    color: var(--hdp-primary);
+  }
+  .ah-search {
+    flex: 1 1 180px;
+    max-width: 280px;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: var(--hdp-radius-sm, 8px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    color: var(--hdp-text);
+    font: inherit;
+    font-size: 12px;
+  }
 </style>
 <div class="ah">
   <div class="ah-name">${escapeHTML(areaName)}</div>
   <div class="ah-stats">${metaItems.join('')}</div>
   ${envItems.length > 0 ? `<div class="ah-env-row">${envItems.join('')}</div>` : ''}
+  ${(allLightsOffHTML || areaSearchHTML) ? `<div class="ah-actions">${allLightsOffHTML}${areaSearchHTML}</div>` : ''}
 </div>`,
   };
 }
@@ -458,25 +510,27 @@ function buildEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?
     return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
   }
 
-  // Default card for light, switch, fan, sensor, etc.
+  // Default card for light, switch, sensor, camera, etc.
   const active = isEntityOn(entity.state, entity.domain);
   const stateText = escapeHTML(formatState(entity));
-  const iconSVG = getEntityIcon(entity.domain, active);
-  const isSensor = entity.domain === 'sensor' || entity.domain === 'binary_sensor';
+  const iconSVG = getEntityIconSVG(entity.domain, active);
+  const toggleable = isToggleableDomain(entity.domain);
   const skinCls = skin ? cardSkinClass(skin) : '';
   const cardCls = active ? `ec ec--on ${skinCls}` : `ec ${skinCls}`;
   const entityId = escapeAttribute(entity.entity_id);
-  const cardAttrs = isSensor
-    ? `data-entity="${entityId}"`
-    : `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}"`;
+  const unavailable = entity.state === 'unavailable' || entity.state === 'unknown';
+  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}"`;
+  const cardAttrs = toggleable
+    ? `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}" ${stateAttrs}`
+    : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
 
-  const rightHTML = isSensor
-    ? `<span class="ec-val">${stateText}</span>`
-    : `<div class="ec-toggle">
+  const rightHTML = toggleable
+    ? `<div class="ec-toggle">
         <div class="tg ${active ? 'tg--on' : 'tg--off'}">
           <div class="tg-knob ${active ? '' : 'tg-knob--off'}"></div>
         </div>
-      </div>`;
+      </div>`
+    : `<span class="ec-val">${stateText}</span>`;
 
   generated = `<div class="${cardCls}" ${cardAttrs}>
     <div class="ec-bar"></div>
@@ -593,12 +647,16 @@ ${generateDesignTokenCSS(tokens)}
   @media (max-width: 480px) {
     .ds-grid { grid-template-columns: minmax(0, 1fr); }
   }
+</style>
+<style data-hdp-style="area-entity-cards">
   ${ENTITY_CARD_CSS}
+</style>
+<style data-hdp-style="domain-cards">
   ${getDomainCardCSS()}
 </style>
 <details class="ds-section"${expanded ? ' open' : ''}>
   <summary class="ds-hdr">
-    <span class="ds-icon ds-icon--${group.color_class}">${getSectionIcon(group.domain)}</span>
+    <span class="ds-icon ds-icon--${group.color_class}">${getDomainIconSVG(group.domain)}</span>
     <span class="ds-label">${escapeHTML(group.label)}</span>
     ${countBadge}
     <span class="ds-chevron" aria-hidden="true">⌄</span>
@@ -633,73 +691,13 @@ ${generateDesignTokenCSS(tokens)}
   @media (max-width: 480px) {
     .eg { grid-template-columns: minmax(0, 1fr); }
   }
+</style>
+<style data-hdp-style="area-entity-cards">
   ${ENTITY_CARD_CSS}
+</style>
+<style data-hdp-style="domain-cards">
   ${getDomainCardCSS()}
 </style>
 <div class="eg">${cards}</div>`,
   };
-}
-
-// ─── Section Icons ─────────────────────────────────────────────────────────
-
-function getSectionIcon(domain: string): string {
-  const c = 'currentColor';
-  switch (domain) {
-    case 'light':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 2C8.13 2 5 5.13 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7z"/></svg>`;
-    case 'switch':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="1" y="5" width="22" height="14" rx="7"/><circle cx="16" cy="12" r="3" fill="${c}" opacity="0.4"/></svg>`;
-    case 'climate':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0z"/></svg>`;
-    case 'cover':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`;
-    case 'fan':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>`;
-    case 'lock':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-    case 'media_player':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
-    case 'vacuum':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>`;
-    case 'camera':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`;
-    case 'sensor':
-    case 'binary_sensor':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="${c}" opacity="0.3"/></svg>`;
-    case 'button':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="${c}"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3" fill="${c}" opacity="0.3"/></svg>`;
-  }
-}
-
-// ─── Entity Icons ──────────────────────────────────────────────────────────
-
-function getEntityIcon(domain: string, active: boolean): string {
-  const c = 'currentColor';
-  switch (domain) {
-    case 'light':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 2C8.13 2 5 5.13 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7z"/></svg>`;
-    case 'climate':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0z"/></svg>`;
-    case 'cover':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9" opacity="0.5"/><line x1="3" y1="15" x2="21" y2="15" opacity="0.3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`;
-    case 'fan':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>`;
-    case 'media_player':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
-    case 'switch':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="1" y="5" width="22" height="14" rx="7"/><circle cx="${active ? 16 : 8}" cy="12" r="4" fill="${c}" opacity="0.5"/></svg>`;
-    case 'lock':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1" fill="${c}"/></svg>`;
-    case 'vacuum':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>`;
-    case 'camera':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`;
-    case 'sensor':
-    case 'binary_sensor':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="${c}" opacity="0.4"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3" fill="${c}" opacity="0.4"/></svg>`;
-  }
 }

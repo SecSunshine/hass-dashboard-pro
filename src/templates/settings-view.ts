@@ -689,7 +689,7 @@ ${visualStyles}
   </div>
   ${buildDashboardSection(config)}
 ${hass ? buildQuickGenerateSection(hass, config) : ''}
-${buildHomeSection(config)}
+${buildHomeSection(config, hass)}
 ${buildHeaderSection(config)}
 ${hass ? buildPeopleSection(hass, config) : ''}
 ${hass ? buildAreasSection(hass, config) : ''}

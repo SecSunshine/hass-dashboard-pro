@@ -709,4 +709,224 @@ Old `);
       (globalThis as any).alert = previousAlert;
     }
   });
+
+  it('keeps keyword-list values as arrays on change and restores default-on switches on cancel', () => {
+    const { runtime, listeners, settingControls } = createRuntime({ header: {} });
+    const headerSwitch = createMockSettingElement({
+      'data-setting': 'header.show_time',
+      'data-default': 'true',
+      role: 'switch',
+      'aria-checked': 'false',
+    });
+    settingControls.push(headerSwitch);
+
+    const keywordControl = {
+      value: 'alpha, beta\ngamma',
+      getAttribute: (name: string) => ({
+        'data-setting': 'devices.hidden_keywords',
+        'data-value-type': 'keyword-list',
+      })[name] ?? null,
+      closest: (selector: string) => selector === '[data-setting]' ? keywordControl : null,
+    };
+    listeners.change[0]({ target: keywordControl });
+    expect(runtime.hdpSettingsDraft.devices.hidden_keywords).toEqual(['alpha', 'beta', 'gamma']);
+
+    runtime.hdpCancelSettings();
+    expect(headerSwitch.active).toBe(true);
+    expect(headerSwitch.attrs['aria-checked']).toBe('true');
+  });
+
+  it('toggles favorite_entities include-chips, reorders home/area lists, and restores on cancel', () => {
+    const { runtime, listeners, settingControls } = createRuntime({
+      home: { section_order: ['status_badges', 'people', 'favorites'] },
+    });
+
+    // Include-mode favorite chips (initially seeded from DOM default-active when draft is undefined)
+    const favChip1 = createMockSettingElement({
+      'data-action': 'toggle-favorite-entity',
+      'data-setting': 'home.favorite_entities',
+      'data-value': 'light.kitchen',
+      'data-array-mode': 'include',
+      'data-default-active': 'true',
+      'aria-pressed': 'true',
+    });
+    favChip1.active = true;
+    const favChip2 = createMockSettingElement({
+      'data-action': 'toggle-favorite-entity',
+      'data-setting': 'home.favorite_entities',
+      'data-value': 'switch.fan',
+      'data-array-mode': 'include',
+      'aria-pressed': 'false',
+    });
+    const chipList = {
+      querySelectorAll: (sel: string) => sel === '.st-chip--active'
+        ? [favChip1, favChip2].filter(c => c.active)
+        : [],
+    };
+    const wrapChip = (chip: typeof favChip1) => ({
+      ...chip,
+      classList: {
+        ...chip.classList,
+        contains: (cls: string) => cls === 'st-chip' || chip.classList.contains(cls),
+      },
+      closest: (sel: string) => sel === '.st-chip' ? chip : (sel === '.st-chip-list' ? chipList : null),
+    });
+    settingControls.push(favChip1, favChip2);
+
+    const wrapped2 = wrapChip(favChip2);
+    listeners.click[0]({
+      target: { closest: () => wrapped2 },
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+    expect(runtime.hdpSettingsDraft.home.favorite_entities).toEqual(['light.kitchen', 'switch.fan']);
+    expect(favChip2.active).toBe(true);
+    expect(favChip2.attrs['aria-pressed']).toBe('true');
+
+    // Reorder list via move-order-item click
+    const createOrderRow = (id: string) => {
+      const idxEl = { textContent: '' };
+      const upBtn = { disabled: false, attrs: {} as Record<string, string>, setAttribute: (k: string, v: string) => { upBtn.attrs[k] = v; }, removeAttribute: (k: string) => { delete upBtn.attrs[k]; } };
+      const downBtn = { disabled: false, attrs: {} as Record<string, string>, setAttribute: (k: string, v: string) => { downBtn.attrs[k] = v; }, removeAttribute: (k: string) => { delete downBtn.attrs[k]; } };
+      return {
+        id,
+        idxEl,
+        upBtn,
+        downBtn,
+        getAttribute: (name: string) => name === 'data-order-item' ? id : null,
+        querySelector: (sel: string) => {
+          if (sel === '.st-order-idx') return idxEl;
+          if (sel === '[data-order-dir="-1"]') return upBtn;
+          if (sel === '[data-order-dir="1"]') return downBtn;
+          return null;
+        },
+      };
+    };
+    const rows = [createOrderRow('status_badges'), createOrderRow('people'), createOrderRow('favorites')];
+    const orderList = {
+      rows,
+      getAttribute: (name: string) => name === 'data-order-list' ? 'home.section_order' : null,
+      querySelectorAll: (sel: string) => sel === '.st-order-row' ? orderList.rows.slice() : [],
+      appendChild: (row: typeof rows[number]) => {
+        const idx = orderList.rows.indexOf(row);
+        if (idx >= 0) orderList.rows.splice(idx, 1);
+        orderList.rows.push(row);
+      },
+    };
+    const moveUpBtn = {
+      getAttribute: (name: string) => ({
+        'data-action': 'move-order-item',
+        'data-order-setting': 'home.section_order',
+        'data-order-item': 'favorites',
+        'data-order-dir': '-1',
+      })[name] ?? null,
+      closest: (sel: string) => sel === '.st-order-list' ? orderList : null,
+    };
+
+    listeners.click[0]({
+      target: { closest: () => moveUpBtn },
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+
+    expect(runtime.hdpSettingsDraft.home.section_order).toEqual(['status_badges', 'favorites', 'people']);
+    expect(orderList.rows.map(r => r.id)).toEqual(['status_badges', 'favorites', 'people']);
+    expect(orderList.rows[0].upBtn.disabled).toBe(true);
+    expect(orderList.rows[2].downBtn.disabled).toBe(true);
+
+    // Cancel restores favorite chip active state
+    runtime.hdpCancelSettings();
+    expect(favChip1.active).toBe(true);
+    expect(favChip2.active).toBe(false);
+  });
+
+  it('opens themed inline dialogs for confirm and textarea prompts without calling native dialogs', () => {
+    const bodyChildren: any[] = [];
+    const docListeners: Record<string, Array<(e: any) => void>> = {};
+    const makeEl = (tag: string) => {
+      const elListeners: Record<string, Array<(e: any) => void>> = {};
+      const el: any = {
+        tagName: tag.toUpperCase(),
+        id: '',
+        className: '',
+        textContent: '',
+        value: '',
+        children: [] as any[],
+        attrs: {} as Record<string, string>,
+        setAttribute: (k: string, v: string) => { el.attrs[k] = v; },
+        getAttribute: (k: string) => el.attrs[k] ?? null,
+        appendChild: (child: any) => { child.parentNode = el; el.children.push(child); return child; },
+        remove: () => {
+          const idx = bodyChildren.indexOf(el);
+          if (idx >= 0) bodyChildren.splice(idx, 1);
+        },
+        addEventListener: (type: string, fn: (e: any) => void) => { (elListeners[type] ||= []).push(fn); },
+        click: () => { (elListeners.click || []).forEach(fn => fn({ target: el })); },
+        focus: () => {},
+        select: () => {},
+      };
+      return el;
+    };
+    const doc = {
+      body: {
+        appendChild: (node: any) => { bodyChildren.push(node); return node; },
+      },
+      getElementById: (id: string) => bodyChildren.find(n => n.id === id) || null,
+      createElement: makeEl,
+      addEventListener: (type: string, fn: (e: any) => void) => { (docListeners[type] ||= []).push(fn); },
+      removeEventListener: (type: string, fn: (e: any) => void) => {
+        docListeners[type] = (docListeners[type] || []).filter(l => l !== fn);
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    const win: any = {};
+    const store = new Map<string, string>();
+    const localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    };
+    const code = `${generateStorageJS()}\n${generateSettingsSectionsJS()}\nreturn window;`;
+    const rt = new Function('window', 'localStorage', 'location', 'setTimeout', 'document', 'confirm', 'prompt', 'alert', code)(
+      win,
+      localStorage,
+      { reload: () => {} },
+      () => 1,
+      doc,
+      () => { throw new Error('native confirm should not be called'); },
+      () => { throw new Error('native prompt should not be called'); },
+      () => { throw new Error('native alert should not be called'); },
+    );
+
+    let confirmedValue = '';
+    const opened = rt.hdpOpenDialog({
+      kind: 'textarea',
+      title: 'Test Dialog',
+      defaultValue: 'HDP1.abc',
+      onConfirm: (val: string) => { confirmedValue = val; },
+    });
+    expect(opened).toBe(true);
+    expect(bodyChildren).toHaveLength(1);
+    const box = bodyChildren[0].children[0];
+    const textarea = box.children.find((c: any) => c.tagName === 'TEXTAREA');
+    textarea.value = 'HDP1.updated';
+    const actions = box.children[box.children.length - 1];
+    const confirmBtn = actions.children.find((b: any) => b.attrs['data-dlg-action'] === 'confirm');
+    confirmBtn.click();
+    expect(confirmedValue).toBe('HDP1.updated');
+    expect(bodyChildren).toHaveLength(0);
+
+    // Escape closes a confirm dialog cleanly
+    let cancelled = false;
+    rt.hdpOpenDialog({
+      kind: 'confirm',
+      title: 'Confirm',
+      onCancel: () => { cancelled = true; },
+    });
+    expect(bodyChildren).toHaveLength(1);
+    docListeners.keydown[docListeners.keydown.length - 1]({ key: 'Escape', preventDefault: () => {} });
+    expect(cancelled).toBe(true);
+    expect(bodyChildren).toHaveLength(0);
+  });
 });

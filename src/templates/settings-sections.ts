@@ -24,9 +24,11 @@ import { DOMAIN_GROUPS, HIDDEN_DOMAINS, HOME_SECTION_LABELS } from '../types';
 import { buildBlueprintGalleryHTML } from '../blueprints/blueprint-gallery';
 import { buildDashboardDesignPlan, buildPlanAlternatives, type DashboardDesignPlan } from '../utils/design-plan';
 import { escapeAttribute, escapeHTML } from '../utils/html';
-import { getEntityDeviceType } from '../utils/area-entities';
+import { getDomainLabel } from '../utils/i18n';
+import { getEntityDeviceType, isToggleableDomain } from '../utils/area-entities';
 import { getEffectiveHDPConfig } from '../utils/effective-config';
 import {
+  collectVisibleEntities,
   getConfiguredHiddenAreas,
   getConfiguredAreaOrder,
   getConfiguredHiddenDeviceTypes,
@@ -34,6 +36,7 @@ import {
   getConfiguredHiddenKeywords,
   getConfiguredHiddenPersons,
   getConfiguredVisibleKeywords,
+  getDashboardFilters,
   resolveEntityAreaId,
   UNASSIGNED_AREA_ID,
   UNASSIGNED_AREA_NAME,
@@ -572,6 +575,175 @@ export function getSettingsSectionsCSS(): string {
     font-size: 12px;
     color: var(--hdp-text-secondary);
   }
+  .st-order-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  .st-order-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: var(--hdp-radius-sm, 8px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    min-width: 0;
+  }
+  .st-order-idx {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--hdp-primary-light, rgba(79,110,247,0.1));
+    color: var(--hdp-primary);
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .st-order-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hdp-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .st-order-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .st-order-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-raised, var(--hdp-card-bg));
+    color: var(--hdp-text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .st-order-btn:hover:not(:disabled) {
+    border-color: var(--hdp-primary);
+    color: var(--hdp-primary);
+  }
+  .st-order-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .st-order-btn:focus-visible {
+    outline: 2px solid var(--hdp-primary);
+    outline-offset: 2px;
+  }
+  .st-fav-filter {
+    margin-top: 8px;
+    width: 100%;
+    max-width: 320px;
+  }
+  .st-chip--hidden {
+    display: none !important;
+  }
+  .hdp-dlg-overlay {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483100 !important;
+    display: grid !important;
+    place-items: center !important;
+    padding: 18px !important;
+    background: var(--hdp-overlay-bg, rgba(8,12,22,0.48)) !important;
+    backdrop-filter: blur(10px);
+    box-sizing: border-box !important;
+  }
+  .hdp-dlg-box {
+    width: min(500px, calc(100vw - 36px));
+    max-height: min(86dvh, calc(100vh - 36px));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    border-radius: var(--hdp-radius-lg, 16px);
+    background: var(--hdp-modal-bg, var(--hdp-card-bg, #fff));
+    border: 1px solid var(--hdp-border, rgba(0,0,0,0.12));
+    box-shadow: var(--hdp-shadow-elevated, 0 24px 64px rgba(0,0,0,0.28));
+    color: var(--hdp-text, #1a1d26);
+    font: 14px/1.5 var(--hdp-font, system-ui, sans-serif);
+    overflow: auto;
+    box-sizing: border-box;
+  }
+  .hdp-dlg-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--hdp-text, #1a1d26);
+  }
+  .hdp-dlg-msg {
+    font-size: 13px;
+    color: var(--hdp-text-secondary, #6b7280);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .hdp-dlg-input,
+  .hdp-dlg-textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: var(--hdp-radius-sm, 8px);
+    border: 1px solid var(--hdp-border, rgba(0,0,0,0.15));
+    background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+    color: var(--hdp-text, #1a1d26);
+    font: inherit;
+    font-size: 13px;
+    box-sizing: border-box;
+  }
+  .hdp-dlg-textarea {
+    min-height: 120px;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+  }
+  .hdp-dlg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .hdp-dlg-btn {
+    appearance: none;
+    min-height: 38px;
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--hdp-border, rgba(0,0,0,0.14));
+    background: var(--hdp-control-bg, var(--hdp-card-bg, #fff));
+    color: var(--hdp-text, #1a1d26);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .hdp-dlg-btn--primary {
+    background: var(--hdp-primary, #4F6EF7);
+    border-color: var(--hdp-primary, #4F6EF7);
+    color: var(--hdp-text-inverse, #fff);
+  }
+  .hdp-dlg-btn--danger {
+    background: var(--hdp-danger, #EF4444);
+    border-color: var(--hdp-danger, #EF4444);
+    color: #fff;
+  }
   @media (max-width: 720px) {
     .st-plan-hero { grid-template-columns: 1fr; }
     .st-plan-hero > .st-btn {
@@ -624,8 +796,32 @@ export function generateSettingsSectionsJS(): string {
   return `
 // ─── Settings Sections JS ────────────────────────────────────────────────
 
+function hdpSettingsById(id) {
+  if (typeof window.hdpById === 'function') {
+    var found = window.hdpById(id);
+    if (found) return found;
+  }
+  return typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
+}
+
+function hdpSettingsQuery(selector) {
+  if (typeof window.hdpQuery === 'function') {
+    var found = window.hdpQuery(selector);
+    if (found) return found;
+  }
+  return typeof document !== 'undefined' && document.querySelector ? document.querySelector(selector) : null;
+}
+
+function hdpSettingsQueryAll(selector) {
+  if (typeof window.hdpQueryAll === 'function') {
+    var found = window.hdpQueryAll(selector);
+    if (found && found.length) return found;
+  }
+  return typeof document !== 'undefined' && document.querySelectorAll ? document.querySelectorAll(selector) : [];
+}
+
 window.hdpToggleSection = function(id) {
-  var el = document.getElementById(id);
+  var el = hdpSettingsById(id);
   if (el) {
     el.classList.toggle('st-section--open');
     var hdr = el.querySelector('.st-section-hdr');
@@ -724,8 +920,10 @@ function hdpNormalizeSettingsImageUrl(value) {
 }
 
 function hdpSyncSettingsControlsFromDraft() {
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  var controls = document.querySelectorAll('[data-setting]');
+  var controls = typeof window.hdpQueryAll === 'function' ? window.hdpQueryAll('[data-setting]') : [];
+  if (!controls.length && typeof document !== 'undefined' && document.querySelectorAll) {
+    controls = document.querySelectorAll('[data-setting]');
+  }
   for (var i = 0; i < controls.length; i++) {
     var control = controls[i];
     if (!control || !control.getAttribute) continue;
@@ -734,14 +932,22 @@ function hdpSyncSettingsControlsFromDraft() {
     var value = hdpGetDraftPathValue(path);
     var item = control.getAttribute('data-value');
     if (item != null && control.classList) {
-      var contains = Array.isArray(value) && value.indexOf(item) >= 0;
-      var active = control.getAttribute('data-array-mode') === 'exclude' ? !contains : contains;
+      var mode = control.getAttribute('data-array-mode');
+      var active;
+      if (mode === 'include' && value === undefined) {
+        active = control.getAttribute('data-default-active') === 'true';
+      } else {
+        var contains = Array.isArray(value) && value.indexOf(item) >= 0;
+        active = mode === 'exclude' ? !contains : contains;
+      }
       control.classList.toggle('st-chip--active', active);
       control.setAttribute('aria-pressed', active ? 'true' : 'false');
       continue;
     }
     if (control.getAttribute('role') === 'switch' && control.classList) {
-      var on = value === true;
+      var on = value === undefined
+        ? control.getAttribute('data-default') === 'true'
+        : value === true;
       control.classList.toggle('st-toggle--on', on);
       control.classList.toggle('st-toggle--off', !on);
       control.setAttribute('aria-checked', on ? 'true' : 'false');
@@ -751,23 +957,30 @@ function hdpSyncSettingsControlsFromDraft() {
       control.value = Array.isArray(value) ? value.join(', ') : (value == null ? '' : String(value));
     }
   }
+  var orderLists = hdpSettingsQueryAll('[data-order-list]');
+  for (var j = 0; j < orderLists.length; j++) {
+    var listEl = orderLists[j];
+    var orderPath = listEl && listEl.getAttribute ? listEl.getAttribute('data-order-list') : '';
+    if (!orderPath) continue;
+    hdpRefreshOrderListDOM(listEl, hdpGetDraftPathValue(orderPath));
+  }
 }
 
 function hdpMarkSettingsDirty() {
   window.hdpSettingsDirty = true;
   if (typeof document === 'undefined') return;
-  var bar = document.querySelector && document.querySelector('.st-settings-actions');
+  var bar = hdpSettingsQuery('.st-settings-actions');
   if (bar) bar.setAttribute('data-dirty', 'true');
-  var text = document.querySelector && document.querySelector('.st-settings-actions-text');
+  var text = hdpSettingsQuery('.st-settings-actions-text');
   if (text) text.textContent = '有未保存的更改';
 }
 
 function hdpMarkSettingsClean() {
   window.hdpSettingsDirty = false;
   if (typeof document === 'undefined') return;
-  var bar = document.querySelector && document.querySelector('.st-settings-actions');
+  var bar = hdpSettingsQuery('.st-settings-actions');
   if (bar) bar.setAttribute('data-dirty', 'false');
-  var text = document.querySelector && document.querySelector('.st-settings-actions-text');
+  var text = hdpSettingsQuery('.st-settings-actions-text');
   if (text) text.textContent = '修改设置后点击保存生效';
 }
 
@@ -802,7 +1015,7 @@ window.hdpPersistSettingsAndReload = function(successDelay, fallbackDelay, confi
 window.hdpSaveSetting = function(path, value) {
   hdpSetDraftPath(path, value);
   if (path === 'dashboard.background_image_url' && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-    var root = document.getElementById('hdp-root');
+    var root = hdpSettingsById('hdp-root');
     var backgroundUrl = hdpNormalizeSettingsImageUrl(value);
     if (root) {
       root.classList.toggle('hdp-root--image-bg', Boolean(backgroundUrl));
@@ -812,7 +1025,7 @@ window.hdpSaveSetting = function(path, value) {
   }
   if (path === 'dashboard.avatar_url' && typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
     var avatarUrl = hdpNormalizeSettingsImageUrl(value);
-    var avatars = document.querySelectorAll('.sb-avatar');
+    var avatars = hdpSettingsQueryAll('.sb-avatar');
     for (var i = 0; i < avatars.length; i++) {
       var avatar = avatars[i];
       if (!avatarUrl) continue;
@@ -828,7 +1041,17 @@ window.hdpToggleArrayItem = function(path, item) {
   var chip = source && source.classList && source.classList.contains('st-chip')
     ? source
     : hdpClosestSettingsControl(source, '.st-chip');
+  var seedFromDom = chip && chip.getAttribute && chip.getAttribute('data-array-mode') === 'include'
+    && hdpGetDraftPathValue(path) === undefined;
   var arr = hdpGetDraftArray(path);
+  if (seedFromDom && chip.closest) {
+    var chipList = chip.closest('.st-chip-list');
+    var activeChips = chipList && chipList.querySelectorAll ? chipList.querySelectorAll('.st-chip--active') : [];
+    for (var i = 0; i < activeChips.length; i++) {
+      var activeVal = activeChips[i].getAttribute && activeChips[i].getAttribute('data-value');
+      if (activeVal && arr.indexOf(activeVal) === -1) arr.push(activeVal);
+    }
+  }
   var idx = arr.indexOf(item);
   if (idx >= 0) arr.splice(idx, 1);
   else arr.push(item);
@@ -838,6 +1061,89 @@ window.hdpToggleArrayItem = function(path, item) {
     var active = chip.getAttribute('data-array-mode') === 'exclude' ? !contains : contains;
     chip.classList.toggle('st-chip--active', active);
     chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+};
+
+function hdpRefreshOrderListDOM(listEl, targetOrder) {
+  if (!listEl || !listEl.querySelectorAll) return;
+  var rowNodes = listEl.querySelectorAll('.st-order-row');
+  var rows = [];
+  for (var i = 0; i < rowNodes.length; i++) rows.push(rowNodes[i]);
+  if (!rows.length) return;
+  if (!listEl._hdpInitialOrder) {
+    listEl._hdpInitialOrder = rows.map(function(row) {
+      return row.getAttribute ? (row.getAttribute('data-order-item') || '') : '';
+    });
+  }
+  var order = Array.isArray(targetOrder) && targetOrder.length ? targetOrder : listEl._hdpInitialOrder;
+  var rank = {};
+  for (var j = 0; j < order.length; j++) rank[order[j]] = j;
+  var initialRank = {};
+  for (var k = 0; k < listEl._hdpInitialOrder.length; k++) initialRank[listEl._hdpInitialOrder[k]] = k;
+  rows.sort(function(a, b) {
+    var aid = a.getAttribute ? (a.getAttribute('data-order-item') || '') : '';
+    var bid = b.getAttribute ? (b.getAttribute('data-order-item') || '') : '';
+    var ar = Object.prototype.hasOwnProperty.call(rank, aid) ? rank[aid] : (10000 + (initialRank[aid] || 0));
+    var br = Object.prototype.hasOwnProperty.call(rank, bid) ? rank[bid] : (10000 + (initialRank[bid] || 0));
+    return ar - br;
+  });
+  for (var m = 0; m < rows.length; m++) {
+    var row = rows[m];
+    if (listEl.appendChild) listEl.appendChild(row);
+    var idxEl = row.querySelector && row.querySelector('.st-order-idx');
+    if (idxEl) idxEl.textContent = String(m + 1);
+    var upBtn = row.querySelector && row.querySelector('[data-order-dir="-1"]');
+    var downBtn = row.querySelector && row.querySelector('[data-order-dir="1"]');
+    if (upBtn) {
+      upBtn.disabled = m === 0;
+      if (m === 0 && upBtn.setAttribute) upBtn.setAttribute('disabled', '');
+      else if (upBtn.removeAttribute) upBtn.removeAttribute('disabled');
+    }
+    if (downBtn) {
+      downBtn.disabled = m === rows.length - 1;
+      if (m === rows.length - 1 && downBtn.setAttribute) downBtn.setAttribute('disabled', '');
+      else if (downBtn.removeAttribute) downBtn.removeAttribute('disabled');
+    }
+  }
+}
+
+window.hdpMoveOrderItem = function(path, itemId, dir, source) {
+  if (!path || !itemId || !dir) return;
+  var listEl = (source && source.closest) ? source.closest('.st-order-list') : null;
+  if (!listEl && typeof document !== 'undefined' && document.querySelector) {
+    listEl = document.querySelector('[data-order-list="' + path + '"]');
+  }
+  var order = [];
+  if (listEl && listEl.querySelectorAll) {
+    var rows = listEl.querySelectorAll('.st-order-row');
+    for (var i = 0; i < rows.length; i++) {
+      var id = rows[i].getAttribute && rows[i].getAttribute('data-order-item');
+      if (id) order.push(id);
+    }
+    if (!listEl._hdpInitialOrder && order.length) listEl._hdpInitialOrder = order.slice();
+  }
+  if (!order.length) {
+    order = hdpGetDraftArray(path).slice();
+  }
+  var idx = order.indexOf(itemId);
+  var nextIdx = idx + Number(dir);
+  if (idx < 0 || nextIdx < 0 || nextIdx >= order.length) return;
+  var swapped = order[idx];
+  order[idx] = order[nextIdx];
+  order[nextIdx] = swapped;
+  hdpSetDraftPath(path, order);
+  if (listEl) hdpRefreshOrderListDOM(listEl, order);
+};
+
+window.hdpFilterFavoriteChips = function(query, source) {
+  var q = String(query || '').trim().toLowerCase();
+  var scope = (source && source.closest && source.closest('.st-section-body')) || document;
+  if (!scope || !scope.querySelectorAll) return;
+  var chips = scope.querySelectorAll('.st-chip[data-setting="home.favorite_entities"]');
+  for (var i = 0; i < chips.length; i++) {
+    var chip = chips[i];
+    var hay = ((chip.textContent || '') + ' ' + (chip.getAttribute ? (chip.getAttribute('data-value') || '') : '')).toLowerCase();
+    if (chip.classList) chip.classList.toggle('st-chip--hidden', Boolean(q && hay.indexOf(q) === -1));
   }
 };
 
@@ -967,6 +1273,16 @@ if (!window.hdpSettingsCommandHandlerReady) {
       else if (action === 'reset-config' && typeof window.hdpResetConfig === 'function') window.hdpResetConfig();
       return;
     }
+    if (action === 'move-order-item') {
+      e.preventDefault();
+      var orderPath = control.getAttribute('data-order-setting') || '';
+      var orderItem = control.getAttribute('data-order-item') || '';
+      var orderDir = Number(control.getAttribute('data-order-dir') || '0');
+      if (orderPath && orderItem && orderDir) {
+        window.hdpMoveOrderItem(orderPath, orderItem, orderDir, control);
+      }
+      return;
+    }
     if (control.classList && control.classList.contains('st-chip')) {
       var settingPath = control.getAttribute('data-setting');
       var value = control.getAttribute('data-value');
@@ -991,6 +1307,10 @@ if (!window.hdpSettingsCommandHandlerReady) {
   document.addEventListener('change', function(e) {
     var control = hdpClosestSettingsControl(e, '[data-setting]');
     if (!control || control.getAttribute('data-action')) return;
+    if (control.getAttribute('data-value-type') === 'keyword-list') {
+      window.hdpSaveKeywordList(control.getAttribute('data-setting'), control.value);
+      return;
+    }
     var path = control.getAttribute('data-setting');
     if (!path) return;
     var value = control.type === 'url' ? hdpNormalizeSettingsImageUrl(control.value) : control.value;
@@ -1009,26 +1329,172 @@ if (!window.hdpSettingsCommandHandlerReady) {
     window.hdpSaveSetting(path, value);
   }, true);
   document.addEventListener('input', function(e) {
+    var favFilter = hdpClosestSettingsControl(e, '[data-settings-filter="favorites"]');
+    if (favFilter && favFilter.getAttribute && favFilter.getAttribute('data-settings-filter') === 'favorites') {
+      window.hdpFilterFavoriteChips(favFilter.value, favFilter);
+      return;
+    }
     var control = hdpClosestSettingsControl(e, '[data-value-type="keyword-list"][data-setting]');
     if (!control) return;
     window.hdpSaveKeywordList(control.getAttribute('data-setting'), control.value);
   }, true);
 }
 
-window.hdpResetConfig = function() {
-  if (!confirm('确定重置所有设置？此操作不可撤销。')) return;
-  hdpClearConfig();
-  var resetConfig = hdpLoadConfig();
-  var reload = function() { location.reload(); };
-  if (typeof hdpShowToast === 'function') hdpShowToast('正在重置配置...', 'info');
-  if (typeof hdpSaveToLovelace === 'function') {
-    hdpSaveToLovelace(resetConfig).then(reload).catch(function(err) {
-      console.warn('[HDP] Lovelace reset sync failed, cleared locally only', err);
-      reload();
-    });
-  } else {
-    reload();
+window.hdpOpenDialog = function(options) {
+  options = options || {};
+  if (typeof document === 'undefined' || !document.createElement || !document.body) {
+    return false;
   }
+  var prev = document.getElementById('hdp-dialog-overlay');
+  if (prev && prev.remove) prev.remove();
+  var overlay = document.createElement('div');
+  overlay.id = 'hdp-dialog-overlay';
+  overlay.className = 'hdp-dlg-overlay';
+  overlay.setAttribute('data-hdp-dialog', 'true');
+  if (typeof hdpApplyThemeVarsToOverlay === 'function') hdpApplyThemeVarsToOverlay(overlay);
+  var box = document.createElement('div');
+  box.className = 'hdp-dlg-box';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  if (options.title) {
+    var titleEl = document.createElement('div');
+    titleEl.className = 'hdp-dlg-title';
+    titleEl.textContent = String(options.title);
+    box.appendChild(titleEl);
+  }
+  if (options.message) {
+    var msgEl = document.createElement('div');
+    msgEl.className = 'hdp-dlg-msg';
+    msgEl.textContent = String(options.message);
+    box.appendChild(msgEl);
+  }
+  var inputEl = null;
+  if (options.kind === 'prompt' || options.kind === 'textarea') {
+    inputEl = document.createElement(options.kind === 'textarea' ? 'textarea' : 'input');
+    inputEl.className = options.kind === 'textarea' ? 'hdp-dlg-textarea' : 'hdp-dlg-input';
+    if (options.kind === 'prompt') inputEl.type = 'text';
+    if (options.placeholder) inputEl.placeholder = String(options.placeholder);
+    if (options.defaultValue != null) inputEl.value = String(options.defaultValue);
+    if (options.readOnly) inputEl.readOnly = true;
+    box.appendChild(inputEl);
+  }
+  var actions = document.createElement('div');
+  actions.className = 'hdp-dlg-actions';
+  var closed = false;
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    if (document.removeEventListener) document.removeEventListener('keydown', onKeyDown, true);
+    if (overlay.remove) overlay.remove();
+    else if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+  }
+  function cancel() {
+    cleanup();
+    if (typeof options.onCancel === 'function') options.onCancel();
+  }
+  function confirmAction() {
+    var val = inputEl ? inputEl.value : true;
+    cleanup();
+    if (typeof options.onConfirm === 'function') options.onConfirm(val);
+  }
+  function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancel();
+    } else if (e.key === 'Enter' && options.kind === 'prompt' && document.activeElement === inputEl) {
+      e.preventDefault();
+      confirmAction();
+    }
+  }
+  if (options.copyable && inputEl) {
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'hdp-dlg-btn';
+    copyBtn.textContent = '复制内容';
+    copyBtn.addEventListener('click', function() {
+      var text = inputEl.value;
+      var done = function() {
+        if (typeof hdpShowToast === 'function') hdpShowToast('已复制到剪贴板', 'success');
+      };
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function() {
+          if (inputEl.select) inputEl.select();
+          try { document.execCommand && document.execCommand('copy'); } catch(e) {}
+          done();
+        });
+      } else {
+        if (inputEl.select) inputEl.select();
+        try { document.execCommand && document.execCommand('copy'); } catch(e) {}
+        done();
+      }
+    });
+    actions.appendChild(copyBtn);
+  }
+  if (options.kind !== 'alert' && !options.readOnly) {
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'hdp-dlg-btn';
+    cancelBtn.setAttribute('data-dlg-action', 'cancel');
+    cancelBtn.textContent = options.cancelText || '取消';
+    cancelBtn.addEventListener('click', cancel);
+    actions.appendChild(cancelBtn);
+  }
+  var okBtn = document.createElement('button');
+  okBtn.type = 'button';
+  okBtn.className = 'hdp-dlg-btn ' + (options.danger ? 'hdp-dlg-btn--danger' : 'hdp-dlg-btn--primary');
+  okBtn.setAttribute('data-dlg-action', 'confirm');
+  okBtn.textContent = options.confirmText || (options.kind === 'alert' || options.readOnly ? '知道了' : '确定');
+  okBtn.addEventListener('click', confirmAction);
+  actions.appendChild(okBtn);
+  box.appendChild(actions);
+  overlay.appendChild(box);
+  overlay.addEventListener('click', function(e) {
+    if (e.target === overlay) cancel();
+  });
+  document.body.appendChild(overlay);
+  if (document.addEventListener) document.addEventListener('keydown', onKeyDown, true);
+  if (inputEl && inputEl.focus) {
+    inputEl.focus();
+    if (options.readOnly && inputEl.select) inputEl.select();
+  } else if (okBtn.focus) {
+    okBtn.focus();
+  }
+  return true;
+};
+
+window.hdpNotify = function(message, type) {
+  if (typeof hdpShowToast === 'function') {
+    hdpShowToast(message, type || 'info');
+    return;
+  }
+  if (window.hdpOpenDialog({ kind: 'alert', title: type === 'error' ? '提示' : '通知', message: message })) return;
+  if (typeof alert === 'function') alert(message);
+};
+
+window.hdpResetConfig = function() {
+  var runReset = function() {
+    hdpClearConfig();
+    var resetConfig = hdpLoadConfig();
+    var reload = function() { location.reload(); };
+    if (typeof hdpShowToast === 'function') hdpShowToast('正在重置配置...', 'info');
+    if (typeof hdpSaveToLovelace === 'function') {
+      hdpSaveToLovelace(resetConfig).then(reload).catch(function(err) {
+        console.warn('[HDP] Lovelace reset sync failed, cleared locally only', err);
+        reload();
+      });
+    } else {
+      reload();
+    }
+  };
+  if (window.hdpOpenDialog({
+    kind: 'confirm',
+    title: '重置所有设置',
+    message: '确定重置所有设置？此操作不可撤销。',
+    confirmText: '确认重置',
+    danger: true,
+    onConfirm: runReset
+  })) return;
+  if (typeof confirm === 'function' && confirm('确定重置所有设置？此操作不可撤销。')) runReset();
 };
 
 window.hdpExportConfig = function() {
@@ -1064,8 +1530,8 @@ window.hdpImportConfig = function() {
         hdpClearConfig();
         hdpSaveConfig(normalized);
         var reload = function() {
-          alert('配置已导入，页面将刷新');
-          location.reload();
+          window.hdpNotify('配置已导入，页面将刷新', 'success');
+          setTimeout(function() { location.reload(); }, 600);
         };
         if (typeof hdpSaveToLovelace === 'function') {
           hdpSaveToLovelace(hdpLoadConfig()).then(reload).catch(function(err) {
@@ -1076,7 +1542,7 @@ window.hdpImportConfig = function() {
           reload();
         }
       } catch(err) {
-        alert('导入失败: ' + err.message);
+        window.hdpNotify('导入失败: ' + err.message, 'error');
       }
     };
     reader.readAsText(file);
@@ -1342,12 +1808,21 @@ function hdpNormalizeFreeformRect(value) {
 function hdpNormalizeCardLayout(value) {
   var source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   var snapDistance = Number(source.snap_distance);
-  return {
+  var layout = {
     mode: source.mode === 'freeform' ? 'freeform' : 'grid',
     snap_enabled: source.snap_enabled !== false,
     snap_distance: isFinite(snapDistance) ? Math.max(0, Math.min(40, Math.round(snapDistance))) : 10,
     collision_push: source.collision_push !== false
   };
+  var canvasWidth = Number(source.canvas_width);
+  if (isFinite(canvasWidth) && canvasWidth >= 320) {
+    layout.canvas_width = Math.min(4096, Math.round(canvasWidth));
+  }
+  var tabletCanvasWidth = Number(source.tablet_canvas_width);
+  if (isFinite(tabletCanvasWidth) && tabletCanvasWidth >= 320) {
+    layout.tablet_canvas_width = Math.min(2048, Math.round(tabletCanvasWidth));
+  }
+  return layout;
 }
 
 function hdpNormalizeCardSlots(value) {
@@ -1459,12 +1934,16 @@ function hdpNormalizeHDPConfig(config) {
     }
   }
   if (normalized.home && typeof normalized.home === 'object' && !Array.isArray(normalized.home)) {
-    normalized.home = Object.assign({}, normalized.home, {
+    var homeObj = Object.assign({}, normalized.home, {
       section_order: hdpNormalizeStringArray(normalized.home.section_order),
       hidden_sections: hdpNormalizeStringArray(normalized.home.hidden_sections),
       hidden_info_cards: hdpNormalizeStringArray(normalized.home.hidden_info_cards)
     });
-    delete normalized.home.layout_preset;
+    if ('favorite_entities' in normalized.home) {
+      homeObj.favorite_entities = hdpNormalizeStringArray(normalized.home.favorite_entities);
+    }
+    delete homeObj.layout_preset;
+    normalized.home = homeObj;
   }
   if (normalized.blueprints && typeof normalized.blueprints === 'object' && !Array.isArray(normalized.blueprints)) {
     normalized.blueprints = Object.assign({}, normalized.blueprints, {
@@ -1487,7 +1966,7 @@ window.hdpShowImportReport = function() {
   var report = null;
   try { report = JSON.parse(localStorage.getItem('hdp_last_import_report') || 'null'); } catch(e) {}
   if (!report) {
-    alert('暂无复刻/导入报告');
+    window.hdpNotify('暂无复刻/导入报告', 'info');
     return;
   }
   var lines = [
@@ -1508,7 +1987,9 @@ window.hdpShowImportReport = function() {
     lines.push('需手动确认:');
     report.unmapped.slice(0, 20).forEach(function(id) { lines.push('- ' + id); });
   }
-  alert(lines.join('\\n'));
+  var reportText = lines.join('\\n');
+  if (window.hdpOpenDialog({ kind: 'alert', title: '复刻 / 导入报告', message: reportText, confirmText: '关闭' })) return;
+  if (typeof alert === 'function') alert(reportText);
 };
 
 window.hdpExportShareCode = function() {
@@ -1528,15 +2009,24 @@ window.hdpExportShareCode = function() {
     source_entities: hdpExtractEntityIds(source)
   };
   var code = 'HDP1.' + hdpBase64UrlEncode(JSON.stringify(bundle));
-  prompt('复制分享码', code);
+  if (window.hdpOpenDialog({
+    kind: 'textarea',
+    title: '导出分享码',
+    message: '复制下方分享码，在其他设备点击「复刻」粘贴导入：',
+    defaultValue: code,
+    readOnly: true,
+    copyable: true,
+    confirmText: '关闭'
+  })) return;
+  if (typeof prompt === 'function') prompt('复制分享码', code);
 };
 
-window.hdpImportShareCode = function() {
-  var code = prompt('粘贴分享码');
+function hdpApplyImportedShareCode(code) {
   if (!code) return;
   try {
-    if (code.indexOf('HDP1.') !== 0) throw new Error('分享码格式不正确');
-    var bundle = JSON.parse(hdpBase64UrlDecode(code.slice(5)));
+    var trimmed = String(code).trim();
+    if (trimmed.indexOf('HDP1.') !== 0) throw new Error('分享码格式不正确');
+    var bundle = JSON.parse(hdpBase64UrlDecode(trimmed.slice(5)));
     if (bundle.schema !== 'hass-dashboard-pro.share.v1' || bundle.version !== 1) {
       throw new Error('分享码版本不支持');
     }
@@ -1565,13 +2055,38 @@ window.hdpImportShareCode = function() {
       finish();
     }
   } catch(err) {
-    alert('导入失败: ' + (err && err.message ? err.message : err));
+    window.hdpNotify('导入失败: ' + (err && err.message ? err.message : err), 'error');
   }
+}
+
+window.hdpImportShareCode = function() {
+  if (window.hdpOpenDialog({
+    kind: 'textarea',
+    title: '复刻 / 导入分享码',
+    message: '粘贴 HDP1. 开头的分享码，将自动映射当前家庭的设备实体：',
+    placeholder: 'HDP1....',
+    confirmText: '开始导入',
+    onConfirm: hdpApplyImportedShareCode
+  })) return;
+  var code = typeof prompt === 'function' ? prompt('粘贴分享码') : null;
+  if (code) hdpApplyImportedShareCode(code);
 };
 
 window.hdpRefreshThemes = function() {
+  var doRefresh = function() {
+    try { localStorage.removeItem('hdp_theme_files'); } catch(e) {}
+    location.reload();
+  };
   var hasUnsaved = Boolean(window.hdpSettingsDirty || window.hdpDraftVisualDirty);
   if (hasUnsaved) {
+    if (window.hdpOpenDialog({
+      kind: 'confirm',
+      title: '放弃未保存更改？',
+      message: '有未保存更改，刷新主题列表会放弃这些改动。继续刷新吗？',
+      confirmText: '继续刷新',
+      danger: true,
+      onConfirm: doRefresh
+    })) return;
     var ask = typeof window.confirm === 'function' ? window.confirm : (typeof confirm === 'function' ? confirm : null);
     if (!ask) {
       if (typeof hdpShowToast === 'function') hdpShowToast('请先保存或取消未保存更改', 'warning');
@@ -1579,14 +2094,7 @@ window.hdpRefreshThemes = function() {
     }
     if (!ask('有未保存更改，刷新主题列表会放弃这些改动。继续刷新吗？')) return;
   }
-  // Clear cached theme file list so it re-scans on next load
-  try { localStorage.removeItem('hdp_theme_files'); } catch(e) {}
-  // Try to fetch theme file list from HA www directory
-  var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
-  if (hass && hass.callApi) {
-    hass.callApi('GET', 'hassio/ingress').catch(function() {});
-  }
-  location.reload();
+  doRefresh();
 };
 
 window.hdpApplyDesignPlan = function(plan) {
@@ -1665,16 +2173,41 @@ function iconReset(): string {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 }
 
-function toggleHTML(settingPath: string, value: boolean): string {
+function toggleHTML(settingPath: string, value: boolean, defaultValue = false): string {
   const cls = value ? 'st-toggle st-toggle--on' : 'st-toggle st-toggle--off';
-  return `<div class="${cls}" data-action="toggle-setting" data-setting="${escapeAttribute(settingPath)}" role="switch" aria-checked="${value ? 'true' : 'false'}" tabindex="0">
+  const defaultAttr = defaultValue ? ' data-default="true"' : '';
+  return `<div class="${cls}" data-action="toggle-setting" data-setting="${escapeAttribute(settingPath)}"${defaultAttr} role="switch" aria-checked="${value ? 'true' : 'false'}" tabindex="0">
     <div class="st-toggle-knob"></div>
   </div>`;
 }
 
-function chipHTML(action: string, path: string, value: string, label: string, active: boolean): string {
+function chipHTML(
+  action: string,
+  path: string,
+  value: string,
+  label: string,
+  active: boolean,
+  mode: 'exclude' | 'include' = 'exclude',
+): string {
   const activeClass = active ? ' st-chip--active' : '';
-  return `<button type="button" class="st-chip${activeClass}" data-action="${escapeAttribute(action)}" data-setting="${escapeAttribute(path)}" data-value="${escapeAttribute(value)}" data-array-mode="exclude" aria-pressed="${active ? 'true' : 'false'}" title="${escapeAttribute(label)}">${escapeHTML(label)}</button>`;
+  const defaultActiveAttr = mode === 'include' && active ? ' data-default-active="true"' : '';
+  return `<button type="button" class="st-chip${activeClass}" data-action="${escapeAttribute(action)}" data-setting="${escapeAttribute(path)}" data-value="${escapeAttribute(value)}" data-array-mode="${mode}"${defaultActiveAttr} aria-pressed="${active ? 'true' : 'false'}" title="${escapeAttribute(label)}">${escapeHTML(label)}</button>`;
+}
+
+function orderListHTML(
+  settingPath: string,
+  items: Array<{ id: string; label: string }>,
+): string {
+  if (!items.length) return '<span class="st-row-desc">暂无可排序项目</span>';
+  const rows = items.map((item, idx) => `<div class="st-order-row" data-order-item="${escapeAttribute(item.id)}">
+      <span class="st-order-idx">${idx + 1}</span>
+      <span class="st-order-name" title="${escapeAttribute(item.label)}">${escapeHTML(item.label)}</span>
+      <div class="st-order-actions">
+        <button type="button" class="st-order-btn" data-action="move-order-item" data-order-setting="${escapeAttribute(settingPath)}" data-order-item="${escapeAttribute(item.id)}" data-order-dir="-1" aria-label="上移 ${escapeAttribute(item.label)}"${idx === 0 ? ' disabled' : ''}>↑</button>
+        <button type="button" class="st-order-btn" data-action="move-order-item" data-order-setting="${escapeAttribute(settingPath)}" data-order-item="${escapeAttribute(item.id)}" data-order-dir="1" aria-label="下移 ${escapeAttribute(item.label)}"${idx === items.length - 1 ? ' disabled' : ''}>↓</button>
+      </div>
+    </div>`).join('');
+  return `<div class="st-order-list" data-order-list="${escapeAttribute(settingPath)}">${rows}</div>`;
 }
 
 // ─── 1. Dashboard ──────────────────────────────────────────────────────────
@@ -1725,7 +2258,7 @@ export function buildQuickGenerateSection(hass: Hass, config: StrategyConfig): s
       data-design-plan="${escapeAttribute(JSON.stringify(plan))}">
       <div class="st-plan-swatch" style="background: ${escapeAttribute(swatch)};"></div>
       <div class="st-plan-choice-name">${escapeHTML(plan.pack_label)}</div>
-      <div class="st-plan-choice-desc">${escapeHTML(plan.density)} · ${plan.profile.entity_count} entities</div>
+      <div class="st-plan-choice-desc">${escapeHTML(plan.density)} · ${plan.profile.entity_count} 个实体</div>
     </button>`;
   }).join('');
   return sectionCard('quick-generate', '一键生成', iconSparkles(), `
@@ -1749,11 +2282,18 @@ export function buildQuickGenerateSection(hass: Hass, config: StrategyConfig): s
   `);
 }
 
-export function buildHomeSection(config: StrategyConfig): string {
+export function buildHomeSection(config: StrategyConfig, hass?: Hass): string {
   const homeConfig = getEffectiveHDPConfig(config)?.home;
   const hiddenSections: string[] = homeConfig?.hidden_sections || [];
   const hiddenInfoCards: string[] = homeConfig?.hidden_info_cards || [];
   const sectionKeys: HomeSectionKey[] = ['status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
+  const configuredOrder = (homeConfig?.section_order || []).filter((key): key is HomeSectionKey =>
+    sectionKeys.includes(key as HomeSectionKey),
+  );
+  const orderedSectionKeys: HomeSectionKey[] = [
+    ...Array.from(new Set(configuredOrder)),
+    ...sectionKeys.filter(key => !configuredOrder.includes(key)),
+  ];
   const infoCardLabels: Record<string, string> = {
     updates: '可用更新',
     repairs: '待修复',
@@ -1769,6 +2309,54 @@ export function buildHomeSection(config: StrategyConfig): string {
     return chipHTML('toggle-home-section', 'home.hidden_sections', key, label, active);
   }).join('');
 
+  const sectionOrderList = orderListHTML(
+    'home.section_order',
+    orderedSectionKeys.map(key => ({ id: key, label: HOME_SECTION_LABELS[key] || key })),
+  );
+
+  let favoritesBlock = '';
+  if (hass) {
+    const selectedFavorites = Array.isArray(homeConfig?.favorite_entities)
+      ? homeConfig.favorite_entities
+      : (config.favorite_entities || []);
+    const selectedOrder = new Map(selectedFavorites.map((id, index) => [id, index]));
+    const visibleEntities = collectVisibleEntities(hass, getDashboardFilters(config));
+    const candidates = visibleEntities.map(entity => ({
+      entity_id: entity.entity_id,
+      name: entity.name,
+      domain: entity.domain,
+    }));
+    const seen = new Set(candidates.map(item => item.entity_id));
+    for (const favId of selectedFavorites) {
+      if (seen.has(favId)) continue;
+      const stateObj = hass.states?.[favId];
+      if (!stateObj) continue;
+      const domain = favId.split('.')[0];
+      const name = (stateObj.attributes?.friendly_name as string) || favId.replace(`${domain}.`, '').replace(/_/g, ' ');
+      candidates.push({ entity_id: favId, name, domain });
+      seen.add(favId);
+    }
+    const interactiveDomains = new Set(['climate', 'cover', 'media_player', 'lock', 'vacuum', 'humidifier', 'water_heater', 'valve', 'alarm_control_panel', 'timer']);
+    candidates.sort((a, b) => {
+      const aSel = selectedOrder.has(a.entity_id);
+      const bSel = selectedOrder.has(b.entity_id);
+      if (aSel !== bSel) return aSel ? -1 : 1;
+      if (aSel && bSel) return (selectedOrder.get(a.entity_id) ?? 0) - (selectedOrder.get(b.entity_id) ?? 0);
+      const aCtrl = isToggleableDomain(a.domain) || interactiveDomains.has(a.domain);
+      const bCtrl = isToggleableDomain(b.domain) || interactiveDomains.has(b.domain);
+      if (aCtrl !== bCtrl) return aCtrl ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    const favChips = candidates.slice(0, 200).map(item =>
+      chipHTML('toggle-favorite-entity', 'home.favorite_entities', item.entity_id, item.name, selectedOrder.has(item.entity_id), 'include'),
+    ).join('') || '<span class="st-row-desc">暂无可收藏的可见设备</span>';
+    favoritesBlock = `
+    <div class="st-section-subtitle">收藏设备</div>
+    <div class="st-row-desc">选择固定在首页「收藏设备」区块中的常用实体</div>
+    ${candidates.length > 8 ? '<input type="search" class="st-input st-fav-filter" data-settings-filter="favorites" placeholder="搜索设备名称或实体 ID..." aria-label="搜索收藏设备" />' : ''}
+    <div class="st-chip-list" data-fav-picker="true">${favChips}</div>`;
+  }
+
   const infoChips = Object.entries(infoCardLabels).map(([key, label]) => {
     const hidden = hiddenInfoCards.includes(key);
     return chipHTML('toggle-home-info-card', 'home.hidden_info_cards', key, label, !hidden);
@@ -1777,6 +2365,9 @@ export function buildHomeSection(config: StrategyConfig): string {
     <div class="st-row-label">显示区块</div>
     <div class="st-row-desc">选择首页要显示的内容区块</div>
     <div class="st-chip-list">${chips}</div>
+    <div class="st-section-subtitle">区块顺序</div>
+    <div class="st-row-desc">调整首页内容区块的上下排列顺序</div>
+    ${sectionOrderList}${favoritesBlock}
     <div class="st-section-subtitle">系统概览项目</div>
     <div class="st-row-desc">带勾且高亮的项目会显示在系统概览</div>
     <div class="st-chip-list">${infoChips}</div>
@@ -1799,21 +2390,21 @@ export function buildHeaderSection(config: StrategyConfig): string {
         <div class="st-row-label">显示时间</div>
         <div class="st-row-desc">在首页显示当前时间和日期</div>
       </div>
-      ${toggleHTML('header.show_time', showTime)}
+      ${toggleHTML('header.show_time', showTime, true)}
     </div>
     <div class="st-row">
       <div>
         <div class="st-row-label">显示天气</div>
         <div class="st-row-desc">在首页显示天气信息</div>
       </div>
-      ${toggleHTML('header.show_weather', showWeather)}
+      ${toggleHTML('header.show_weather', showWeather, true)}
     </div>
     <div class="st-row">
       <div>
         <div class="st-row-label">显示通知</div>
         <div class="st-row-desc">在页眉显示通知数量</div>
       </div>
-      ${toggleHTML('header.show_notifications', showNotif)}
+      ${toggleHTML('header.show_notifications', showNotif, true)}
     </div>
     <div class="st-row">
       <div>
@@ -1895,6 +2486,11 @@ export function buildAreasSection(hass: any, config: StrategyConfig): string {
     return chipHTML('toggle-hidden-area', 'areas.hidden_areas', id, area.name, !hidden);
   }).join('') || '<span class="st-row-desc">未找到区域</span>';
 
+  const areaOrderList = orderListHTML(
+    'areas.area_order',
+    areaEntries.map(([id, area]: [string, any]) => ({ id, label: area.name || id })),
+  );
+
   return sectionCard('areas', '区域', iconAreas(), `
     <div class="st-row">
       <div>
@@ -1903,6 +2499,9 @@ export function buildAreasSection(hass: any, config: StrategyConfig): string {
       </div>
     </div>
     <div class="st-chip-list">${areaChips}</div>
+    <div class="st-section-subtitle">区域排序</div>
+    <div class="st-row-desc">调整区域在侧边栏和房间列表中的显示顺序</div>
+    ${areaOrderList}
     <div class="st-row st-row--spaced">
       <div>
         <div class="st-row-label">隐藏不可用设备</div>
@@ -1947,17 +2546,9 @@ export function buildDevicesSection(config: StrategyConfig, hass?: Hass): string
       if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
       return a.localeCompare(b);
     });
-  const domainLabels: Record<string, string> = {
-    light: '灯光', switch: '开关', climate: '空调', fan: '风扇', cover: '窗帘',
-    lock: '门锁', sensor: '传感器', binary_sensor: '二进传感器', media_player: '媒体',
-    camera: '摄像头', vacuum: '扫地机', button: '按钮',
-    input_boolean: '布尔开关', input_button: '输入按钮', number: '数字', select: '选择器',
-    humidifier: '加湿器', remote: '遥控器', siren: '警报器', alarm_control_panel: '安防面板',
-  };
-
   const chips = domains.map(d => {
     const hidden = hiddenDomains.includes(d);
-    return chipHTML('toggle-hidden-domain', 'devices.hidden_domains', d, domainLabels[d] || DOMAIN_GROUPS[d]?.label || '其他设备', !hidden);
+    return chipHTML('toggle-hidden-domain', 'devices.hidden_domains', d, getDomainLabel(d, '其他设备'), !hidden);
   }).join('');
 
   const deviceTypeHTML = buildHiddenDeviceTypeChips(hass, hiddenDomains, hiddenDeviceTypes);
@@ -2125,7 +2716,7 @@ export function buildAboutSection(): string {
   return sectionCard('about', '关于', iconInfo(), `
     <div class="st-about-row">
       <span>版本</span>
-      <span class="st-about-val">v4.7.0</span>
+      <span class="st-about-val">v5.0.0</span>
     </div>
     <div class="st-about-row">
       <span>架构</span>
@@ -2140,7 +2731,7 @@ export function buildAboutSection(): string {
       <span class="st-about-val">Apple HIG + Dieter Rams</span>
     </div>
     <div class="st-link-row">
-      <a class="st-btn" href="https://github.com/" target="_blank" rel="noopener">
+      <a class="st-btn" href="https://github.com/SecSunshine/hass-dashboard-pro" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.39.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.02 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.82.58C20.56 21.8 24 17.3 24 12c0-6.63-5.37-12-12-12z"/></svg>
         GitHub
       </a>

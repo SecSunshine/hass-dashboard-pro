@@ -724,4 +724,47 @@ describe('home view settings', () => {
     expect(html).toContain('data-action="toggle"');
     expect(html).toContain('--hdp-bento-column-span: 1');
   });
+
+  it('escapes raw unknown weather states in the welcome card', () => {
+    const xssHass: Hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        'weather.home': {
+          entity_id: 'weather.home',
+          state: '<img src=x onerror=alert(1)>',
+          attributes: { temperature: 22 },
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+    };
+
+    const html = buildHomeHTML(xssHass, { type: 'custom:hass-dashboard-pro' });
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('uses more-info instead of toggle for sensor favorites and keeps accessibility attributes', () => {
+    const sensorHass: Hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        'sensor.kitchen_power': {
+          entity_id: 'sensor.kitchen_power',
+          state: '42',
+          attributes: { friendly_name: 'Kitchen Power', unit_of_measurement: 'W' },
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+    };
+    const html = buildHomeHTML(sensorHass, {
+      type: 'custom:hass-dashboard-pro',
+      favorite_entities: ['light.kitchen', 'sensor.kitchen_power'],
+    });
+    expect(html).toContain('data-entity="light.kitchen" data-action="toggle" role="button" tabindex="0" aria-pressed="true"');
+    expect(html).toContain('data-entity="sensor.kitchen_power" data-action="more-info" role="button" tabindex="0"');
+    expect(html).not.toContain('data-entity="sensor.kitchen_power" data-action="toggle"');
+  });
 });

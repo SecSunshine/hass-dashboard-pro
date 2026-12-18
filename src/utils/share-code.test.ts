@@ -187,4 +187,60 @@ describe('share code', () => {
     expect(imported.blueprints?.[0].id).toBe('good');
     expect(imported.blueprints?.[0].inputs).toEqual({});
   });
+
+  it('preserves freeform card layout and strips permissions on import', () => {
+    const imported = importShareBundle({
+      schema: 'hass-dashboard-pro.share.v1',
+      version: 1,
+      exported_at: '2026-07-02T00:00:00.000Z',
+      hdp_config: {
+        permissions: { restrict_non_admin: true, restrict_settings: true },
+        cards: {
+          layout: { mode: 'freeform', snap_enabled: true, snap_distance: 16, collision_push: false, canvas_width: 1600, tablet_canvas_width: 768 },
+          slots: {
+            'home.summary': {
+              freeform: {
+                desktop: { x: 24, y: 36, width: 320, height: 180 },
+                tablet: { x: 12, y: 24, width: 240, height: 150 },
+              },
+            },
+          },
+        },
+      } as any,
+      source_entities: [],
+    }, hass);
+
+    expect(imported.hdp_config).not.toHaveProperty('permissions');
+    expect(imported.hdp_config?.cards?.layout).toEqual({
+      mode: 'freeform',
+      snap_enabled: true,
+      snap_distance: 16,
+      collision_push: false,
+      canvas_width: 1600,
+      tablet_canvas_width: 768,
+    });
+    expect(imported.hdp_config?.cards?.slots?.['home.summary']?.freeform).toEqual({
+      desktop: { x: 24, y: 36, width: 320, height: 180 },
+      tablet: { x: 12, y: 24, width: 240, height: 150 },
+    });
+  });
+
+  it('preserves and entity-maps home.favorite_entities on import', () => {
+    const imported = importShareBundle({
+      schema: 'hass-dashboard-pro.share.v1',
+      version: 1,
+      exported_at: '2026-07-02T00:00:00.000Z',
+      hdp_config: {
+        home: {
+          section_order: ['favorites', 'environment'],
+          hidden_sections: [],
+          hidden_info_cards: [],
+          favorite_entities: ['light.old_kitchen_ceiling', '', null],
+        },
+      } as any,
+      source_entities: ['light.old_kitchen_ceiling'],
+    }, hass);
+
+    expect(imported.hdp_config?.home?.favorite_entities).toEqual(['light.kitchen_ceiling']);
+  });
 });

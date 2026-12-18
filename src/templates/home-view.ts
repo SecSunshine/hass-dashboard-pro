@@ -23,6 +23,7 @@ import type { CardSlotConfig, EntityInfo, Hass, HomeSectionKey, LovelaceCardConf
 import { generateDesignTokenCSS } from '../styles/design-tokens';
 import type { ResolvedTokens } from '../utils/visual-config';
 import { bentoWrap, resolveCardSize } from '../utils/bento-layout';
+import { isToggleableDomain } from '../utils/area-entities';
 import { buildHousePowerUsage } from '../utils/power-usage';
 import {
   getPersons,
@@ -41,6 +42,9 @@ import { collectVisibleEntities, getConfiguredHiddenPersons, getDashboardFilters
 import { getEffectiveHDPConfig } from '../utils/effective-config';
 import { resolveSlottedCard, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
 import { buildDomainCard, getDomainCardCSS } from './entity-cards';
+import { getEntityIconSVG } from '../utils/domain-icons';
+import { getDomainLabel } from '../utils/i18n';
+import { dedupeInlineStyles } from '../utils/style-dedupe';
 
 const DEFAULT_HOME_SECTION_ORDER: HomeSectionKey[] = ['status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
 
@@ -221,9 +225,11 @@ export function buildHomeHTML(hass: Hass, config: StrategyConfig, tokens?: Resol
     ));
   }
 
-  return sortSlottedCards(sections)
-    .map(card => bentoWrap(card.html, card.size, card.gridSpan, card.slotId, card.freeform))
-    .join('\n');
+  return dedupeInlineStyles(
+    sortSlottedCards(sections)
+      .map(card => bentoWrap(card.html, card.size, card.gridSpan, card.slotId, card.freeform))
+      .join('\n'),
+  );
 }
 
 function buildAddedHomeCard(
@@ -313,16 +319,11 @@ function buildAddedEntityCard(entity: EntityInfo, hass: Hass, tokens?: ResolvedT
 }
 
 function getAddedDomainLabel(domain: string): string {
-  const labels: Record<string, string> = {
-    light: '灯光', switch: '开关', climate: '空调', cover: '窗帘', fan: '风扇',
-    media_player: '媒体', sensor: '传感器', binary_sensor: '二元传感器', lock: '门锁',
-    vacuum: '扫地机', camera: '摄像头', automation: '自动化', scene: '场景',
-  };
-  return labels[domain] || domain;
+  return getDomainLabel(domain, domain);
 }
 
 function getAddedHomeCardStyles(): string {
-  return `<style>${getDomainCardCSS()}
+  return `<style data-hdp-style="domain-cards">${getDomainCardCSS()}</style><style data-hdp-style="home-added">
     .hdp-added-card{height:100%;min-height:0;display:flex;flex-direction:column;gap:12px;padding:var(--hdp-card-padding);border:1px solid var(--hdp-border);border-radius:var(--hdp-radius);background:var(--hdp-surface-card,var(--hdp-card-bg));box-shadow:var(--hdp-shadow-card);color:var(--hdp-text)}
     .hdp-added-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}.hdp-added-card-head strong{font-size:15px}.hdp-added-card-head span{padding:3px 8px;border-radius:999px;background:var(--hdp-primary-light);color:var(--hdp-primary);font-size:12px;font-weight:800}
     .hdp-added-card-grid{min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.hdp-added-card-entity{min-height:0;overflow:auto}.hdp-added-card-entity>.hdp-card{height:100%}
@@ -418,8 +419,8 @@ function buildWelcomeCard(hass: Hass, config: StrategyConfig, tokens?: ResolvedT
   const weatherHTML = weather?.has_data
     ? `<div class="hw-weather">
         <span class="hw-w-icon">${weather.icon_svg}</span>
-        <span class="hw-w-temp">${weather.temp}</span>
-        <span class="hw-w-cond">${weather.condition_display}</span>
+        <span class="hw-w-temp">${escapeHTML(weather.temp)}</span>
+        <span class="hw-w-cond">${escapeHTML(weather.condition_display)}</span>
       </div>`
     : '';
 
@@ -1225,12 +1226,20 @@ ${generateDesignTokenCSS(tokens)}
 
 // 鈹€鈹€鈹€ 6. Favorites Card 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
+const FAVORITE_DIRECT_TOGGLE_DOMAINS = new Set(['cover', 'lock', 'climate', 'button', 'input_button']);
+
+function getFavoriteAction(domain: string): 'toggle' | 'more-info' {
+  return isToggleableDomain(domain) || FAVORITE_DIRECT_TOGGLE_DOMAINS.has(domain) ? 'toggle' : 'more-info';
+}
+
 function buildFavoritesCard(favorites: FavoriteEntity[], tokens?: ResolvedTokens, config?: StrategyConfig): LovelaceCardConfig {
   const skinCls = cardSkinClass(tokens?.card_style);
   const items = favorites.map((f, index) => {
-    const iconSVG = getFavoriteIcon(f.domain, f.is_active);
+    const iconSVG = getEntityIconSVG(f.domain, f.is_active);
     const stateCls = f.is_active ? 'fav-item--active fav--active' : '';
-    const itemHTML = `<div class="fav-item ${stateCls} ${skinCls}" data-entity="${escapeAttribute(f.entity_id)}" data-action="toggle">
+    const action = getFavoriteAction(f.domain);
+    const ariaPressed = action === 'toggle' ? ` aria-pressed="${f.is_active ? 'true' : 'false'}"` : '';
+    const itemHTML = `<div class="fav-item ${stateCls} ${skinCls}" data-entity="${escapeAttribute(f.entity_id)}" data-action="${action}" role="button" tabindex="0"${ariaPressed}>
       <div class="fav-icon">${iconSVG}</div>
       <div class="fav-info">
         <div class="fav-name">${escapeHTML(f.name)}</div>
@@ -1250,9 +1259,11 @@ function buildFavoritesCard(favorites: FavoriteEntity[], tokens?: ResolvedTokens
     ? sortSlottedCards(items.filter((item): item is SlottedCard => item !== null)).map(item => item.html).join('')
     : items.map((_, index) => {
       const favorite = favorites[index];
-      const iconSVG = getFavoriteIcon(favorite.domain, favorite.is_active);
+      const iconSVG = getEntityIconSVG(favorite.domain, favorite.is_active);
       const stateCls = favorite.is_active ? 'fav-item--active fav--active' : '';
-      return `<div class="fav-item ${stateCls} ${skinCls}" data-entity="${escapeAttribute(favorite.entity_id)}" data-action="toggle">
+      const action = getFavoriteAction(favorite.domain);
+      const ariaPressed = action === 'toggle' ? ` aria-pressed="${favorite.is_active ? 'true' : 'false'}"` : '';
+      return `<div class="fav-item ${stateCls} ${skinCls}" data-entity="${escapeAttribute(favorite.entity_id)}" data-action="${action}" role="button" tabindex="0"${ariaPressed}>
         <div class="fav-icon">${iconSVG}</div>
         <div class="fav-info">
           <div class="fav-name">${escapeHTML(favorite.name)}</div>
@@ -1358,33 +1369,6 @@ ${generateDesignTokenCSS(tokens)}
 </div>
 <div class="fav-list">${renderedItems}${emptyHTML}</div>`,
   };
-}
-
-function getFavoriteIcon(domain: string, active: boolean): string {
-  const c = 'currentColor';
-  switch (domain) {
-    case 'light':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 2C8.13 2 5 5.13 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7z"/></svg>`;
-    case 'switch':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="1" y="5" width="22" height="14" rx="7"/><circle cx="${active ? 16 : 8}" cy="12" r="3"/></svg>`;
-    case 'climate':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0z"/></svg>`;
-    case 'cover':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`;
-    case 'fan':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>`;
-    case 'media_player':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
-    case 'lock':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-    case 'vacuum':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>`;
-    case 'sensor':
-    case 'binary_sensor':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="${c}" opacity="0.3"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3"/></svg>`;
-  }
 }
 
 // 鈹€鈹€鈹€ 7. Summary Card 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€

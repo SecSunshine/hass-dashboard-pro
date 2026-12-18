@@ -354,6 +354,288 @@ describe('domain entity cards', () => {
     expect(html).not.toContain('data-action="toggle"');
   });
 
+  it('keeps increment enabled for unbounded counters and parses time-only input_datetime', () => {
+    const unboundedCounter = buildDomainCard(counterEntity, {
+      entity_id: counterEntity.entity_id,
+      state: '3',
+      attributes: { minimum: 0, maximum: null, step: 1 },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(unboundedCounter).toContain('最小 0');
+    expect(unboundedCounter).not.toContain('data-delta="1" aria-label="增加 Guest Count" disabled');
+
+    const timeOnly = buildDomainCard({
+      ...dateTimeEntity,
+      state: '07:30:00',
+    }, {
+      entity_id: dateTimeEntity.entity_id,
+      state: '07:30:00',
+      attributes: { has_date: false, has_time: true },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(timeOnly).toContain('type="time"');
+    expect(timeOnly).toContain('value="07:30"');
+  });
+
+  it('avoids null-to-zero cover closure, stacks vacuum controls, and handles unavailable media/lock states', () => {
+    const nullPosCover = buildDomainCard(coverEntity, {
+      ...coverState,
+      state: 'open',
+      attributes: { current_position: null, current_tilt_position: null },
+    });
+    expect(nullPosCover).toContain('已打开');
+    expect(nullPosCover).not.toContain('闭合 100%');
+    expect(nullPosCover).toContain('value="0"');
+
+    const vacuumHtml = buildDomainCard({
+      entity_id: 'vacuum.downstairs',
+      name: 'Downstairs Vacuum',
+      domain: 'vacuum',
+      icon: null,
+      state: 'docked',
+      unit: null,
+      area_name: 'Living Room',
+    }, {
+      entity_id: 'vacuum.downstairs',
+      state: 'docked',
+      attributes: {},
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(vacuumHtml).toContain('dvc dc-control-card');
+
+    const offlineMedia = buildDomainCard({
+      entity_id: 'media_player.tv',
+      name: 'Living Room TV',
+      domain: 'media_player',
+      icon: null,
+      state: 'unavailable',
+      unit: null,
+      area_name: 'Living Room',
+    }, {
+      entity_id: 'media_player.tv',
+      state: 'unavailable',
+      attributes: {},
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(offlineMedia).toContain('不可用');
+    expect(offlineMedia).not.toContain('dc-media-controls');
+
+    const offMedia = buildDomainCard({
+      entity_id: 'media_player.tv',
+      name: 'Living Room TV',
+      domain: 'media_player',
+      icon: null,
+      state: 'off',
+      unit: null,
+      area_name: 'Living Room',
+    }, {
+      entity_id: 'media_player.tv',
+      state: 'off',
+      attributes: {},
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(offMedia).toContain('data-action="media-power"');
+
+    const offlineLock = buildDomainCard({
+      entity_id: 'lock.front_door',
+      name: 'Front Door',
+      domain: 'lock',
+      icon: null,
+      state: 'unavailable',
+      unit: null,
+      area_name: 'Hall',
+    }, {
+      entity_id: 'lock.front_door',
+      state: 'unavailable',
+      attributes: {},
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(offlineLock).toContain('不可用');
+    expect(offlineLock).toContain('disabled');
+    expect(offlineLock).not.toContain('已开锁');
+  });
+
+  it('renders rich light cards for dimmable/tunable/RGB lights while keeping relay-only lights compact', () => {
+    const relayLight = buildDomainCard({
+      entity_id: 'light.hall_relay',
+      name: 'Hall Relay',
+      domain: 'light',
+      icon: null,
+      state: 'on',
+      unit: null,
+      area_name: 'Hall',
+    }, {
+      entity_id: 'light.hall_relay',
+      state: 'on',
+      attributes: { supported_color_modes: ['onoff'] },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(relayLight).toBeNull();
+
+    const smartLight = buildDomainCard({
+      entity_id: 'light.living_strip',
+      name: 'Living Strip',
+      domain: 'light',
+      icon: null,
+      state: 'on',
+      unit: null,
+      area_name: 'Living Room',
+    }, {
+      entity_id: 'light.living_strip',
+      state: 'on',
+      attributes: {
+        brightness: 128,
+        color_temp_kelvin: 4000,
+        min_color_temp_kelvin: 2700,
+        max_color_temp_kelvin: 6500,
+        supported_color_modes: ['color_temp', 'rgb'],
+        rgb_color: [255, 214, 170],
+        effect_list: ['none', 'rainbow'],
+        effect: 'rainbow',
+      },
+      last_changed: '',
+      last_updated: '',
+    });
+
+    expect(smartLight).toContain('dc-control-card dc-light');
+    expect(smartLight).toContain('data-action="light-toggle"');
+    expect(smartLight).toContain('data-hdp-action="light-brightness"');
+    expect(smartLight).toContain('value="50"');
+    expect(smartLight).toContain('data-hdp-action="light-color-temp"');
+    expect(smartLight).toContain('4000K');
+    expect(smartLight).toContain('data-action="light-color"');
+    expect(smartLight).toContain('data-hdp-action="light-effect"');
+    expect(smartLight).toContain('<option value="rainbow" selected>rainbow</option>');
+  });
+
+  it('renders dedicated cards for camera, alarm_control_panel, humidifier, water_heater, valve, and timer', () => {
+    const camera = buildDomainCard({
+      entity_id: 'camera.porch',
+      name: 'Porch Cam',
+      domain: 'camera',
+      icon: null,
+      state: 'streaming',
+      unit: null,
+      area_name: 'Porch',
+    }, {
+      entity_id: 'camera.porch',
+      state: 'streaming',
+      attributes: { entity_picture: '/api/camera_proxy/camera.porch?token=abc' },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(camera).toContain('dc-camera');
+    expect(camera).toContain('data-action="more-info"');
+    expect(camera).toContain('src="/api/camera_proxy/camera.porch?token=abc"');
+    expect(camera).toContain('串流中');
+
+    const alarm = buildDomainCard({
+      entity_id: 'alarm_control_panel.home',
+      name: 'Home Alarm',
+      domain: 'alarm_control_panel',
+      icon: null,
+      state: 'armed_home',
+      unit: null,
+      area_name: 'Hall',
+    }, {
+      entity_id: 'alarm_control_panel.home',
+      state: 'armed_home',
+      attributes: { supported_features: 1 | 2 | 4 },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(alarm).toContain('dc-alarm');
+    expect(alarm).toContain('data-action="alarm-arm-home"');
+    expect(alarm).toContain('data-action="alarm-arm-away"');
+    expect(alarm).toContain('data-action="alarm-disarm"');
+
+    const humidifier = buildDomainCard({
+      entity_id: 'humidifier.bedroom',
+      name: 'Bedroom Humidifier',
+      domain: 'humidifier',
+      icon: null,
+      state: 'on',
+      unit: null,
+      area_name: 'Bedroom',
+    }, {
+      entity_id: 'humidifier.bedroom',
+      state: 'on',
+      attributes: { humidity: 55, current_humidity: 48, min_humidity: 30, max_humidity: 80, available_modes: ['auto', 'sleep'], mode: 'sleep' },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(humidifier).toContain('dc-humidifier');
+    expect(humidifier).toContain('data-action="humidifier-toggle"');
+    expect(humidifier).toContain('data-hdp-action="humidifier-humidity"');
+    expect(humidifier).toContain('data-action="humidifier-mode"');
+
+    const waterHeater = buildDomainCard({
+      entity_id: 'water_heater.bath',
+      name: 'Bath Heater',
+      domain: 'water_heater',
+      icon: null,
+      state: 'eco',
+      unit: null,
+      area_name: 'Bath',
+    }, {
+      entity_id: 'water_heater.bath',
+      state: 'eco',
+      attributes: { current_temperature: 42, temperature: 50, min_temp: 35, max_temp: 65, operation_list: ['off', 'eco', 'high_demand'] },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(waterHeater).toContain('dc-water-heater');
+    expect(waterHeater).toContain('data-action="water-heater-temp"');
+    expect(waterHeater).toContain('data-action="water-heater-mode"');
+
+    const valve = buildDomainCard({
+      entity_id: 'valve.water_main',
+      name: 'Main Water Valve',
+      domain: 'valve',
+      icon: null,
+      state: 'open',
+      unit: null,
+      area_name: 'Utility',
+    }, {
+      entity_id: 'valve.water_main',
+      state: 'open',
+      attributes: { current_position: 80 },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(valve).toContain('dc-valve');
+    expect(valve).toContain('data-hdp-action="valve-position"');
+    expect(valve).toContain('data-action="valve-close"');
+
+    const timer = buildDomainCard({
+      entity_id: 'timer.cooking',
+      name: 'Cooking Timer',
+      domain: 'timer',
+      icon: null,
+      state: 'active',
+      unit: null,
+      area_name: 'Kitchen',
+    }, {
+      entity_id: 'timer.cooking',
+      state: 'active',
+      attributes: { remaining: '0:08:30', duration: '0:10:00' },
+      last_changed: '',
+      last_updated: '',
+    });
+    expect(timer).toContain('dc-timer');
+    expect(timer).toContain('0:08:30');
+    expect(timer).toContain('data-action="timer-start"');
+    expect(timer).toContain('data-action="timer-pause"');
+    expect(timer).toContain('data-action="timer-cancel"');
+  });
+
   it('normalizes domain-card button appearance', () => {
     const css = getDomainCardCSS();
 

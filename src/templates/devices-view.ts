@@ -18,13 +18,13 @@ import type { Hass, EntityInfo, StrategyConfig } from '../types';
 import { DOMAIN_GROUPS } from '../types';
 import type { ResolvedTokens } from '../utils/visual-config';
 import { bentoWrap, resolveCardSize } from '../utils/bento-layout';
-import { isEntityOn, formatState } from '../utils/area-entities';
+import { isEntityOn, formatState, isToggleableDomain } from '../utils/area-entities';
 import { buildDomainCard, getDomainCardCSS } from './entity-cards';
+import { getDomainIconSVG, getEntityIconSVG } from '../utils/domain-icons';
 import { collectVisibleEntities, getDashboardFilters } from '../utils/dashboard-model';
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { cardSkinClass, sanitizeCardSkin } from '../utils/card-skin';
 import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
-import { formatTemperatureCelsius, isTemperatureUnit, normalizeTemperatureToCelsius } from '../utils/temperature';
 
 // ─── Main Export ────────────────────────────────────────────────────────────
 
@@ -89,8 +89,82 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     0,
   );
 
+  const toolbarHTML = allEntities.length > 0
+    ? `<div class="dv-toolbar">
+        <input type="search" class="dv-search-input" data-device-search="true" placeholder="搜索设备名称、实体 ID 或区域..." aria-label="搜索设备" />
+        <div class="dv-filter-group" role="group" aria-label="设备状态筛选">
+          <button type="button" class="dv-filter-btn dv-filter-btn--active" data-device-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="dv-filter-btn" data-device-filter="active" aria-pressed="false">运行中</button>
+          <button type="button" class="dv-filter-btn" data-device-filter="unavailable" aria-pressed="false">不可用</button>
+        </div>
+        <button type="button" class="dv-filter-btn" data-device-expand-all="false" aria-pressed="false">全部展开</button>
+      </div>`
+    : '';
+
   return `
 <style>
+  .dv-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .dv-search-input {
+    flex: 1 1 220px;
+    min-width: 0;
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: var(--hdp-radius-sm, 8px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    color: var(--hdp-text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .dv-search-input:focus-visible {
+    outline: 2px solid var(--hdp-primary);
+    outline-offset: 2px;
+  }
+  .dv-filter-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dv-filter-btn {
+    appearance: none;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    color: var(--hdp-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .dv-filter-btn:hover {
+    border-color: var(--hdp-primary);
+    color: var(--hdp-primary);
+  }
+  .dv-filter-btn--active {
+    background: var(--hdp-primary);
+    border-color: var(--hdp-primary);
+    color: var(--hdp-text-inverse, #fff);
+  }
+  .dv-filter-btn--active:hover {
+    color: var(--hdp-text-inverse, #fff);
+  }
+  .dv-filter-empty {
+    display: none;
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--hdp-text-secondary);
+    font-size: 13px;
+  }
   .dv-chips {
     display: flex;
     align-items: center;
@@ -246,23 +320,28 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     font-size: 14px;
   }
   ${getDeviceEntityCardCSS()}
+</style>
+<style data-hdp-style="domain-cards">
   ${getDomainCardCSS()}
 </style>
+${toolbarHTML}
 ${chipsSlot.hidden ? '' : bentoWrap(chipsSlot.html, chipsSlot.size)}
-${sectionsHTML || bentoWrap('<div class="dv-empty">暂无设备</div>', resolveCardSize('devices_empty', 'wide', cs))}`;
+${sectionsHTML || bentoWrap('<div class="dv-empty">暂无设备</div>', resolveCardSize('devices_empty', 'wide', cs))}
+<div class="dv-filter-empty" data-device-filter-empty>没有匹配的设备，请尝试调整搜索词或状态筛选</div>`;
 }
 
 /**
  * Generate devices view JavaScript for the main script block.
- * Includes hdpScrollToDomain for domain chip navigation.
+ * Includes hdpScrollToDomain for domain chip navigation and live search/filter controls.
  */
 export function generateDevicesJS(): string {
   return `
 window.hdpScrollToDomain = function(domain) {
   var targetDomain = String(domain || '');
-  var el = document.getElementById('dv-domain-' + targetDomain);
+  var byId = typeof window.hdpById === 'function' ? window.hdpById : function(id) { return document.getElementById ? document.getElementById(id) : null; };
+  var el = byId('dv-domain-' + targetDomain);
   if (!el && targetDomain.indexOf('.') > -1) {
-    el = document.getElementById('dv-domain-' + targetDomain.split('.')[0]);
+    el = byId('dv-domain-' + targetDomain.split('.')[0]);
   }
   if (el) {
     if (String(el.tagName || '').toLowerCase() === 'details') el.open = true;
@@ -279,7 +358,157 @@ window.hdpShowDeviceDomain = function(domain) {
   window.setTimeout(function() {
     if (typeof window.hdpScrollToDomain === 'function') window.hdpScrollToDomain(domain);
   }, 80);
-};`;
+};
+
+(function() {
+  if (typeof document === 'undefined' || window.hdpDevicesFilterInitialized) return;
+  window.hdpDevicesFilterInitialized = true;
+
+  function isSlotActive(slot) {
+    var entityEl = slot.querySelector ? slot.querySelector('[data-entity]') : null;
+    if (entityEl) {
+      var explicit = entityEl.getAttribute('data-entity-active');
+      if (explicit === 'true') return true;
+      if (explicit === 'false') return false;
+      if (entityEl.classList && (entityEl.classList.contains('dvc--on') || entityEl.classList.contains('ec--on'))) return true;
+    }
+    return !!(slot.querySelector && slot.querySelector('.dvc-dot--on, .ec-dot--on, .dc-fan-power--on'));
+  }
+
+  function isSlotUnavailable(slot) {
+    var entityEl = slot.querySelector ? slot.querySelector('[data-entity]') : null;
+    if (entityEl) {
+      var explicit = entityEl.getAttribute('data-entity-unavailable');
+      if (explicit === 'true') return true;
+      if (explicit === 'false') return false;
+    }
+    var stateEl = slot.querySelector ? slot.querySelector('.dvc-state, .ec-state') : null;
+    var text = stateEl ? String(stateEl.textContent || '') : '';
+    return text.indexOf('不可用') !== -1 || text.indexOf('未知') !== -1 || text.indexOf('unavailable') !== -1;
+  }
+
+  function matchesQuery(slot, query) {
+    if (!query) return true;
+    var entityEl = slot.querySelector ? slot.querySelector('[data-entity]') : null;
+    var entityId = entityEl ? String(entityEl.getAttribute('data-entity') || '') : '';
+    var text = (entityId + ' ' + String(slot.textContent || '')).toLowerCase();
+    return text.indexOf(query) !== -1;
+  }
+
+  window.hdpApplyDeviceFilters = function(viewEl) {
+    var scope = viewEl
+      || (typeof window.hdpQuery === 'function' ? window.hdpQuery('.hdp-view[data-view="devices"]') : null)
+      || (document.querySelector ? document.querySelector('.hdp-view[data-view="devices"]') : null);
+    if (!scope || !scope.querySelectorAll) return;
+    var searchInput = scope.querySelector('[data-device-search]');
+    var query = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
+    var activeFilterBtn = scope.querySelector('[data-device-filter].dv-filter-btn--active');
+    var mode = activeFilterBtn ? (activeFilterBtn.getAttribute('data-device-filter') || 'all') : 'all';
+    var filtering = !!query || mode !== 'all';
+    var sections = scope.querySelectorAll('.dv-section');
+    var visibleSections = 0;
+
+    for (var i = 0; i < sections.length; i++) {
+      var section = sections[i];
+      var slots = section.querySelectorAll('.dv-grid > .hdp-card-slot');
+      var visibleCards = 0;
+      for (var j = 0; j < slots.length; j++) {
+        var slot = slots[j];
+        var ok = matchesQuery(slot, query);
+        if (ok && mode === 'active') ok = isSlotActive(slot);
+        if (ok && mode === 'unavailable') ok = isSlotUnavailable(slot);
+        slot.style.display = ok ? '' : 'none';
+        if (ok) visibleCards += 1;
+      }
+      var wrapper = section.closest ? section.closest('.hdp-bento') : null;
+      var container = wrapper || section;
+      if (filtering) {
+        container.style.display = visibleCards > 0 ? '' : 'none';
+        if (visibleCards > 0) {
+          section.open = true;
+          visibleSections += 1;
+        }
+      } else {
+        container.style.display = '';
+        visibleSections += 1;
+      }
+    }
+    var emptyEl = scope.querySelector('[data-device-filter-empty]');
+    if (emptyEl) emptyEl.style.display = filtering && visibleSections === 0 ? 'block' : 'none';
+  };
+
+  window.hdpApplyAreaSearch = function(input) {
+    if (!input || !input.closest) return;
+    var areaView = input.closest('.hdp-view');
+    if (!areaView || !areaView.querySelectorAll) return;
+    var query = String(input.value || '').trim().toLowerCase();
+    var sections = areaView.querySelectorAll('.ds-section');
+    if (sections.length) {
+      for (var i = 0; i < sections.length; i++) {
+        var sec = sections[i];
+        var slots = sec.querySelectorAll('.ds-grid > .hdp-card-slot');
+        var visible = 0;
+        for (var j = 0; j < slots.length; j++) {
+          var ok = matchesQuery(slots[j], query);
+          slots[j].style.display = ok ? '' : 'none';
+          if (ok) visible += 1;
+        }
+        var wrapper = sec.closest ? sec.closest('.hdp-bento') : sec;
+        wrapper.style.display = (!query || visible > 0) ? '' : 'none';
+        if (query && visible > 0) sec.open = true;
+      }
+      return;
+    }
+    var flatSlots = areaView.querySelectorAll('.eg > .hdp-card-slot');
+    for (var k = 0; k < flatSlots.length; k++) {
+      flatSlots[k].style.display = matchesQuery(flatSlots[k], query) ? '' : 'none';
+    }
+  };
+
+  function hdpDeviceEventTarget(e) {
+    if (e && typeof e.composedPath === 'function') {
+      var path = e.composedPath();
+      if (path && path.length) return path[0];
+    }
+    return e && e.target ? e.target : null;
+  }
+
+  document.addEventListener('input', function(e) {
+    var target = hdpDeviceEventTarget(e);
+    if (!target || !target.getAttribute) return;
+    if (target.getAttribute('data-device-search') === 'true') {
+      window.hdpApplyDeviceFilters(target.closest ? target.closest('.hdp-view') : null);
+    } else if (target.getAttribute('data-area-search') === 'true') {
+      window.hdpApplyAreaSearch(target);
+    }
+  }, true);
+
+  document.addEventListener('click', function(e) {
+    var raw = hdpDeviceEventTarget(e);
+    var target = raw && raw.closest ? raw.closest('[data-device-filter], [data-device-expand-all]') : null;
+    if (!target) return;
+    var scope = target.closest ? target.closest('.hdp-view') : null;
+    if (target.hasAttribute('data-device-filter')) {
+      var buttons = (scope || document).querySelectorAll('[data-device-filter]');
+      for (var i = 0; i < buttons.length; i++) {
+        var active = buttons[i] === target;
+        buttons[i].classList.toggle('dv-filter-btn--active', active);
+        buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      window.hdpApplyDeviceFilters(scope);
+      return;
+    }
+    if (target.hasAttribute('data-device-expand-all')) {
+      var expanded = target.getAttribute('data-device-expand-all') === 'true';
+      var nextExpanded = !expanded;
+      target.setAttribute('data-device-expand-all', nextExpanded ? 'true' : 'false');
+      target.setAttribute('aria-pressed', nextExpanded ? 'true' : 'false');
+      target.textContent = nextExpanded ? '全部收起' : '全部展开';
+      var details = (scope || document).querySelectorAll('.dv-section');
+      for (var d = 0; d < details.length; d++) details[d].open = nextExpanded;
+    }
+  }, true);
+})();`;
 }
 
 // ─── Domain Section ─────────────────────────────────────────────────────────
@@ -469,25 +698,27 @@ function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, c
     return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
   }
 
-  // Default card for light, switch, fan, sensor, etc.
+  // Default card for light, switch, sensor, camera, etc.
   const active = isEntityOn(entity.state, entity.domain);
   const stateText = escapeHTML(formatDeviceState(entity, hass));
   const iconSVG = getEntityIconSVG(entity.domain, active);
-  const isSensor = entity.domain === 'sensor' || entity.domain === 'binary_sensor';
+  const toggleable = isToggleableDomain(entity.domain);
   const skinCls = cardSkinClass(skin);
   const cardCls = active ? `dvc dvc--on ${skinCls}` : `dvc ${skinCls}`;
   const entityId = escapeAttribute(entity.entity_id);
-  const cardAttrs = isSensor
-    ? `data-entity="${entityId}"`
-    : `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}"`;
+  const unavailable = entity.state === 'unavailable' || entity.state === 'unknown';
+  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}"`;
+  const cardAttrs = toggleable
+    ? `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}" ${stateAttrs}`
+    : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
 
-  const rightHTML = isSensor
-    ? `<span class="dvc-val">${stateText}</span>`
-    : `<div class="dvc-toggle">
+  const rightHTML = toggleable
+    ? `<div class="dvc-toggle">
         <div class="dvc-tg ${active ? 'dvc-tg--on' : 'dvc-tg--off'}">
           <div class="dvc-tg-knob ${active ? '' : 'dvc-tg-knob--off'}"></div>
         </div>
-      </div>`;
+      </div>`
+    : `<span class="dvc-val">${stateText}</span>`;
 
   generated = `<div class="${cardCls}" ${cardAttrs}>
     <div class="dvc-bar"></div>
@@ -510,22 +741,9 @@ function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, c
 // ─── Domain Color Map ───────────────────────────────────────────────────────
 
 function formatDeviceState(entity: EntityInfo, hass?: Hass): string {
-  if (isDeviceTemperatureSensor(entity, hass)) {
-    const celsius = normalizeTemperatureToCelsius(entity.state, entity.unit);
-    if (!isNaN(celsius)) return formatTemperatureCelsius(celsius);
-  }
-  return formatState(entity);
-}
-
-function isDeviceTemperatureSensor(entity: EntityInfo, hass?: Hass): boolean {
-  if (entity.domain !== 'sensor' && entity.domain !== 'number') return false;
-  const attrs = hass?.states[entity.entity_id]?.attributes || {};
-  const deviceClass = attrs.device_class;
-  const lowerId = entity.entity_id.toLowerCase();
-  return deviceClass === 'temperature'
-    || isTemperatureUnit(entity.unit)
-    || lowerId.includes('temperature')
-    || lowerId.includes('temp');
+  const attrs = hass?.states[entity.entity_id]?.attributes;
+  const deviceClass = entity.device_class ?? (attrs?.device_class as string | null) ?? null;
+  return formatState(deviceClass === entity.device_class ? entity : { ...entity, device_class: deviceClass });
 }
 
 function getDomainColor(domain: string): { bg: string; fg: string } {
@@ -544,68 +762,4 @@ function getDomainColor(domain: string): { bg: string; fg: string } {
     button:       { bg: 'rgba(124,110,247,0.1)', fg: 'var(--hdp-accent, #7C6EF7)' },
   };
   return map[domain] || { bg: 'var(--hdp-divider, color-mix(in srgb, var(--hdp-text, CanvasText) 6%, transparent))', fg: 'var(--hdp-text-muted)' };
-}
-
-// ─── Domain Icons (SVG) ─────────────────────────────────────────────────────
-
-function getDomainIconSVG(domain: string): string {
-  const c = 'currentColor';
-  switch (domain) {
-    case 'light':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 2C8.13 2 5 5.13 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7z"/></svg>`;
-    case 'switch':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="1" y="5" width="22" height="14" rx="7"/><circle cx="16" cy="12" r="3" fill="${c}" opacity="0.4"/></svg>`;
-    case 'climate':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0z"/></svg>`;
-    case 'cover':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`;
-    case 'fan':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>`;
-    case 'lock':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-    case 'media_player':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
-    case 'vacuum':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>`;
-    case 'camera':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`;
-    case 'sensor':
-    case 'binary_sensor':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="${c}" opacity="0.3"/></svg>`;
-    case 'button':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="${c}"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3" fill="${c}" opacity="0.3"/></svg>`;
-  }
-}
-
-// ─── Entity Icons (SVG) ─────────────────────────────────────────────────────
-
-function getEntityIconSVG(domain: string, active: boolean): string {
-  const c = 'currentColor';
-  switch (domain) {
-    case 'light':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 2C8.13 2 5 5.13 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7z"/></svg>`;
-    case 'climate':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0z"/></svg>`;
-    case 'cover':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9" opacity="0.5"/><line x1="3" y1="15" x2="21" y2="15" opacity="0.3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`;
-    case 'fan':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>`;
-    case 'media_player':
-      return `<svg viewBox="0 0 24 24" fill="${c}"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
-    case 'switch':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="1" y="5" width="22" height="14" rx="7"/><circle cx="${active ? 16 : 8}" cy="12" r="4" fill="${c}" opacity="0.5"/></svg>`;
-    case 'lock':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1" fill="${c}"/></svg>`;
-    case 'vacuum':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>`;
-    case 'camera':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`;
-    case 'sensor':
-    case 'binary_sensor':
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="${c}" opacity="0.4"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3" fill="${c}" opacity="0.4"/></svg>`;
-  }
 }
