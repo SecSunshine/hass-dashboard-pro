@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Hass } from '../types';
-import { buildAreaEntityMap, formatState } from './area-entities';
+import { buildAreaEntityMap, formatState, isEntityOn } from './area-entities';
 
 const hass: Hass = {
   states: {
@@ -124,5 +124,52 @@ describe('area entity map', () => {
       device_class: 'temperature',
       area_name: 'Bedroom',
     })).toBe('22.2°C');
+  });
+
+  it('handles unavailable states, non-ambient Celsius sensors, and vacuum/camera activity safely', () => {
+    expect(isEntityOn('unavailable', 'climate')).toBe(false);
+    expect(isEntityOn('unknown', 'climate')).toBe(false);
+    expect(isEntityOn('cleaning', 'vacuum')).toBe(true);
+    expect(isEntityOn('docked', 'vacuum')).toBe(false);
+    expect(isEntityOn('recording', 'camera')).toBe(true);
+    expect(isEntityOn('idle', 'camera')).toBe(false);
+
+    expect(formatState({
+      entity_id: 'lock.front_door',
+      name: 'Front Door',
+      domain: 'lock',
+      icon: null,
+      state: 'unavailable',
+      unit: null,
+      area_name: 'Hall',
+    })).toBe('不可用');
+    expect(formatState({
+      entity_id: 'lock.front_door',
+      name: 'Front Door',
+      domain: 'lock',
+      icon: null,
+      state: 'jammed',
+      unit: null,
+      area_name: 'Hall',
+    })).toBe('卡住');
+    expect(formatState({
+      entity_id: 'cover.curtain',
+      name: 'Curtain',
+      domain: 'cover',
+      icon: null,
+      state: 'unavailable',
+      unit: null,
+      area_name: 'Bedroom',
+    })).toBe('不可用');
+    expect(formatState({
+      entity_id: 'sensor.nas_cpu_temperature',
+      name: 'CPU 温度',
+      domain: 'sensor',
+      icon: null,
+      state: '65',
+      unit: '°C',
+      device_class: 'temperature',
+      area_name: 'Study',
+    })).toBe('65°C');
   });
 });

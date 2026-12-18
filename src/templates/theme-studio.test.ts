@@ -122,4 +122,17 @@ describe('theme studio', () => {
     expect(html).not.toContain('grid-template-columns: repeat(3, 1fr)');
     expect(html).not.toContain('grid-template-columns: repeat(2, 1fr)');
   });
+
+  it('keeps the live preview non-interactive, preserves dark mode, and retains saved palettes on close', () => {
+    const html = buildThemeStudioHTML();
+    const js = generateThemeStudioJS();
+
+    expect(html).toContain('id="ts-preview-grid" inert');
+    expect(html).toContain('pointer-events: none;');
+    expect(js).toContain('closeStudio(true);');
+    expect(js).toContain('var keepApplied = arguments[0] === true;');
+    expect(js).toContain('cfg.theme_mode = state.mode;');
+    expect(js).toContain('typeof window.hdpLoadDraftVisualConfig === \'function\'');
+    expect(js).toContain('var parsed = JSON.parse(json);');
+  });
 });

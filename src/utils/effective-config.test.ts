@@ -120,4 +120,45 @@ describe('effective config', () => {
       restrict_settings: true,
     });
   });
+
+  it('does not resurrect deleted card slots during pending sync or local override window', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'hdp_config_pending_sync'
+        ? 'true'
+        : key === 'hdp_config'
+        ? JSON.stringify({
+          cards: {
+            slots: {
+              'home.summary': { grid_columns: 2 },
+            },
+          },
+        })
+        : null,
+    });
+
+    const config: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        cards: {
+          slots: {
+            'home.summary': { grid_columns: 2 },
+            'home.custom.deleted': { kind: 'custom', title: 'Deleted Card' },
+          },
+        },
+      } as any,
+    };
+
+    const effective = getEffectiveStrategyConfig(config);
+    expect(effective.hdp_config?.cards?.slots).toEqual({
+      'home.summary': { grid_columns: 2 },
+    });
+    expect(effective.hdp_config?.cards?.slots).not.toHaveProperty('home.custom.deleted');
+  });
+
+  it('blocks prototype pollution keys in deepMerge', () => {
+    const payload = JSON.parse('{"__proto__":{"polluted":true},"safe":1}');
+    const merged = deepMerge({}, payload) as Record<string, unknown>;
+    expect(merged.safe).toBe(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });

@@ -165,6 +165,10 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   .ts-preview-real .hdp-bento {
     min-width: 0;
   }
+  .ts-preview-container,
+  .ts-preview-container * {
+    pointer-events: none;
+  }
 
   /* ── Control Panel (right) ── */
   .hdp-studio-panel {
@@ -677,7 +681,7 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   <!-- Preview Area -->
   <div class="hdp-studio-preview">
     <div class="hdp-studio-preview-title">实时预览</div>
-    <div class="ts-preview-container" id="ts-preview-grid">
+    <div class="ts-preview-container" id="ts-preview-grid" inert>
       ${previewHTML}
     </div>
   </div>
@@ -882,7 +886,8 @@ export function generateThemeStudioJS(): string {
   return `
 // ── Theme Studio (client-side) ──────────────────────────────
 (function() {
-  var overlay = document.getElementById('hdp-studio-overlay');
+  var overlay = (typeof window.hdpById === 'function' ? window.hdpById('hdp-studio-overlay') : null)
+    || document.getElementById('hdp-studio-overlay');
   if (!overlay) return;
 
   // ── State ──
@@ -899,17 +904,34 @@ export function generateThemeStudioJS(): string {
   };
   var studioPaletteSnapshot = null;
 
-  // Load current config from localStorage
+  // Load current config from draft settings or localStorage
+  function readCurrentVisualConfig() {
+    if (typeof window.hdpLoadDraftVisualConfig === 'function') {
+      return window.hdpLoadDraftVisualConfig() || {};
+    }
+    try {
+      return JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
+    } catch(e) {
+      return {};
+    }
+  }
+
   function loadState() {
     try {
-      var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
+      var cfg = readCurrentVisualConfig();
       state.seed = cfg.seed_color || '#4F6EF7';
       state.mood = cfg.mood_preset || '';
       state.skin = sanitizeSkin(cfg.card_style);
       state.radius = cfg.border_radius != null ? cfg.border_radius : 14;
       state.gap = cfg.card_gap != null ? cfg.card_gap : 12;
       state.padding = cfg.card_padding != null ? cfg.card_padding : 18;
-      state.mode = cfg.auto_dark === false ? 'light' : 'auto';
+      if (cfg.theme_mode === 'light' || cfg.theme_mode === 'dark' || cfg.theme_mode === 'auto') {
+        state.mode = cfg.theme_mode;
+      } else if (cfg.theme === 'dark') {
+        state.mode = 'dark';
+      } else {
+        state.mode = cfg.auto_dark === false ? 'light' : 'auto';
+      }
       state.density = cfg.layout_density || 'standard';
       // If mood is set and not custom, get seed from mood
       if (state.mood && state.mood !== 'custom') {
@@ -1358,17 +1380,22 @@ export function generateThemeStudioJS(): string {
   }
 
   function decodeTheme(code) {
-    code = code.trim();
-    var prefix = 'HDP-THEME-v1:';
-    if (code.indexOf(prefix) !== 0) return null;
-    var b64 = code.substring(prefix.length);
-    var json;
     try {
-      json = decodeURIComponent(escape(atob(b64)));
+      code = String(code || '').trim();
+      var prefix = 'HDP-THEME-v1:';
+      if (code.indexOf(prefix) !== 0) return null;
+      var b64 = code.substring(prefix.length);
+      var json;
+      try {
+        json = decodeURIComponent(escape(atob(b64)));
+      } catch(e) {
+        json = atob(b64);
+      }
+      var parsed = JSON.parse(json);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
     } catch(e) {
-      json = atob(b64);
+      return null;
     }
-    return JSON.parse(json);
   }
 
   // Export dialog
@@ -1459,14 +1486,16 @@ export function generateThemeStudioJS(): string {
   // ── Save ──
   var saveBtn = document.getElementById('ts-save-btn');
   if (saveBtn) saveBtn.addEventListener('click', function() {
-    var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
+    var cfg = Object.assign({}, readCurrentVisualConfig());
     cfg.seed_color = state.seed;
     cfg.mood_preset = state.mood || 'custom';
     cfg.card_style = sanitizeSkin(state.skin);
     cfg.border_radius = state.radius;
     cfg.card_gap = state.gap;
     cfg.card_padding = state.padding;
-    cfg.auto_dark = state.mode !== 'light';  // true for 'auto' and 'dark'
+    cfg.theme_mode = state.mode;
+    cfg.theme = state.mode === 'dark' ? 'dark' : state.mode === 'light' ? 'light' : 'auto';
+    cfg.auto_dark = state.mode === 'auto';
     cfg.layout_density = state.density;
 
     // Generate and save palette colors
@@ -1480,7 +1509,7 @@ export function generateThemeStudioJS(): string {
     cfg.border = palette.border;
 
     saveVisualConfig(cfg).then(function() {
-      closeStudio();
+      closeStudio(true);
       if (typeof hdpShowToast === 'function') hdpShowToast('主题已暂存，点击保存并应用后生效', 'success');
     }).catch(function() {
       closeStudio();
@@ -1529,8 +1558,13 @@ export function generateThemeStudioJS(): string {
   }
 
   function closeStudio() {
+    var keepApplied = arguments[0] === true;
     if (!overlay.classList.contains('hdp-studio-overlay--open') && studioPaletteSnapshot === null) return;
     overlay.classList.remove('hdp-studio-overlay--open');
+    if (keepApplied) {
+      studioPaletteSnapshot = null;
+      return;
+    }
     // Replace the live preview with the palette captured before opening.
     var existing = document.getElementById('hdp-palette-override');
     if (existing) existing.remove();

@@ -34,4 +34,28 @@ describe('bottom navigation', () => {
     expect(html).toContain('One &lt;Page&gt;');
     expect(html).not.toContain('One <Page>');
   });
+
+  it('renders an areas drawer on mobile and respects safe-area-inset-bottom', () => {
+    const html = buildBottomNavHTML({
+      showSettings: true,
+      blueprintPages: [],
+      areas: [{
+        area_id: 'living',
+        area_name: '客厅',
+        icon: 'mdi:sofa',
+        entity_count: 4,
+        active_count: 1,
+        temp: '23°C',
+        humidity: null,
+        domain_counts: {},
+      }],
+    });
+    const css = getBottomNavCSS();
+
+    expect(html).toContain('data-action="toggle-area-sheet"');
+    expect(html).toContain('id="hdp-area-sheet"');
+    expect(html).toContain('data-area="living" data-view="living" data-action="show-view" data-close-sheet="true"');
+    expect(html).toContain('客厅（4 设备 · 23°C）');
+    expect(css).toContain('height: calc(var(--hdp-bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px));');
+  });
 });

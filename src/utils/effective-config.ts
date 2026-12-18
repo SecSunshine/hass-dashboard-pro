@@ -10,6 +10,23 @@ export function getEffectiveStrategyConfig(config: StrategyConfig): StrategyConf
   return hdpConfig ? { ...config, hdp_config: hdpConfig } : config;
 }
 
+const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function mergeAuthoritativeLocalConfig(
+  strategyConfig: Partial<HDPConfig>,
+  localConfig: Partial<HDPConfig>,
+): Partial<HDPConfig> {
+  const merged = deepMerge(strategyConfig, localConfig) as Partial<HDPConfig>;
+  if (localConfig.cards && typeof localConfig.cards === 'object' && 'slots' in localConfig.cards) {
+    merged.cards = {
+      ...(merged.cards || { slots: {} }),
+      slots: { ...(localConfig.cards.slots || {}) },
+    };
+  }
+  if (strategyConfig.permissions) merged.permissions = strategyConfig.permissions;
+  return merged;
+}
+
 export function getEffectiveHDPConfig(config: StrategyConfig): Partial<HDPConfig> | undefined {
   const localConfig = readLocalHDPConfig();
   const strategyConfig = config.hdp_config || {};
@@ -19,9 +36,7 @@ export function getEffectiveHDPConfig(config: StrategyConfig): Partial<HDPConfig
     // A strategy refresh can briefly lag behind the successful Lovelace save.
     // Keep the freshly saved home/card configuration for this first reload.
     if (hasRecentLocalOverride()) {
-      const merged = deepMerge(strategyConfig, localConfig) as Partial<HDPConfig>;
-      if (strategyConfig.permissions) merged.permissions = strategyConfig.permissions;
-      return merged;
+      return mergeAuthoritativeLocalConfig(strategyConfig, localConfig);
     }
     // Dashboard images are browser-local presentation settings. Keep the user's
     // latest saved avatar/background even while HA serves a cached strategy.
@@ -32,9 +47,7 @@ export function getEffectiveHDPConfig(config: StrategyConfig): Partial<HDPConfig
     if ('background_image_url' in localDashboard) dashboard.background_image_url = localDashboard.background_image_url;
     return { ...strategyConfig, dashboard } as Partial<HDPConfig>;
   }
-  const merged = deepMerge(strategyConfig, localConfig) as Partial<HDPConfig>;
-  if (strategyConfig.permissions) merged.permissions = strategyConfig.permissions;
-  return merged;
+  return mergeAuthoritativeLocalConfig(strategyConfig, localConfig);
 }
 
 function hasRecentLocalOverride(): boolean {
@@ -79,6 +92,7 @@ export function deepMerge(target: unknown, source: unknown): unknown {
 
   const result: Record<string, unknown> = { ...(target as Record<string, unknown>) };
   for (const key of Object.keys(source as Record<string, unknown>)) {
+    if (UNSAFE_MERGE_KEYS.has(key)) continue;
     result[key] = deepMerge(result[key], (source as Record<string, unknown>)[key]);
   }
   return result;

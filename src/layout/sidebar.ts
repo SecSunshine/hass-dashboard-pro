@@ -9,15 +9,17 @@
  *   - Settings gear (bottom)
  */
 
-import type { Hass, AreaSummary, StrategyConfig } from '../types';
+import type { Hass, AreaSummary, BlueprintInstance, StrategyConfig } from '../types';
 import { groupAreasByFloor } from '../utils/area-entities';
 import { getAreaIcon } from '../utils/dashboard-model';
+import { safeBlueprintViewId } from '../utils/dom-id';
 import { escapeAttribute, escapeHTML, escapeURLAttribute } from '../utils/html';
 import { shouldShowSettings } from '../utils/permissions';
 
 export interface SidebarOptions {
   title: string;
   areas: AreaSummary[];
+  blueprintPages?: BlueprintInstance[];
   hass: Hass;
   config: StrategyConfig;
   hiddenAreas: string[];
@@ -27,7 +29,7 @@ export interface SidebarOptions {
  * Build the sidebar HTML string.
  */
 export function buildSidebarHTML(opts: SidebarOptions): string {
-  const { title, areas, hass, config, hiddenAreas } = opts;
+  const { title, areas, blueprintPages = [], hass, config, hiddenAreas } = opts;
   const visibleAreas = areas.filter(a => !hiddenAreas.includes(a.area_id));
   const floorGroups = groupAreasByFloor(hass);
   const showSettings = shouldShowSettings(hass, config);
@@ -93,6 +95,14 @@ export function buildSidebarHTML(opts: SidebarOptions): string {
     </div>`
     : '';
 
+  const blueprintNavHTML = blueprintPages.map(page => {
+    const viewId = escapeAttribute(safeBlueprintViewId(page.id));
+    return `<button class="sb-nav-btn" data-view="${viewId}" data-action="show-view">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>${escapeHTML(page.name)}</span>
+    </button>`;
+  }).join('');
+
   return `<div class="sb-header">
     <div class="sb-title">${escapeHTML(title)}</div>
     ${avatar.buttonHTML}
@@ -106,6 +116,7 @@ export function buildSidebarHTML(opts: SidebarOptions): string {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
       <span>设备</span>
     </button>
+    ${blueprintNavHTML}
   </nav>
   <div class="sb-divider"></div>
   <div class="sb-areas">

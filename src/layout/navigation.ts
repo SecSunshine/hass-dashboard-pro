@@ -19,7 +19,7 @@ export function buildNavigationScript(defaultView = 'home'): string {
 // HDP Navigation
 
 (function() {
-  var root = document.getElementById('hdp-root');
+  var root = (typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null) || document.getElementById('hdp-root');
   if (!root) return;
   var hdpFallbackFullscreen = false;
   var hdpBrowserFullscreenFailed = false;
@@ -30,6 +30,10 @@ export function buildNavigationScript(defaultView = 'home'): string {
     for (var i = 0; i < roots.length; i++) {
       var rect = roots[i].getBoundingClientRect ? roots[i].getBoundingClientRect() : null;
       if (rect && rect.width > 0 && rect.height > 0) return roots[i];
+    }
+    if (typeof window.hdpGetRoot === 'function') {
+      var shadowRoot = window.hdpGetRoot();
+      if (shadowRoot) return shadowRoot;
     }
     return root;
   }
@@ -91,6 +95,8 @@ export function buildNavigationScript(defaultView = 'home'): string {
 
     // Update sidebar active states
     updateActiveStates(viewRoot, viewId);
+    var mainEl = viewRoot.querySelector ? viewRoot.querySelector('.hdp-main') : null;
+    if (mainEl) mainEl.scrollTop = 0;
     hdpSyncViewportHeight(viewRoot);
   };
 
@@ -210,17 +216,38 @@ export function buildNavigationScript(defaultView = 'home'): string {
     });
   }
 
-  // Mobile Sheet Toggle
-  window.hdpToggleSheet = function() {
-    var sheet = document.getElementById('hdp-sheet');
+  function findSheetById(id) {
+    var activeRoot = hdpGetActiveRoot();
+    if (activeRoot && activeRoot.querySelector) {
+      var scoped = activeRoot.querySelector('#' + id);
+      if (scoped) return scoped;
+    }
+    return document.getElementById ? document.getElementById(id) : null;
+  }
+
+  function toggleSheetById(id, otherId) {
+    var other = otherId ? findSheetById(otherId) : null;
+    if (other) other.style.display = 'none';
+    var sheet = findSheetById(id);
     if (sheet) {
       sheet.style.display = sheet.style.display === 'none' ? 'block' : 'none';
     }
+  }
+
+  // Mobile Sheet Toggle
+  window.hdpToggleSheet = function() {
+    toggleSheetById('hdp-sheet', 'hdp-area-sheet');
+  };
+
+  window.hdpToggleAreaSheet = function() {
+    toggleSheetById('hdp-area-sheet', 'hdp-sheet');
   };
 
   window.hdpCloseSheet = function() {
-    var sheet = document.getElementById('hdp-sheet');
+    var sheet = findSheetById('hdp-sheet');
     if (sheet) sheet.style.display = 'none';
+    var areaSheet = findSheetById('hdp-area-sheet');
+    if (areaSheet) areaSheet.style.display = 'none';
   };
 
   // HA Menu Toggle
@@ -229,7 +256,14 @@ export function buildNavigationScript(defaultView = 'home'): string {
       bubbles: true,
       composed: true,
     });
-    window.dispatchEvent(event);
+    var target = (document.querySelector && (document.querySelector('home-assistant') || document.querySelector('hui-root')))
+      || hdpGetActiveRoot()
+      || window;
+    if (target && typeof target.dispatchEvent === 'function') {
+      target.dispatchEvent(event);
+    } else if (typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(event);
+    }
   };
 
   function closestNavigationAction(e) {
@@ -258,6 +292,9 @@ export function buildNavigationScript(defaultView = 'home'): string {
     } else if (action === 'toggle-bottom-sheet') {
       e.preventDefault();
       window.hdpToggleSheet();
+    } else if (action === 'toggle-area-sheet') {
+      e.preventDefault();
+      window.hdpToggleAreaSheet();
     } else if (action === 'toggle-ha-menu') {
       e.preventDefault();
       window.hdpToggleHAMenu();

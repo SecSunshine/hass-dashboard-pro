@@ -57,4 +57,25 @@ describe('sidebar', () => {
     expect(html).not.toContain('Alice <Admin>');
     expect(html).not.toContain('Living <Room>');
   });
+
+  it('renders blueprint page navigation links in the desktop sidebar', () => {
+    const html = buildSidebarHTML({
+      title: 'Home',
+      areas,
+      blueprintPages: [{
+        id: 'energy_hub',
+        name: 'Energy <Hub>',
+        icon: 'mdi:flash',
+        blueprint_yaml: '',
+        inputs: {},
+        card: { type: 'custom:html-pro-card', content: '' },
+      }],
+      hass,
+      config: { type: 'custom:hass-dashboard-pro' },
+      hiddenAreas: [],
+    });
+
+    expect(html).toContain('data-view="bp-energy_hub" data-action="show-view"');
+    expect(html).toContain('Energy &lt;Hub&gt;');
+  });
 });

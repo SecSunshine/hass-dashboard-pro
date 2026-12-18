@@ -5,12 +5,13 @@
  * 4 buttons: Home, Devices, Blueprint Pages, HA Menu.
  */
 
-import type { BlueprintInstance } from '../types';
+import type { AreaSummary, BlueprintInstance } from '../types';
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { safeBlueprintViewId } from '../utils/dom-id';
 
 export interface BottomNavOptions {
   blueprintPages: BlueprintInstance[];
+  areas?: AreaSummary[];
   showSettings?: boolean;
 }
 
@@ -19,6 +20,21 @@ export interface BottomNavOptions {
  */
 export function buildBottomNavHTML(opts: BottomNavOptions): string {
   const pages = opts.blueprintPages;
+  const areas = opts.areas || [];
+  const areasHTML = areas.length > 0
+    ? `<button type="button" class="bn-btn" data-action="toggle-area-sheet">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 17l9 4 9-4"/></svg>
+      <span>区域</span>
+    </button>
+    <div class="bn-sheet" id="hdp-area-sheet" style="display:none">
+      <div class="bn-sheet-header">房间区域</div>
+      ${areas.map(area => {
+        const areaId = escapeAttribute(area.area_id);
+        const tempBadge = area.temp ? ` · ${escapeHTML(area.temp)}` : '';
+        return `<button type="button" class="bn-sheet-item" data-area="${areaId}" data-view="${areaId}" data-action="show-view" data-close-sheet="true">${escapeHTML(area.area_name)}（${area.entity_count} 设备${tempBadge}）</button>`;
+      }).join('')}
+    </div>`
+    : '';
   const settingsHTML = opts.showSettings === false
     ? ''
     : `<button class="bn-btn" data-view="settings" data-action="show-view">
@@ -58,6 +74,7 @@ export function buildBottomNavHTML(opts: BottomNavOptions): string {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
       <span>设备</span>
     </button>
+    ${areasHTML}
     ${pagesHTML}
     ${settingsHTML}
     <button class="bn-btn" data-action="toggle-ha-menu">
@@ -78,7 +95,7 @@ export function getBottomNavCSS(): string {
       bottom: 0;
       left: 0;
       right: 0;
-      height: var(--hdp-bottom-nav-height, 64px);
+      height: calc(var(--hdp-bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px));
       background: var(--hdp-surface-card, var(--hdp-card-bg, var(--ha-card-background, var(--card-background-color))));
       border-top: 1px solid var(--hdp-border);
       box-shadow: var(--hdp-shadow-elevated, 0 -4px 24px color-mix(in srgb, var(--hdp-text, CanvasText) 10%, transparent));
@@ -126,7 +143,7 @@ export function getBottomNavCSS(): string {
     }
     .bn-sheet {
       position: fixed;
-      bottom: var(--hdp-bottom-nav-height, 64px);
+      bottom: calc(var(--hdp-bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px));
       left: 0;
       right: 0;
       background: var(--hdp-modal-bg, var(--hdp-surface-card, var(--hdp-card-bg, var(--ha-card-background, var(--card-background-color)))));
@@ -167,7 +184,7 @@ export function getBottomNavCSS(): string {
       .hdp-bottom-nav { display: flex; }
       .hdp-sidebar { display: none !important; }
       .hdp-resize-handle { display: none !important; }
-      .hdp-main { padding-bottom: calc(var(--hdp-bottom-nav-height, 64px) + 16px); }
+      .hdp-main { padding-bottom: calc(var(--hdp-bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 16px); }
     }
   `;
 }

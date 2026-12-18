@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatTemperatureCelsius,
   isAmbientTemperatureEntity,
+  isTemperatureLikeEntity,
   isTemperatureUnit,
   normalizeTemperatureToCelsius,
   shouldConvertFahrenheitToCelsius,
@@ -36,5 +37,13 @@ describe('temperature utilities', () => {
     )).toBe(false);
     expect(isAmbientTemperatureEntity('sensor.nas_cpu_temperature', 'temperature', '°C', 'CPU 温度')).toBe(false);
     expect(isAmbientTemperatureEntity('sensor.master_bedroom_temperature', 'temperature', '°C', '主卧温度')).toBe(true);
+  });
+
+  it('avoids false temperature matches on unrelated identifiers, units, or negative zero', () => {
+    expect(isTemperatureLikeEntity('sensor.login_attempts', null, null)).toBe(false);
+    expect(isTemperatureLikeEntity('sensor.temporary_power', 'power', 'W')).toBe(false);
+    expect(isTemperatureLikeEntity('sensor.temp_counter', null, '次')).toBe(false);
+    expect(isTemperatureLikeEntity('sensor.room_temp', null, null)).toBe(true);
+    expect(formatTemperatureCelsius(-0.04)).toBe('0°C');
   });
 });

@@ -4,7 +4,13 @@
 
 import type { Hass, HassArea, EntityInfo } from '../types';
 import { HIDDEN_DOMAINS } from '../types';
-import { formatTemperatureCelsius, isTemperatureLikeEntity, normalizeTemperatureToCelsius } from './temperature';
+import {
+  formatTemperatureCelsius,
+  isAmbientTemperatureEntity,
+  isTemperatureLikeEntity,
+  normalizeTemperatureToCelsius,
+  normalizeTemperatureUnit,
+} from './temperature';
 
 /**
  * Build a map of area_id → EntityInfo[]
@@ -98,24 +104,50 @@ export function groupAreasByFloor(hass: Hass): Map<string | null, { floorName: s
   return floors;
 }
 
+export const TOGGLEABLE_DOMAINS = new Set([
+  'light',
+  'switch',
+  'input_boolean',
+  'fan',
+  'humidifier',
+  'siren',
+  'remote',
+  'automation',
+]);
+
+export function isToggleableDomain(domain: string): boolean {
+  return TOGGLEABLE_DOMAINS.has(domain);
+}
+
 /**
  * Determine if an entity is currently active/on
  */
 export function isEntityOn(state: string, domain: string): boolean {
+  if (isUnavailableState(state)) return false;
   switch (domain) {
     case 'light':
     case 'switch':
     case 'input_boolean':
     case 'fan':
+    case 'humidifier':
+    case 'siren':
       return state === 'on';
     case 'climate':
+    case 'water_heater':
       return state !== 'off';
     case 'cover':
+    case 'valve':
       return state === 'open' || state === 'opening';
     case 'media_player':
       return state === 'playing' || state === 'on';
     case 'lock':
       return state === 'unlocked';
+    case 'vacuum':
+      return state === 'cleaning' || state === 'returning';
+    case 'camera':
+      return state === 'recording' || state === 'streaming';
+    case 'lawn_mower':
+      return state === 'mowing' || state === 'returning';
     case 'binary_sensor':
       return state === 'on';
     default:
@@ -128,10 +160,13 @@ export function isEntityOn(state: string, domain: string): boolean {
  */
 export function formatState(entity: EntityInfo): string {
   const { state, domain, unit } = entity;
+  if (state === 'unavailable') return '不可用';
+  if (state === 'unknown') return '未知';
   switch (domain) {
     case 'climate':
       if (state === 'heat') return '制热';
       if (state === 'cool') return '制冷';
+      if (state === 'heat_cool') return '自动冷暖';
       if (state === 'auto') return '自动';
       if (state === 'dry') return '除湿';
       if (state === 'fan_only') return '送风';
@@ -142,14 +177,26 @@ export function formatState(entity: EntityInfo): string {
       if (state === 'closed') return '关闭';
       if (state === 'opening') return '开启中';
       if (state === 'closing') return '关闭中';
-      return `${state}%`;
+      return state !== '' && !isNaN(Number(state)) ? `${state}%` : state;
     case 'lock':
-      return state === 'locked' ? '已锁' : '已开锁';
+      if (state === 'locked') return '已锁';
+      if (state === 'unlocked') return '已开锁';
+      if (state === 'locking') return '上锁中';
+      if (state === 'unlocking') return '开锁中';
+      if (state === 'jammed') return '卡住';
+      return state;
     case 'sensor':
     case 'number':
       if (isTemperatureLikeEntity(entity.entity_id, entity.device_class, unit)) {
-        const celsius = normalizeTemperatureToCelsius(state, unit);
-        if (!isNaN(celsius)) return formatTemperatureCelsius(celsius);
+        const numeric = parseFloat(state);
+        if (!isNaN(numeric)) {
+          const isExplicitF = normalizeTemperatureUnit(unit) === 'fahrenheit';
+          const isAmbient = isAmbientTemperatureEntity(entity.entity_id, entity.device_class, unit, entity.name);
+          const celsius = isExplicitF || isAmbient
+            ? normalizeTemperatureToCelsius(numeric, unit)
+            : numeric;
+          if (!isNaN(celsius)) return formatTemperatureCelsius(celsius);
+        }
       }
       return unit ? `${state} ${unit}` : state;
     default:

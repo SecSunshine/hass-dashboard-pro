@@ -602,6 +602,7 @@ window.HDP_Palette = {
   },
 
   generate: function(seedHex, mode) {
+    if (mode === 'auto') mode = this.shouldUseDarkMode() ? 'dark' : 'light';
     var c = this.hexToHsl(seedHex);
     var seedS = Math.max(c.s, 40);
     var seedL = Math.max(30, Math.min(c.l, 70));
@@ -652,7 +653,7 @@ window.HDP_Palette = {
     return hr >= 20 || hr < 6;
   },
 
-  MOOD_PRESETS: ${JSON.stringify(MOOD_PRESETS.map(m => ({ id: m.id, name: m.name, seed: m.seed, icon: m.icon, card_skin: m.card_skin, radius: m.radius })))},
+  MOOD_PRESETS: ${JSON.stringify(MOOD_PRESETS.map(m => ({ id: m.id, name: m.name, seed: m.seed, hue_shift: m.hue_shift, icon: m.icon, card_skin: m.card_skin, radius: m.radius })))},
 
   generateFromMood: function(moodId, autoDark) {
     var mood = this.MOOD_PRESETS.find(function(m){ return m.id === moodId; });
@@ -661,7 +662,7 @@ window.HDP_Palette = {
       ? (this.shouldUseDarkMode() ? 'dark' : 'light')
       : (mood.id === 'abyss' || mood.id === 'neon' ? 'dark' : 'light');
     var c = this.hexToHsl(mood.seed);
-    var shiftedHue = (c.h + 0 + 360) % 360; // hue shift already baked into presets
+    var shiftedHue = (c.h + (mood.hue_shift || 0) + 360) % 360;
     var adjustedSeed = this.hslToHex(shiftedHue, c.s, c.l);
     var palette = this.generate(adjustedSeed, mode);
     palette.card_style = mood.card_skin;

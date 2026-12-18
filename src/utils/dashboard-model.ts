@@ -179,6 +179,7 @@ export function createEntityInfo(
     || entityId.replace(`${domain}.`, '').replace(/_/g, ' ');
   const unit = (stateObj.attributes.unit_of_measurement as string) || null;
   const icon = (stateObj.attributes.icon as string) || null;
+  const deviceClass = (stateObj.attributes.device_class as string) || null;
 
   return {
     entity_id: entityId,
@@ -187,6 +188,7 @@ export function createEntityInfo(
     icon,
     state: stateObj.state,
     unit,
+    device_class: deviceClass,
     area_name: area.name,
   };
 }
@@ -298,8 +300,15 @@ export function buildAreaSummaries(
           const celsius = normalizeTemperatureToCelsius(e.state, e.unit);
           if (!isNaN(celsius)) temp = formatTemperatureCelsius(celsius);
         }
-        if (e.unit === '%' && (e.entity_id.includes('humidity') || e.entity_id.includes('humid')) && !humidity) {
-          humidity = `${e.state}%`;
+        if (!humidity) {
+          const attrs = hass.states[e.entity_id]?.attributes || {};
+          const isHumidity = attrs.device_class === 'humidity'
+            || e.device_class === 'humidity'
+            || (e.unit === '%' && (e.entity_id.includes('humidity') || e.entity_id.includes('humid')));
+          const numericHumidity = parseFloat(e.state);
+          if (isHumidity && !isNaN(numericHumidity)) {
+            humidity = `${e.state}%`;
+          }
         }
       }
     }

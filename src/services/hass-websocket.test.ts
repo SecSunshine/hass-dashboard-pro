@@ -1120,4 +1120,328 @@ describe('hass websocket script', () => {
     expect(html).toContain('30 °C');
     expect(html).not.toContain('72 °F');
   });
+
+  it('escapes untrusted sensor units when rendering environment history charts', () => {
+    const runtime = createHistoryRuntime();
+    const html = runtime.hdpRenderEnvironmentCharts([
+      {
+        area_name: 'Living Room',
+        unit: '%<img src=x onerror=alert(1)>',
+        sensor_count: 1,
+        sample_count: 2,
+        values: [45, 50],
+      },
+    ], 'humidity', [{ entity_id: 'sensor.living_humidity' }]);
+
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
+    expect(html).toContain('50%&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('ignores entity clicks in card edit mode and fixes climate null maxTemp and non-off mode selection', () => {
+    const listeners: Record<string, Array<(event: any) => void>> = {};
+    const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
+    const hass = {
+      states: {
+        'light.kitchen': { state: 'off', last_updated: 't1', attributes: {} },
+        'lock.front_door': { state: 'locked', last_updated: 't1', attributes: {} },
+        'climate.study': { state: 'off', last_updated: 't1', attributes: { temperature: 24, hvac_modes: ['heat', 'off'] } },
+      },
+      callService: (domain: string, service: string, data: Record<string, unknown>) => {
+        serviceCalls.push({ domain, service, data });
+      },
+    };
+    const homeAssistant = { hass };
+    const documentStub = {
+      querySelector: (selector: string) => selector === 'home-assistant' ? homeAssistant : null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: (type: string, listener: (event: any) => void) => {
+        (listeners[type] ||= []).push(listener);
+      },
+      removeEventListener: () => {},
+      body: { appendChild: () => {} },
+      createElement: () => ({ style: { setProperty: () => {} }, addEventListener: () => {}, remove: () => {} }),
+    };
+    const windowStub: Record<string, any> = {};
+    const runtime = new Function(
+      'document',
+      'window',
+      'requestAnimationFrame',
+      'setTimeout',
+      'console',
+      `${generateConnectionDiscoveryJS()}
+return {
+  init: hdpInitEntityClickHandlers,
+  toggle: hdpToggleEntity,
+  setClimateTemp: hdpSetClimateTemp,
+  mediaAction: hdpMediaAction
+};`,
+    )(documentStub, windowStub, () => {}, () => {}, console);
+
+    runtime.init();
+
+    // Click inside card edit mode must be ignored completely
+    listeners.click[0]({
+      target: {
+        closest: (selector: string) => {
+          if (selector === '.hdp-root--card-edit, #hdp-studio-overlay') return {};
+          if (selector === '[data-entity]') return { getAttribute: () => 'light.kitchen', hasAttribute: () => false };
+          return null;
+        },
+      },
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+    expect(serviceCalls).toEqual([]);
+
+    // Climate toggle picks first non-'off' mode even when modes[0] !== 'off'
+    runtime.toggle('climate.study');
+    // Climate temp with null maxTemp must not clamp temperature to null
+    runtime.setClimateTemp('climate.study', 1, 16, null);
+    // Lock toggle must not mutate hass.states['lock.front_door'].state into 'on'
+    runtime.toggle('lock.front_door');
+    runtime.toggle('lock.front_door');
+    // Media power action turns on media_player
+    runtime.mediaAction('media_player.tv', 'power');
+
+    expect(hass.states['lock.front_door'].state).toBe('locked');
+    expect(serviceCalls).toEqual([
+      { domain: 'climate', service: 'set_hvac_mode', data: { entity_id: 'climate.study', hvac_mode: 'heat' } },
+      { domain: 'climate', service: 'set_temperature', data: { entity_id: 'climate.study', temperature: 25 } },
+      { domain: 'lock', service: 'unlock', data: { entity_id: 'lock.front_door' } },
+      { domain: 'lock', service: 'lock', data: { entity_id: 'lock.front_door' } },
+      { domain: 'media_player', service: 'turn_on', data: { entity_id: 'media_player.tv' } },
+    ]);
+  });
+
+  it('subscribes to state_changed events and patches entity cards live without clobbering focused inputs', () => {
+    let stateCallback: ((event: any) => void) | null = null;
+    const makeClassList = (initial: string[] = []) => {
+      const set = new Set(initial);
+      return {
+        contains: (name: string) => set.has(name),
+        toggle: (name: string, force?: boolean) => {
+          const next = force == null ? !set.has(name) : force;
+          if (next) set.add(name); else set.delete(name);
+        },
+      };
+    };
+    const lightAttrs: Record<string, string> = { 'data-entity': 'light.hall', 'data-action': 'toggle', 'aria-pressed': 'false' };
+    const lightStateLabel = { childNodes: [{ nodeType: 3, nodeValue: '关闭' }], textContent: '关闭' };
+    const lightCard = {
+      classList: makeClassList(['ec']),
+      hasAttribute: () => false,
+      getAttribute: (name: string) => lightAttrs[name] ?? null,
+      setAttribute: (name: string, value: string) => { lightAttrs[name] = value; },
+      querySelector: (selector: string) => selector.includes('ec-state') ? lightStateLabel : null,
+      querySelectorAll: () => [],
+    };
+    const focusedInput = { value: 'typing...' };
+    const textCard = {
+      classList: makeClassList(['dvc', 'dc-text']),
+      hasAttribute: (name: string) => name === 'data-no-toggle',
+      getAttribute: (name: string) => name === 'data-entity' ? 'text.note' : null,
+      setAttribute: () => {},
+      querySelector: (selector: string) => selector === '.dc-text-input' ? focusedInput : null,
+      querySelectorAll: () => [],
+    };
+    const conn = {
+      subscribeEvents: (cb: (event: any) => void, eventType: string) => {
+        if (eventType === 'state_changed') stateCallback = cb;
+        return Promise.resolve(() => {});
+      },
+    };
+    const homeAssistant = { hass: { connection: conn, states: {} } };
+    const documentStub = {
+      activeElement: focusedInput,
+      querySelector: (selector: string) => selector === 'home-assistant' ? homeAssistant : null,
+      querySelectorAll: (selector: string) => selector === '[data-entity]' ? [lightCard, textCard] : [],
+      getElementById: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      body: { appendChild: () => {} },
+      createElement: () => ({ style: { setProperty: () => {} }, addEventListener: () => {}, remove: () => {} }),
+    };
+    const windowStub: Record<string, any> = {};
+
+    new Function(
+      'document',
+      'window',
+      'requestAnimationFrame',
+      'setTimeout',
+      'console',
+      generateConnectionDiscoveryJS(),
+    )(documentStub, windowStub, () => {}, () => {}, console);
+
+    windowStub.hdpInitLiveStateSync();
+    expect(stateCallback).not.toBeNull();
+
+    stateCallback!({
+      data: {
+        entity_id: 'light.hall',
+        new_state: { state: 'on', attributes: {} },
+      },
+    });
+    expect(lightCard.classList.contains('ec--on')).toBe(true);
+    expect(lightAttrs['aria-pressed']).toBe('true');
+    expect(lightAttrs['data-entity-active']).toBe('true');
+    expect(lightStateLabel.childNodes[0].nodeValue).toBe('开启');
+
+    stateCallback!({
+      data: {
+        entity_id: 'text.note',
+        new_state: { state: 'server value', attributes: {} },
+      },
+    });
+    expect(focusedInput.value).toBe('typing...');
+  });
+
+  it('retries pending Lovelace config sync automatically and removes the banner on recovery', async () => {
+    const store = new Map<string, string>([
+      ['hdp_config', JSON.stringify({ dashboard: { name: 'Recovered Home' } })],
+      ['hdp_config_pending_sync', 'true'],
+    ]);
+    const savedPayloads: any[] = [];
+    let allowSave = false;
+    const elements = new Map<string, any>();
+    const conn = {
+      sendMessagePromise: (msg: any) => {
+        if (!allowSave) return Promise.reject(new Error('offline'));
+        if (msg.type === 'lovelace/config') return Promise.resolve({ strategy: { type: 'custom:hass-dashboard-pro' } });
+        if (msg.type === 'lovelace/config/save') {
+          savedPayloads.push(msg.config);
+          return Promise.resolve();
+        }
+        return Promise.resolve();
+      },
+    };
+    const homeAssistant = { hass: { connection: conn } };
+    const documentStub = {
+      querySelector: (selector: string) => selector === 'home-assistant' ? homeAssistant : null,
+      querySelectorAll: () => [],
+      getElementById: (id: string) => elements.get(id) ?? null,
+      createElement: () => {
+        const el: any = {
+          id: '',
+          innerHTML: '',
+          style: { cssText: '' },
+          setAttribute: () => {},
+          addEventListener: () => {},
+          remove: () => { if (el.id) elements.delete(el.id); },
+        };
+        return el;
+      },
+      body: {
+        appendChild: (el: any) => { if (el.id) elements.set(el.id, el); },
+      },
+    };
+    const windowStub: Record<string, any> = {
+      location: { pathname: '/lovelace/home' },
+      addEventListener: () => {},
+    };
+    const localStorageStub = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+    };
+
+    new Function(
+      'document',
+      'window',
+      'localStorage',
+      'requestAnimationFrame',
+      'setTimeout',
+      'console',
+      `${generateConnectionDiscoveryJS()}\n${generateLovelaceConfigJS()}`,
+    )(documentStub, windowStub, localStorageStub, () => {}, () => {}, console);
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(elements.has('hdp-pending-sync-banner')).toBe(true);
+    expect(store.get('hdp_config_pending_sync')).toBe('true');
+
+    allowSave = true;
+    const synced = await windowStub.hdpRetryPendingSync(true);
+    expect(synced).toBe(true);
+    expect(store.get('hdp_config_pending_sync')).toBe('false');
+    expect(elements.has('hdp-pending-sync-banner')).toBe(false);
+    expect(savedPayloads).toHaveLength(1);
+    expect(savedPayloads[0].strategy.hdp_config.dashboard.name).toBe('Recovered Home');
+  });
+
+  it('calls HA services for light, alarm, humidifier, water_heater, valve, timer, and area-lights-off', () => {
+    const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
+    const hass = {
+      states: {
+        'water_heater.bath': { state: 'eco', attributes: { temperature: 50 } },
+      },
+      callService: (domain: string, service: string, data: Record<string, unknown>) => {
+        serviceCalls.push({ domain, service, data });
+      },
+    };
+    const homeAssistant = { hass };
+    const documentStub = {
+      querySelector: (selector: string) => selector === 'home-assistant' ? homeAssistant : null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      body: { appendChild: () => {} },
+      createElement: () => ({ style: { setProperty: () => {} }, addEventListener: () => {}, remove: () => {} }),
+    };
+    const runtime = new Function(
+      'document',
+      'window',
+      'requestAnimationFrame',
+      'setTimeout',
+      'console',
+      `${generateConnectionDiscoveryJS()}
+return {
+  setLightBrightness: hdpSetLightBrightness,
+  setLightColorTemp: hdpSetLightColorTemp,
+  setLightColor: hdpSetLightColor,
+  setLightEffect: hdpSetLightEffect,
+  alarmAction: hdpAlarmAction,
+  setHumidifierHumidity: hdpSetHumidifierHumidity,
+  setHumidifierMode: hdpSetHumidifierMode,
+  setWaterHeaterTemp: hdpSetWaterHeaterTemp,
+  setWaterHeaterMode: hdpSetWaterHeaterMode,
+  valveAction: hdpValveAction,
+  setValvePosition: hdpSetValvePosition,
+  timerAction: hdpTimerAction,
+  turnOffAreaLights: hdpTurnOffAreaLights
+};`,
+    )(documentStub, {}, () => {}, () => {}, console);
+
+    runtime.setLightBrightness('light.strip', 75);
+    runtime.setLightBrightness('light.strip', 0);
+    runtime.setLightColorTemp('light.strip', 4200);
+    runtime.setLightColor('light.strip', '255,146,72');
+    runtime.setLightEffect('light.strip', 'rainbow');
+    runtime.alarmAction('alarm_control_panel.home', 'arm-away');
+    runtime.setHumidifierHumidity('humidifier.bedroom', 60);
+    runtime.setHumidifierMode('humidifier.bedroom', 'sleep');
+    runtime.setWaterHeaterTemp('water_heater.bath', 2, 35, 65);
+    runtime.setWaterHeaterMode('water_heater.bath', 'high_demand');
+    runtime.valveAction('valve.water_main', 'close');
+    runtime.setValvePosition('valve.water_main', 40);
+    runtime.timerAction('timer.cooking', 'pause');
+    runtime.turnOffAreaLights('light.a, light.b');
+
+    expect(serviceCalls).toEqual([
+      { domain: 'light', service: 'turn_on', data: { entity_id: 'light.strip', brightness_pct: 75 } },
+      { domain: 'light', service: 'turn_off', data: { entity_id: 'light.strip' } },
+      { domain: 'light', service: 'turn_on', data: { entity_id: 'light.strip', color_temp_kelvin: 4200 } },
+      { domain: 'light', service: 'turn_on', data: { entity_id: 'light.strip', rgb_color: [255, 146, 72] } },
+      { domain: 'light', service: 'turn_on', data: { entity_id: 'light.strip', effect: 'rainbow' } },
+      { domain: 'alarm_control_panel', service: 'alarm_arm_away', data: { entity_id: 'alarm_control_panel.home' } },
+      { domain: 'humidifier', service: 'set_humidity', data: { entity_id: 'humidifier.bedroom', humidity: 60 } },
+      { domain: 'humidifier', service: 'set_mode', data: { entity_id: 'humidifier.bedroom', mode: 'sleep' } },
+      { domain: 'water_heater', service: 'set_temperature', data: { entity_id: 'water_heater.bath', temperature: 52 } },
+      { domain: 'water_heater', service: 'set_operation_mode', data: { entity_id: 'water_heater.bath', operation_mode: 'high_demand' } },
+      { domain: 'valve', service: 'close_valve', data: { entity_id: 'valve.water_main' } },
+      { domain: 'valve', service: 'set_valve_position', data: { entity_id: 'valve.water_main', position: 40 } },
+      { domain: 'timer', service: 'pause', data: { entity_id: 'timer.cooking' } },
+      { domain: 'light', service: 'turn_off', data: { entity_id: ['light.a', 'light.b'] } },
+    ]);
+  });
 });

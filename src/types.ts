@@ -364,7 +364,7 @@ export const DOMAIN_GROUPS: Record<string, { label: string; color: string }> = {
   cover: { label: '窗帘', color: '#EDE9FE' },
   lock: { label: '门锁', color: '#FEE2E2' },
   sensor: { label: '传感器', color: '#F1F5F9' },
-  binary_sensor: { label: '传感器', color: '#F1F5F9' },
+  binary_sensor: { label: '二进制传感器', color: '#F1F5F9' },
   media_player: { label: '媒体', color: '#DBEAFE' },
   camera: { label: '摄像头', color: '#F1F5F9' },
   vacuum: { label: '扫地机', color: '#ECFDF5' },
@@ -376,7 +376,7 @@ export const DOMAIN_GROUPS: Record<string, { label: string; color: string }> = {
   water_heater: { label: '热水器', color: '#FEF3C7' },
   remote: { label: '遥控器', color: '#EDE9FE' },
   siren: { label: '警报器', color: '#FEE2E2' },
-  number: { label: '数值调节', color: '#DBEAFE' },
+  number: { label: '数字', color: '#DBEAFE' },
   select: { label: '选项', color: '#EDE9FE' },
   text: { label: '文本', color: '#F1F5F9' },
   input_boolean: { label: '辅助开关', color: '#EDE9FE' },
@@ -410,6 +410,7 @@ export interface HDPConfig {
     section_order: string[];
     hidden_sections: string[];
     hidden_info_cards: string[];
+    favorite_entities?: string[];
   };
   header: {
     show_time: boolean;
@@ -494,6 +495,8 @@ export interface CardLayoutConfig {
   snap_enabled?: boolean;
   snap_distance?: number;
   collision_push?: boolean;
+  canvas_width?: number;
+  tablet_canvas_width?: number;
 }
 
 export interface CardFreeformRect {

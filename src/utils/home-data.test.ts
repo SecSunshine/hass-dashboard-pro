@@ -451,4 +451,75 @@ describe('home data', () => {
 
     expect(getAlarmStatus(alarmHass).state).toBe('armed_home');
   });
+
+  it('handles binary_sensor repairs on-state and armed_vacation/unavailable alarm states', () => {
+    const repairsHass: Hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        'binary_sensor.repairs': {
+          ...hass.states['binary_sensor.repairs'],
+          state: 'on',
+        },
+      },
+    };
+    expect(getHomeSummaries(repairsHass, { type: 'custom:hass-dashboard-pro' }).repairs_count).toBe(1);
+
+    const vacationAlarmHass: Hass = {
+      ...hass,
+      states: {
+        'alarm_control_panel.home': {
+          entity_id: 'alarm_control_panel.home',
+          state: 'armed_vacation',
+          attributes: {},
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+    };
+    expect(getAlarmStatus(vacationAlarmHass).display).toBe('已布防');
+
+    const offlineAlarmHass: Hass = {
+      ...hass,
+      states: {
+        'alarm_control_panel.home': {
+          entity_id: 'alarm_control_panel.home',
+          state: 'unavailable',
+          attributes: {},
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+    };
+    expect(getAlarmStatus(offlineAlarmHass).display).toBe('不可用');
+  });
+
+  it('resolves favorites from hdp_config.home.favorite_entities with YAML fallback', () => {
+    const fromHdp = getFavorites(hass, {
+      type: 'custom:hass-dashboard-pro',
+      favorite_entities: ['switch.closet'],
+      hdp_config: {
+        home: { favorite_entities: ['light.kitchen'] },
+      } as any,
+    });
+    expect(fromHdp.map(item => item.entity_id)).toEqual(['light.kitchen']);
+
+    const explicitEmpty = getFavorites(hass, {
+      type: 'custom:hass-dashboard-pro',
+      favorite_entities: ['switch.closet'],
+      hdp_config: {
+        home: { favorite_entities: [] },
+      } as any,
+    });
+    expect(explicitEmpty).toEqual([]);
+
+    const fallbackYaml = getFavorites(hass, {
+      type: 'custom:hass-dashboard-pro',
+      favorite_entities: ['switch.closet'],
+      hdp_config: {
+        home: { hidden_sections: ['summary'] },
+      } as any,
+    });
+    expect(fallbackYaml.map(item => item.entity_id)).toEqual(['switch.closet']);
+  });
 });

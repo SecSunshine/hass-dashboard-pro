@@ -153,11 +153,14 @@ function hdpSaveConfig(partial) {
 }
 
 function hdpDeepMerge(target, source) {
-  var result = Object.assign({}, target);
+  var base = target && typeof target === 'object' && !Array.isArray(target) ? target : {};
+  var result = Object.assign({}, base);
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return result;
   for (var key in source) {
     if (source.hasOwnProperty(key)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
       if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
-        result[key] = hdpDeepMerge(result[key] || {}, source[key]);
+        result[key] = hdpDeepMerge(result[key], source[key]);
       } else {
         result[key] = source[key];
       }
@@ -170,6 +173,7 @@ function hdpClearConfig() {
   try {
     localStorage.removeItem('hdp_config');
     localStorage.removeItem('hdp_config_pending_sync');
+    localStorage.removeItem('hdp_config_local_override_at');
     localStorage.removeItem('hdp_visual_config');
   } catch(e) {}
 }
@@ -211,11 +215,13 @@ function migrateV3Config(): HDPConfig | null {
 
 function deepMerge(target: unknown, source: unknown): unknown {
   if (source === null || source === undefined) return target;
+  if (target === null || target === undefined) return source;
   if (typeof target !== 'object' || typeof source !== 'object') return source;
   if (Array.isArray(target) || Array.isArray(source)) return source;
 
   const result: Record<string, unknown> = { ...(target as Record<string, unknown>) };
   for (const key of Object.keys(source as Record<string, unknown>)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const val = (source as Record<string, unknown>)[key];
     if (val && typeof val === 'object' && !Array.isArray(val)) {
       result[key] = deepMerge(result[key], val);

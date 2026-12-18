@@ -27,4 +27,15 @@ describe('design tokens', () => {
     expect(css).not.toContain('body {');
     expect(css).toContain('--hdp-radius: 10px;');
   });
+
+  it('disables card shadows when shadows is false and blocks CSS url() injection', () => {
+    const css = generateDesignTokenCSS({
+      shadows: false,
+      primary: 'url(https://tracker.invalid/pixel.png)',
+    });
+
+    expect(css).toContain('--hdp-shadow-card: none;');
+    expect(css).toContain('--hdp-shadow-elevated: none;');
+    expect(css).not.toContain('tracker.invalid');
+  });
 });

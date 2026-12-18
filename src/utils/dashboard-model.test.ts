@@ -432,4 +432,53 @@ describe('dashboard model', () => {
 
     expect(countVisibleDevices({ ...hass, devices: {} }, entities)).toBe(2);
   });
+
+  it('preserves device_class and skips unavailable humidity sensors in area summaries', () => {
+    const humHass: Hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        'sensor.kitchen_humidity_bad': {
+          entity_id: 'sensor.kitchen_humidity_bad',
+          state: 'unavailable',
+          attributes: { device_class: 'humidity', unit_of_measurement: '%' },
+          last_changed: '',
+          last_updated: '',
+        },
+        'sensor.kitchen_air': {
+          entity_id: 'sensor.kitchen_air',
+          state: '54',
+          attributes: { device_class: 'humidity', unit_of_measurement: '%' },
+          last_changed: '',
+          last_updated: '',
+        },
+      },
+      entities: {
+        ...hass.entities,
+        'sensor.kitchen_humidity_bad': {
+          entity_id: 'sensor.kitchen_humidity_bad',
+          device_id: null,
+          area_id: 'kitchen',
+          platform: 'demo',
+          disabled_by: null,
+          hidden_by: null,
+        },
+        'sensor.kitchen_air': {
+          entity_id: 'sensor.kitchen_air',
+          device_id: null,
+          area_id: 'kitchen',
+          platform: 'demo',
+          disabled_by: null,
+          hidden_by: null,
+        },
+      },
+    };
+    const visible = collectVisibleEntities(humHass, getDashboardFilters({ type: 'custom:hass-dashboard-pro' }));
+    const air = visible.find(item => item.entity_id === 'sensor.kitchen_air');
+    expect(air?.device_class).toBe('humidity');
+
+    const map = new Map([['kitchen', visible.filter(item => item.area_id === 'kitchen')]]);
+    const summaries = buildAreaSummaries(humHass, map, []);
+    expect(summaries.find(area => area.area_id === 'kitchen')?.humidity).toBe('54%');
+  });
 });

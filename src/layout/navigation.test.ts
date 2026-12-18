@@ -67,6 +67,7 @@ describe('dashboard navigation script', () => {
     windowStub.hdpShowView = (view: string) => calls.push(`view:${view}`);
     windowStub.hdpCloseSheet = () => calls.push('close-sheet');
     windowStub.hdpToggleSheet = () => calls.push('toggle-sheet');
+    windowStub.hdpToggleAreaSheet = () => calls.push('area-sheet');
     windowStub.hdpToggleHAMenu = () => calls.push('ha-menu');
     windowStub.hdpToggleDashboardFullscreen = () => calls.push('fullscreen');
 
@@ -79,10 +80,11 @@ describe('dashboard navigation script', () => {
     };
     click({ 'data-action': 'show-view', 'data-view': 'living', 'data-close-sheet': 'true' });
     click({ 'data-action': 'toggle-bottom-sheet' });
+    click({ 'data-action': 'toggle-area-sheet' });
     click({ 'data-action': 'toggle-ha-menu' });
     click({ 'data-action': 'toggle-dashboard-fullscreen' });
 
-    expect(calls).toEqual(['view:living', 'close-sheet', 'toggle-sheet', 'ha-menu', 'fullscreen']);
+    expect(calls).toEqual(['view:living', 'close-sheet', 'toggle-sheet', 'area-sheet', 'ha-menu', 'fullscreen']);
   });
 
   it('routes global view changes to the visible dashboard instance', () => {

@@ -138,9 +138,9 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
     --hdp-info: ${infoOverride || 'var(--info-color, #3B82F6)'};
     --hdp-info-light: rgba(59, 130, 246, 0.12);
 
-    /* ── Shadows (palette-generated when seed active) ── */
-    --hdp-shadow-card: ${shadowCardOverride || 'var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03))'};
-    --hdp-shadow-elevated: ${shadowElevatedOverride || '0 4px 24px rgba(0,0,0,0.08)'};
+    /* ── Shadows (palette-generated when seed active; disabled when shadows=false) ── */
+    --hdp-shadow-card: ${tokens?.shadows === false ? 'none' : (shadowCardOverride || 'var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03))')};
+    --hdp-shadow-elevated: ${tokens?.shadows === false ? 'none' : (shadowElevatedOverride || '0 4px 24px rgba(0,0,0,0.08)')};
 
     /* ── Gradients (palette-generated when seed active) ── */
     --hdp-gradient-primary: ${gradientOverride || 'linear-gradient(135deg, var(--hdp-primary) 0%, var(--hdp-info) 100%)'};
@@ -315,7 +315,9 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
 // Strip syntax delimiters before interpolating them into the style block.
 function sanitizeCSSValue(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
-  return String(value).replace(/[<>{};\u0000-\u001F\u007F]/g, '');
+  const cleaned = String(value).replace(/[<>{};\u0000-\u001F\u007F]/g, '');
+  if (/(?:url|image-set|expression)\s*\(/i.test(cleaned)) return '';
+  return cleaned;
 }
 
 function sanitizeCSSNumber(value: unknown, fallback: number): string {

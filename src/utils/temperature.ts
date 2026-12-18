@@ -11,13 +11,15 @@ export function isTemperatureUnit(unit: unknown): boolean {
   return normalizeTemperatureUnit(unit) !== null;
 }
 
+const TEMPERATURE_ID_SEGMENT_PATTERN = /(?:^|[._-])(?:temp|temperature)(?:$|[._-])/;
+
 export function isTemperatureLikeEntity(entityId: unknown, deviceClass: unknown, unit: unknown): boolean {
   const normalizedDeviceClass = String(deviceClass || '').trim().toLowerCase();
+  if (normalizedDeviceClass) return normalizedDeviceClass === 'temperature';
+  if (isTemperatureUnit(unit)) return true;
+  if (String(unit || '').trim()) return false;
   const lowerId = String(entityId || '').toLowerCase();
-  return normalizedDeviceClass === 'temperature'
-    || isTemperatureUnit(unit)
-    || lowerId.includes('temperature')
-    || lowerId.includes('temp');
+  return TEMPERATURE_ID_SEGMENT_PATTERN.test(lowerId);
 }
 
 const NON_AMBIENT_TEMPERATURE_PATTERN = /(?:^|[\s._-])(chip|cpu|gpu|soc|pcb|board|disk|drive|ssd|nvme|battery|compressor|motor|water|watertemp|inwatertemp|outwatertemp|storage|freezing|freezer|refrigeration|fridge|hot[\s._-]?pot|pool|inlet|outlet|exhaust|coil|heatsink)(?:$|[\s._-])/i;
@@ -61,5 +63,7 @@ export function normalizeTemperatureToCelsius(raw: unknown, unit: unknown): numb
 
 export function formatTemperatureCelsius(value: number, precision = 1): string {
   if (isNaN(value)) return '--';
-  return `${value.toFixed(precision).replace(/\.0$/, '')}\u00b0C`;
+  const rounded = Number(value.toFixed(precision));
+  const safeValue = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+  return `${safeValue.toFixed(precision).replace(/\.0$/, '')}\u00b0C`;
 }

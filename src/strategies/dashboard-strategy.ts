@@ -86,6 +86,7 @@ export class HassDashboardProStrategy {
         icon: page.icon || 'mdi:puzzle',
         badges: [],
         cards: [],
+        panel: true,
         strategy: {
           ...enrichedConfig,
           type: VIEW_STRATEGY_TYPE,

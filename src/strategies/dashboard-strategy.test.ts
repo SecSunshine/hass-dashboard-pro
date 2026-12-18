@@ -303,4 +303,27 @@ describe('dashboard strategy hidden filters', () => {
     expect(content).toContain('<div class="hdp-view" data-view="settings" style="display:none">');
     expect(content).toContain('data-view="devices"');
   });
+
+  it('sets panel: true on generated blueprint page views', async () => {
+    const dashboard = await HassDashboardProStrategy.generate({
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        blueprints: {
+          pages: [{
+            id: 'energy_hub',
+            name: 'Energy Hub',
+            icon: 'mdi:flash',
+            blueprint_yaml: '',
+            inputs: {},
+            card: { type: 'custom:html-pro-card', content: '<div>Energy</div>' },
+          }],
+          replacements: {},
+        },
+      },
+    }, hass);
+
+    const bpView = dashboard.views.find(view => view.path === 'bp-energy_hub');
+    expect(bpView).toBeDefined();
+    expect(bpView?.panel).toBe(true);
+  });
 });

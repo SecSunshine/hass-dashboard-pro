@@ -6,8 +6,9 @@
  */
 
 import type { Hass, EntityInfo, StrategyConfig } from '../types';
-import { isEntityOn } from './area-entities';
+import { isEntityOn, isUnavailableState } from './area-entities';
 import { collectVisibleEntities, countVisibleDevices, getDashboardFilters } from './dashboard-model';
+import { getEffectiveHDPConfig } from './effective-config';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, isTemperatureLikeEntity, isTemperatureUnit, normalizeTemperatureToCelsius } from './temperature';
 
 // ─── Person Tracking ───────────────────────────────────────────────────────
@@ -240,7 +241,8 @@ export interface FavoriteEntity {
  * Resolve favorite entity IDs from config into display-ready objects.
  */
 export function getFavorites(hass: Hass, config: StrategyConfig): FavoriteEntity[] {
-  const ids = config.favorite_entities || [];
+  const hdpFavs = getEffectiveHDPConfig(config)?.home?.favorite_entities;
+  const ids = Array.isArray(hdpFavs) ? hdpFavs : (config.favorite_entities || []);
   const favorites: FavoriteEntity[] = [];
   const visible = new Set(collectVisibleEntities(hass, getDashboardFilters(config)).map(entity => entity.entity_id));
 
@@ -331,7 +333,7 @@ export function getHomeSummaries(hass: Hass, config?: StrategyConfig): HomeSumma
     .find(entityId => hass.states[entityId] && isRegistryVisible(hass, entityId));
   const repairsEntity = repairsEntityId ? hass.states[repairsEntityId] : undefined;
   if (repairsEntity) {
-    repairsCount = parseInt(repairsEntity.state) || 0;
+    repairsCount = repairsEntity.state === 'on' ? 1 : (parseInt(repairsEntity.state, 10) || 0);
   }
 
   return {
@@ -474,7 +476,16 @@ export function getAlarmStatus(hass: Hass, alarmEntity?: string, config?: Strate
 }
 
 function formatAlarmControlState(state: string): AlarmStatus {
-  if (state === 'armed_away' || state === 'armed_home' || state === 'armed_night' || state === 'armed_custom_bypass') {
+  if (isUnavailableState(state)) {
+    return { state, display: '不可用', badge: '离线', badge_class: 'info', has_alarm: true };
+  }
+  if (
+    state === 'armed_away'
+    || state === 'armed_home'
+    || state === 'armed_night'
+    || state === 'armed_vacation'
+    || state === 'armed_custom_bypass'
+  ) {
     return { state, display: '已布防', badge: '安全', badge_class: 'ok', has_alarm: true };
   }
   if (state === 'triggered') {
