@@ -1,15 +1,13 @@
 <p align="center">
-  <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Dashboard-%231E40AF?style=flat-square&logo=hacs" alt="HACS Dashboard"></a>
-  <a href="https://github.com/SecSunshine/hass-dashboard-pro/releases"><img src="https://img.shields.io/github/v/release/SecSunshine/hass-dashboard-pro?style=flat-square&color=%231E40AF" alt="Release"></a>
-  <a href="https://github.com/SecSunshine/hass-dashboard-pro/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-%231E40AF?style=flat-square" alt="License"></a>
-  <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%231E40AF?style=flat-square" alt="Home Assistant >= 2026.5">
+  <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Dashboard-%234F6EF7?style=flat-square&logo=hacs" alt="HACS Dashboard"></a>
+  <a href="https://github.com/SecSunshine/hass-dashboard-pro/releases"><img src="https://img.shields.io/github/v/release/SecSunshine/hass-dashboard-pro?style=flat-square&color=%234F6EF7" alt="Release"></a>
+  <a href="https://github.com/SecSunshine/hass-dashboard-pro/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-%234F6EF7?style=flat-square" alt="License"></a>
+  <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro
+# Hass Dashboard Pro (v5.0)
 
-A zero-config Lovelace dashboard strategy for Home Assistant. It automatically builds a clean, responsive smart-home interface from your areas, devices, and entities — no card-by-card YAML required.
-
-After installation, it registers itself in the native **Add Dashboard** dialog. Users just click to create a fully organized dashboard — the same workflow as Dwains Dashboard Next.
+A zero-config Lovelace dashboard strategy for Home Assistant powered by `custom:html-pro-card`. It builds a monolithic, Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, rich per-domain controls, a visual Bento/Freeform layout editor, Theme Studio, and shareable Blueprints.
 
 ## Requirements
 
@@ -24,10 +22,10 @@ After installation, it registers itself in the native **Add Dashboard** dialog. 
 Or manually:
 
 1. Open **HACS** in Home Assistant.
-2. Click the menu icon **⋮** in the top-right → **Custom repositories**.
-3. Enter `https://github.com/SecSunshine/hass-dashboard-pro`, set category to **Dashboard**, click **Add**.
+2. Click **⋮** in the top-right → **Custom repositories**.
+3. Enter `https://github.com/SecSunshine/hass-dashboard-pro`, choose category **Dashboard**, and click **Add**.
 4. Search for **Hass Dashboard Pro** and click **Download**.
-5. Reload the frontend if Home Assistant asks.
+5. Reload the frontend when Home Assistant prompts.
 
 ## Usage
 
@@ -36,36 +34,34 @@ Or manually:
 1. Go to **Settings → Dashboards → Add Dashboard**.
 2. Select **Hass Dashboard Pro** from Community dashboards.
 3. Give it a name and click **Create**.
-4. Your entities are automatically organized by area — done.
 
 ### Option B — Raw YAML
 
-1. Go to **Settings → Dashboards → Add Dashboard**.
-2. Give it a name, click **Create**.
-3. Open the dashboard, click **⋮ → Edit → Raw configuration editor**, and paste:
+1. Go to **Settings → Dashboards → Add Dashboard**, create a blank dashboard, and open **⋮ → Edit → Raw configuration editor**.
+2. Paste:
 
 ```yaml
 strategy:
   type: custom:hass-dashboard-pro
 ```
 
-4. Click **Save**.
+3. Click **Save**.
 
 > The strategy type is `custom:hass-dashboard-pro` (`custom:` prefix is required by HA 2026.5+).
 
-## What It Does
+## Key Features
 
-- Registers itself in the native **Add Dashboard** dialog (HA 2026.5+).
-- Generates a home overview page with greeting, environment stats, and quick actions.
-- Generates one detail page per HA area, grouped by floor.
-- Categorizes entities by domain (lights, climate, covers, sensors, etc.).
-- Provides a built-in visual theme editor — switch presets, adjust colors, spacing, and typography in real time.
-- All visual properties use CSS variables (`--hdp-*`) for consistent theming.
-- Runs entirely in the frontend as a JavaScript dashboard resource — no Python, no integration, no YAML required.
+- **Monolithic Shadow-DOM Shell & Deduplicated CSS**: Home, Floor-grouped Areas, All Devices, Blueprint Pages, and Settings switch instantaneously inside one layout card with shared styles lifted and deduplicated once at the shell root.
+- **Real-Time WebSocket Sync & Offline Recovery**: Subscribes to Home Assistant `state_changed` events to patch entity cards, headers, and status summaries live without reloading; Lovelace config saves fall back to local cache with automatic retry banners when offline.
+- **Rich Domain Controls**: Built-in interactive cards for `light` (brightness, color temperature, RGB presets, effects), `climate`, `cover`, `fan`, `lock`, `media_player`, `vacuum`, `camera` (live snapshot preview), `alarm_control_panel` (PIN pad + arm modes), `humidifier`, `water_heater`, `valve`, `timer`, `number`, `select`, `text`, `input_datetime`, and `counter`.
+- **Search & Quick Filters**: Real-time search and status filters (`全部` / `运行中` / `不可用`) plus expand/collapse controls on the Devices view, along with per-area search and one-click area lights-off.
+- **Home & Area Customization**: Manage Home section order, Favorites entity picker, Area ordering, hidden domains/device subtypes, and keyword filters directly from the Settings panel.
+- **Theme Studio & Auto Mood**: Seed-color HSL palette generator with WCAG-friendly light/dark contrast, 6 mood presets, time-of-day automatic mood switching, 7 card skins (`classic`, `glass`, `gradient`, `aurora`, `soft`, `neon`, `soft-data`), and per-area skin overrides.
+- **Blueprints & Share Codes**: Import/edit YAML blueprint pages (supporting block/inline YAML lists, folded scalars, and typed entity/area/boolean/number/icon pickers) and replicate entire dashboard setups across homes via `HDP1.` share codes with automatic entity remapping.
 
 ## Configuration
 
-All options live inside the top-level `strategy` key. Everything is optional:
+All options live under the top-level `strategy` key and are optional (most settings can also be managed interactively in the in-dashboard **Settings** view):
 
 ```yaml
 strategy:
@@ -79,67 +75,49 @@ strategy:
   favorite_entities:
     - light.living_room_main
   visual:
-    theme: light              # light | dark | warm | forest
+    theme: light              # light | dark | warm | forest | auto
+    card_style: classic       # classic | glass | gradient | aurora | soft | neon | soft-data
     colors:
-      primary: "#1E40AF"
-      page_bg: "#F8FAFC"
-    border_radius: 10
-    card_padding: 16
-    font_family: "Inter, -apple-system, sans-serif"
+      primary: "#4F6EF7"
+      page_bg: "#F4F6FA"
+    border_radius: 14
+    card_padding: 18
+    font_family: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
     shadows: true
 ```
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `title` | string | `"Home"` | Title shown on the home view |
+| `title` | string | `"智能家居"` | Title shown in the sidebar and home view |
 | `hidden_areas` | string[] | `[]` | Area IDs to exclude |
 | `hidden_domains` | string[] | `[]` | Entity domains to hide everywhere |
-| `favorite_entities` | string[] | `[]` | Entity IDs pinned to the home view |
-| `visual.theme` | string | `"light"` | `light` \| `dark` \| `warm` \| `forest` |
-| `visual.colors.*` | string | — | Override `primary` / `page_bg` / `card_bg` / `text_primary` / `text_secondary` |
-| `visual.border_radius` | number | `10` | Card corner radius (px) |
-| `visual.card_padding` | number | `16` | Card inner padding (px) |
+| `favorite_entities` | string[] | `[]` | Entity IDs pinned to the Home favorites card |
+| `visual.theme` | string | `"light"` | `light` \| `dark` \| `warm` \| `forest` \| `auto` |
+| `visual.card_style` | string | `"classic"` | `classic` \| `glass` \| `gradient` \| `aurora` \| `soft` \| `neon` \| `soft-data` |
+| `visual.colors.*` | string | — | Override `primary`, `page_bg`, `card_bg`, `sidebar_bg`, `text_primary`, `text_secondary`, `text_muted`, `border` |
+| `visual.border_radius` | number | `14` | Card corner radius (px) |
+| `visual.card_padding` | number | `18` | Card inner padding (px) |
 | `visual.font_family` | string | Inter stack | CSS `font-family` |
 | `visual.shadows` | boolean | `true` | Card drop shadows |
 
 ### Theme Presets
 
-| Preset | Primary | Background | Style |
-|--------|:-------:|:----------:|-------|
-| `light` | `#1E40AF` | `#F8FAFC` | Clean & professional |
-| `dark` | `#3B82F6` | `#0F172A` | Low-light comfort |
-| `warm` | `#D97706` | `#FFFBEB` | Cozy & inviting |
-| `forest` | `#065F46` | `#ECFDF5` | Calm & natural |
+| Preset | Primary | Page Background | Card Background | Style |
+|--------|:-------:|:---------------:|:---------------:|-------|
+| `light` | `#4F6EF7` | `#F4F6FA` | `#FFFFFF` | Clean & modern |
+| `dark` | `#6B85F9` | `#0C0E14` | `#161922` | Low-light comfort |
+| `warm` | `#C2702E` | `#FBF8F3` | `#FFFFFF` | Warm serif aesthetic |
+| `forest` | `#2D7A4F` | `#F0F7F2` | `#FFFFFF` | Calm & natural |
+| `auto` | Dynamic | Dynamic | Dynamic | Switches light/dark automatically |
 
-Open the **Visual Settings** page from the dashboard sidebar to adjust appearance interactively. Changes persist in `localStorage`.
+### Card Editing & Freeform Layout
 
-### Card Editing
+Administrators can choose **编辑首页** or **编辑此页** to customize generated cards without touching YAML. All edits are staged until **保存并应用** (**取消** discards pending changes) and use themed inline modals rather than native browser popups.
 
-Administrators can choose **Edit Home** or **Edit This Page** to customize generated cards without editing the dashboard YAML. Changes remain drafts until **Save and Apply**; **Cancel** discards every pending card change.
-
-- Each card supports safe `custom:html-pro-card` YAML, background images, local image color extraction, sizing, hiding, and reset to the generated default.
-- Home sections can be edited as individual items: status badges, people, environment metrics, power areas, favorites, summary metrics, and welcome weather/alarm details.
-- Area and device pages use stable per-entity slots: `entity.<entity_id>`, for example `entity.light.kitchen_counter`.
-- Existing domain-wide overrides remain supported as a fallback: `entity.domain.light` applies when that entity has no individual override.
-
-#### Freeform Home Layout
-
-In **Edit Home**, enable **Freeform Layout** to position top-level home cards with pixel precision.
-
-- Drag a card to change its `x`/`y` position. Drag any edge or corner handle to change its `width`/`height`.
-- Card edges and centers snap to nearby cards and canvas boundaries. The default snap distance is `10px`; **Magnet** can disable snapping temporarily.
-- Alignment guides appear while a card is moving or resizing.
-- Drops never leave cards overlapped. **Push Cards** chooses whether the active card is moved to a free position or overlapping peers are pushed down.
-- **Align Grid** rounds all positions and dimensions to a collision-free `12px` grid. **Auto Arrange** packs the current cards into available space.
-- Select a card to edit its exact `x`, `y`, width, and height values for the active desktop or tablet layout. The snap distance can be adjusted from `0-40px`.
-- Layout edits support **Undo** and **Redo**, including cards moved by collision pushing. Use `Ctrl`/`Cmd` + `Z` to undo and `Ctrl`/`Cmd` + `Shift` + `Z` to redo.
-- Drag and resize handles support arrow keys (`1px`) and `Shift` + arrow keys (`10px`). In grid mode, the same controls reorder cards or adjust row/column spans.
-
-Desktop (`>=1024px`) and tablet (`640-1023px`) rectangles are saved independently. Mobile (`<640px`) always renders a single-column document flow and does not overwrite either saved layout. When freeform mode is enabled for an existing dashboard, legacy `grid_columns` and `grid_rows` values are converted into initial desktop/tablet rectangles and remain in the configuration for backward compatibility.
-
-When **Save and Apply** is selected, layout settings are written to the local `hdp_config` cache first, then persisted into the dashboard's Lovelace strategy through the Home Assistant WebSocket API. If Home Assistant is temporarily unavailable, the local copy is retained and marked for a later sync.
-
-Custom card YAML is limited to the safe `custom:html-pro-card` subset. Declarative bindings such as `data-entity`, `data-action`, and `$entity$` / `$name$` / `$state$` placeholders are supported; scripts and inline event handlers are rejected.
+- Supports safe `custom:html-pro-card` YAML overrides, background images with local palette extraction, Bento sizing/grid spans, card hiding/restoration, custom added cards, and reset to defaults.
+- **Freeform Home Layout**: Drag cards or 8-way resize handles with magnetic snapping (`0–40px`), alignment guides, collision pushing, `12px` grid alignment, auto-arrange, and proportional canvas scaling (`canvas_width` / `tablet_canvas_width`).
+- **Viewport Preview & Mobile Sync**: Preview `桌面` / `平板` / `手机` layouts directly in the editor toolbar; desktop (`>=1024px`) and tablet (`640–1023px`) rectangles persist independently while mobile (`<640px`) follows the desktop reading order in a single-column flow. Touch devices keep selected card controls and resize handles accessible.
+- **Full Undo / Redo**: `Ctrl`/`Cmd` + `Z` and `Ctrl`/`Cmd` + `Shift` + `Z` (or toolbar buttons) undo/redo every layout, size, order, visibility, add/delete, background, and YAML edit.
 
 ## Development
 
@@ -149,26 +127,27 @@ cd hass-dashboard-pro
 npm install
 npm run lint       # TypeScript checks
 npm test           # Vitest unit tests
-npm run test:e2e   # Playwright Chromium interaction tests
+npm run test:e2e   # Playwright Chromium interaction & Shadow DOM tests
 npm run build      # -> dist/hass-dashboard-pro.js
 ```
 
 ```
 hass-dashboard-pro/
 ├── src/
-│   ├── index.ts                    # Strategy registration
-│   ├── types.ts                    # Interfaces, theme presets
-│   ├── styles/design-tokens.ts     # CSS variable generation
-│   ├── strategies/
-│   │   ├── dashboard-strategy.ts   # Generates views list
-│   │   └── view-strategy.ts        # Routes to template by path
-│   ├── templates/
-│   │   ├── home-view.ts            # Home overview
-│   │   ├── area-view.ts            # Area detail
-│   │   └── settings-view.ts        # Visual theme editor
-│   └── utils/
-│       ├── area-entities.ts        # Entity-to-area mapping
-│       └── visual-config.ts        # Token resolution + persistence
+│   ├── index.ts                    # Strategy & runtime registration
+│   ├── types.ts                    # Core interfaces, theme presets, domain groups
+│   ├── runtime/                    # Typed shared runtime & Shadow DOM root helpers
+│   ├── styles/design-tokens.ts     # --hdp-* CSS custom properties
+│   ├── strategies/                 # Dashboard & monolithic view strategies
+│   ├── layout/                     # Monolithic layout card, sidebar, bottom nav, client nav
+│   ├── services/                   # HA WebSocket live sync, storage, service calls
+│   ├── templates/                  # Home, Area, Devices, Settings, Entity Cards, Theme Studio
+│   ├── themes/                     # Seed color HSL palette generator & auto-mood
+│   ├── blueprints/                 # YAML parser, storage, gallery & typed input editor
+│   └── utils/                      # Bento/freeform slots, CSS dedupe, icons, i18n, share codes
+├── e2e/
+│   ├── freeform-layout.e2e.ts      # Freeform drag/snap/collision/viewport/undo E2E
+│   └── dashboard-shell.e2e.ts      # Full monolithic shell inside Shadow DOM E2E
 ├── dist/hass-dashboard-pro.js      # Build output (HACS target)
 ├── hacs.json
 └── LICENSE
@@ -176,7 +155,7 @@ hass-dashboard-pro/
 
 ## HACS
 
-This repository is structured as a HACS Dashboard plugin. The dashboard file is:
+This repository is structured as a HACS Dashboard plugin. The build artifact served by HACS is:
 
 ```
 dist/hass-dashboard-pro.js

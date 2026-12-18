@@ -1,6 +1,6 @@
 {
   "name": "hass-dashboard-pro",
-  "version": "4.7.0",
+  "version": "5.0.0",
   "description": "HA Lovelace Dashboard Strategy with monolithic layout + html-pro-card rendering — dwains-dashboard-next inspired smart home dashboard with sidebar navigation, blueprints, and theme system",
   "main": "dist/hass-dashboard-pro.js",
   "type": "module",
