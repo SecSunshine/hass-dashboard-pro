@@ -948,6 +948,7 @@ function hdpCloneConfig(value) {
 }
 
 window.hdpSettingsDraft = hdpCloneConfig(hdpLoadRawSettingsConfig());
+window.hdpSavedSettingsBaseline = hdpCloneConfig(window.hdpSettingsDraft);
 window.hdpSettingsDirty = false;
 
 window.hdpGetSettingsDraft = function() {
@@ -1058,6 +1059,7 @@ function hdpSyncSettingsControlsFromDraft() {
 }
 
 function hdpMarkSettingsDirty() {
+  window.hdpSettingsRevision = (window.hdpSettingsRevision || 0) + 1;
   window.hdpSettingsDirty = true;
   if (typeof document === 'undefined') return;
   var bar = hdpSettingsQuery('.st-settings-actions');
@@ -1101,32 +1103,112 @@ window.hdpFilterSettingsSections = function(rawQuery) {
 };
 
 window.hdpPersistSettingsAndReload = function(successDelay, fallbackDelay, configOverride) {
+  if (window.hdpSettingsSaving) return;
+  window.hdpSettingsSaving = true;
+  var revision = window.hdpSettingsRevision || 0;
+  var saveId = (window.hdpSettingsSaveId || 0) + 1;
+  window.hdpSettingsSaveId = saveId;
   successDelay = successDelay || 800;
   fallbackDelay = fallbackDelay || 1200;
   var showToast = typeof hdpShowToast === 'function' ? hdpShowToast : function() {};
   var config = hdpNormalizeHDPConfig(configOverride || window.hdpGetSettingsDraft()) || {};
   var savedConfig = hdpCloneConfig(config);
+  var baselineVisual = window.hdpSavedSettingsBaseline && window.hdpSavedSettingsBaseline.visual;
+  var savedVisualDirty = Boolean(window.hdpDraftVisualDirty) || (
+    Boolean(savedConfig.visual) && JSON.stringify(savedConfig.visual) !== JSON.stringify(baselineVisual)
+  );
+  var savedVisualPreview = typeof window.hdpSnapshotVisualPreview === 'function' ? window.hdpSnapshotVisualPreview() : undefined;
+  var savedAvatars = (window.hdpAvatarPreviewSnapshots || []).map(function(snapshot) {
+    return { avatar: snapshot.avatar, children: Array.prototype.slice.call(snapshot.avatar.childNodes) };
+  });
+  var backgroundRoot = window.hdpBackgroundPreviewSnapshot && window.hdpBackgroundPreviewSnapshot.root;
+  var savedBackground = backgroundRoot ? {
+    root: backgroundRoot,
+    active: backgroundRoot.classList.contains('hdp-root--image-bg'),
+    value: backgroundRoot.style.getPropertyValue('--hdp-dashboard-bg-image'),
+    priority: backgroundRoot.style.getPropertyPriority('--hdp-dashboard-bg-image')
+  } : undefined;
+  function finishSave(message, delay) {
+    window.hdpSettingsSaving = false;
+    window.hdpSavedSettingsBaseline = hdpCloneConfig(savedConfig);
+    if (savedVisualPreview) window.hdpVisualPreviewSnapshot = savedVisualPreview;
+    if (savedVisualDirty && savedConfig.visual) {
+      try { localStorage.setItem('hdp_visual_config', JSON.stringify(savedConfig.visual)); }
+      catch(e) { console.warn('[HDP] Failed to cache saved visual config', e); }
+    }
+    savedAvatars.forEach(function(saved) {
+      var snapshots = window.hdpAvatarPreviewSnapshots || [];
+      var snapshot = snapshots.find(function(item) { return item.avatar === saved.avatar; });
+      if (snapshot) snapshot.children = saved.children;
+    });
+    if (savedBackground) window.hdpBackgroundPreviewSnapshot = savedBackground;
+    if ((window.hdpSettingsRevision || 0) !== revision) {
+      showToast('设置已保存，后续更改仍待保存', 'info');
+      return;
+    }
+    showToast(message, 'success');
+    setTimeout(function() {
+      if (window.hdpSettingsSaveId === saveId && (window.hdpSettingsRevision || 0) === revision) location.reload();
+    }, delay);
+  }
+  var savedLocally = false;
   try {
     localStorage.setItem('hdp_config', JSON.stringify(savedConfig));
     localStorage.setItem('hdp_config_pending_sync', 'true');
+    savedLocally = true;
   } catch(e) {
     console.error('[HDP] Save failed:', e);
   }
   if (typeof hdpSaveToLovelace === 'function') {
     showToast('正在保存设置...', 'info');
-    hdpSaveToLovelace(savedConfig).then(function() {
-      showToast('设置已保存，正在刷新...', 'success');
-      setTimeout(function() { location.reload(); }, successDelay);
+    Promise.resolve().then(function() {
+      return hdpSaveToLovelace(savedConfig);
+    }).then(function() {
+      finishSave('设置已保存，正在刷新...', successDelay);
     }).catch(function(err) {
-      console.warn('[HDP] Lovelace sync failed, saved to localStorage only', err);
-      showToast('已保存到本地，正在刷新...', 'info');
-      setTimeout(function() { location.reload(); }, fallbackDelay);
+      console.warn('[HDP] Lovelace sync failed', err);
+      if (savedLocally) {
+        finishSave('已保存到本地，正在刷新...', fallbackDelay);
+      } else {
+        window.hdpSettingsSaving = false;
+        hdpMarkSettingsDirty();
+        showToast('设置保存失败，草稿已保留，请重试', 'error');
+      }
     });
+  } else if (savedLocally) {
+    finishSave('已保存，正在刷新...', successDelay);
   } else {
-    showToast('已保存，正在刷新...', 'success');
-    setTimeout(function() { location.reload(); }, successDelay);
+    window.hdpSettingsSaving = false;
+    hdpMarkSettingsDirty();
+    showToast('设置保存失败，草稿已保留，请重试', 'error');
   }
 };
+
+function hdpAvatarImageFailed(image) {
+  if (!image || !image.classList || !image.classList.contains('sb-avatar-img')) return;
+  var avatar = image.parentNode;
+  if (avatar && avatar.classList && avatar.classList.contains('sb-avatar')) {
+    avatar.textContent = avatar.getAttribute('data-avatar-fallback') || 'H';
+  }
+}
+
+(function hdpInitAvatarErrorFallback() {
+  if (typeof document === 'undefined') return;
+  var shellRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+  var rootNode = shellRoot && shellRoot.getRootNode ? shellRoot.getRootNode() : document;
+  if (!window.hdpAvatarErrorHandlerReady && document.addEventListener) {
+    window.hdpAvatarErrorHandlerReady = true;
+    document.addEventListener('error', function(event) { hdpAvatarImageFailed(event.target); }, true);
+  }
+  if (rootNode && rootNode !== document && !rootNode.__hdpAvatarErrorBound && rootNode.addEventListener) {
+    rootNode.__hdpAvatarErrorBound = true;
+    rootNode.addEventListener('error', function(event) { hdpAvatarImageFailed(event.target); }, true);
+  }
+  var imgs = hdpSettingsQueryAll('.sb-avatar-img');
+  for (var i = 0; i < imgs.length; i++) {
+    if (imgs[i].complete && imgs[i].naturalWidth === 0) hdpAvatarImageFailed(imgs[i]);
+  }
+})();
 
 window.hdpSaveSetting = function(path, value) {
   hdpSetDraftPath(path, value);
@@ -1134,6 +1216,14 @@ window.hdpSaveSetting = function(path, value) {
     var root = hdpSettingsById('hdp-root');
     var backgroundUrl = hdpNormalizeSettingsImageUrl(value);
     if (root) {
+      if (!window.hdpBackgroundPreviewSnapshot) {
+        window.hdpBackgroundPreviewSnapshot = {
+          root: root,
+          active: root.classList.contains('hdp-root--image-bg'),
+          value: root.style.getPropertyValue('--hdp-dashboard-bg-image'),
+          priority: root.style.getPropertyPriority('--hdp-dashboard-bg-image')
+        };
+      }
       root.classList.toggle('hdp-root--image-bg', Boolean(backgroundUrl));
       if (backgroundUrl) root.style.setProperty('--hdp-dashboard-bg-image', 'url(' + backgroundUrl + ')');
       else root.style.removeProperty('--hdp-dashboard-bg-image');
@@ -1144,16 +1234,16 @@ window.hdpSaveSetting = function(path, value) {
     var avatars = hdpSettingsQueryAll('.sb-avatar');
     for (var i = 0; i < avatars.length; i++) {
       var avatar = avatars[i];
+      if (avatarUrl === null) continue;
+      var snapshots = window.hdpAvatarPreviewSnapshots || (window.hdpAvatarPreviewSnapshots = []);
+      if (!snapshots.some(function(snapshot) { return snapshot.avatar === avatar; })) {
+        snapshots.push({ avatar: avatar, children: Array.prototype.slice.call(avatar.childNodes) });
+      }
       if (!avatarUrl) {
-        var existingImg = avatar.querySelector && avatar.querySelector('.sb-avatar-img');
-        if (existingImg && existingImg.remove) existingImg.remove();
-        if (!avatar.textContent) {
-          var fallbackName = (hdpGetDraftPathValue('dashboard.name') || 'HA');
-          avatar.textContent = String(fallbackName).trim().slice(0, 2).toUpperCase() || 'HA';
-        }
+        avatar.textContent = avatar.getAttribute('data-avatar-fallback') || 'H';
         continue;
       }
-      var image = avatar.querySelector('.sb-avatar-img') || document.createElement('img');
+      var image = document.createElement('img');
       image.className = 'sb-avatar-img'; image.setAttribute('alt', 'Dashboard avatar'); image.setAttribute('loading', 'lazy'); image.setAttribute('src', avatarUrl);
       if (!image.parentNode) { avatar.textContent = ''; avatar.appendChild(image); }
     }
@@ -1308,21 +1398,34 @@ function hdpStageSettingsForm(sourceControl) {
 }
 
 window.hdpCommitSettings = function() {
+  if (window.hdpSettingsSaving) return;
   if (window.hdpDraftVisualDirty && typeof window.hdpLoadDraftVisualConfig === 'function') {
     var visual = window.hdpLoadDraftVisualConfig();
     hdpSetDraftPath('visual', visual);
-    try {
-      localStorage.setItem('hdp_visual_config', JSON.stringify(visual));
-    } catch(e) {
-      console.warn('[HDP] Failed to save visual config locally', e);
-    }
   }
   window.hdpPersistSettingsAndReload(700, 1000, window.hdpGetSettingsDraft());
 };
 
 window.hdpCancelSettings = function() {
+  if (window.hdpSettingsSaving) {
+    if (typeof hdpShowToast === 'function') hdpShowToast('正在保存，请稍后再取消未保存的更改', 'info');
+    return;
+  }
+  window.hdpSettingsRevision = (window.hdpSettingsRevision || 0) + 1;
   if (typeof window.hdpRestoreVisualDraftPreview === 'function') window.hdpRestoreVisualDraftPreview();
-  window.hdpSettingsDraft = hdpCloneConfig(hdpLoadRawSettingsConfig());
+  var background = window.hdpBackgroundPreviewSnapshot;
+  if (background) {
+    background.root.classList.toggle('hdp-root--image-bg', background.active);
+    if (background.value) background.root.style.setProperty('--hdp-dashboard-bg-image', background.value, background.priority);
+    else background.root.style.removeProperty('--hdp-dashboard-bg-image');
+    window.hdpBackgroundPreviewSnapshot = undefined;
+  }
+  (window.hdpAvatarPreviewSnapshots || []).forEach(function(snapshot) {
+    snapshot.avatar.textContent = '';
+    snapshot.children.forEach(function(child) { snapshot.avatar.appendChild(child); });
+  });
+  window.hdpAvatarPreviewSnapshots = undefined;
+  window.hdpSettingsDraft = hdpCloneConfig(window.hdpSavedSettingsBaseline || hdpLoadRawSettingsConfig());
   window.hdpDraftVisualConfig = undefined;
   window.hdpDraftVisualDirty = false;
   if (typeof window.hdpSyncVisualDraftControls === 'function') {

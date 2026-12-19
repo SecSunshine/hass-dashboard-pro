@@ -270,4 +270,51 @@ describe('Scene3D auto-floorplan, customization, and Home integration', () => {
     expect(imported.hdp_config?.home?.scene_3d?.style).toBe('midnight_glass');
     expect(imported.hdp_config?.home?.scene_3d?.north_angle).toBe(90);
   });
+
+  it('excludes non-HVAC appliances from 3D AC units and keeps null current_temperature undefined', () => {
+    const base = createRichHass();
+    const now = '2026-12-19T12:00:00Z';
+    const regBase = { device_id: null, platform: 'test', disabled_by: null, hidden_by: null };
+    const hass: Hass = {
+      ...base,
+      states: {
+        ...base.states,
+        'climate.kitchen_fridge': {
+          entity_id: 'climate.kitchen_fridge',
+          state: 'cool',
+          last_changed: now,
+          last_updated: now,
+          attributes: { friendly_name: '法式四门冰箱 冷藏区', current_temperature: 6, temperature: 4 },
+        },
+        'climate.bath_towel': {
+          entity_id: 'climate.bath_towel',
+          state: 'cool',
+          last_changed: now,
+          last_updated: now,
+          attributes: { friendly_name: '智能毛巾架', current_temperature: 25, temperature: 50 },
+        },
+        'climate.living_ac_real': {
+          entity_id: 'climate.living_ac_real',
+          state: 'off',
+          last_changed: now,
+          last_updated: now,
+          attributes: { friendly_name: '客厅空调', current_temperature: null, temperature: 26 },
+        },
+      },
+      entities: {
+        ...base.entities,
+        'climate.kitchen_fridge': { entity_id: 'climate.kitchen_fridge', area_id: 'living', ...regBase },
+        'climate.bath_towel': { entity_id: 'climate.bath_towel', area_id: 'living', ...regBase },
+        'climate.living_ac_real': { entity_id: 'climate.living_ac_real', area_id: 'living', ...regBase },
+      },
+    };
+    const snapshot = buildScene3DSnapshot(hass, { type: 'custom:hass-dashboard-pro' });
+    const living = snapshot.rooms.find(r => r.area_id === 'living')!;
+    const climateIds = living.climates.map(c => c.entity_id);
+    expect(climateIds).not.toContain('climate.kitchen_fridge');
+    expect(climateIds).not.toContain('climate.bath_towel');
+    const realAc = living.climates.find(c => c.entity_id === 'climate.living_ac_real')!;
+    expect(realAc.current_temp).toBeUndefined();
+    expect(realAc.target_temp).toBe(26);
+  });
 });

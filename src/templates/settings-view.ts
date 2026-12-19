@@ -1090,8 +1090,8 @@ function hdpVisualStyleTargets() {
   return targets;
 }
 
-function hdpCaptureVisualPreview() {
-  if (window.hdpVisualPreviewSnapshot || !document.documentElement || !document.documentElement.style) return;
+window.hdpSnapshotVisualPreview = function() {
+  if (!document.documentElement || !document.documentElement.style) return;
   var properties = [
     '--hdp-bg', '--hdp-card-bg', '--hdp-primary', '--hdp-text', '--hdp-text-secondary',
     '--hdp-border', '--hdp-radius', '--hdp-card-padding', '--hdp-card-gap', '--hdp-font',
@@ -1099,21 +1099,28 @@ function hdpCaptureVisualPreview() {
     '--hdp-density-row-height', '--hdp-density-entity-padding'
   ];
   var values = {};
+  var priorities = {};
   var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
   var sourceEl = (hdpRoot && hdpRoot.style) ? hdpRoot : document.documentElement;
   for (var i = 0; i < properties.length; i++) {
     values[properties[i]] = sourceEl.style.getPropertyValue(properties[i]);
+    priorities[properties[i]] = typeof sourceEl.style.getPropertyPriority === 'function' ? sourceEl.style.getPropertyPriority(properties[i]) : '';
   }
   var cards = typeof window.hdpQueryAll === 'function' ? window.hdpQueryAll('.hdp-card') : (document.querySelectorAll ? document.querySelectorAll('.hdp-card') : []);
   var cardClasses = [];
   for (var j = 0; j < cards.length; j++) cardClasses.push({ element: cards[j], className: cards[j].className });
   var paletteStyle = document.getElementById ? document.getElementById('hdp-palette-override') : null;
-  window.hdpVisualPreviewSnapshot = {
+  return {
     properties: properties,
     values: values,
+    priorities: priorities,
     cards: cardClasses,
     paletteStyleText: paletteStyle && typeof paletteStyle.textContent === 'string' ? paletteStyle.textContent : null
   };
+};
+
+function hdpCaptureVisualPreview() {
+  if (!window.hdpVisualPreviewSnapshot) window.hdpVisualPreviewSnapshot = window.hdpSnapshotVisualPreview();
 }
 
 function hdpRemovePaletteOverride() {
@@ -1135,7 +1142,7 @@ function hdpResetVisualPreviewToSnapshot(clearSnapshot) {
     var property = snapshot.properties[i];
     var value = snapshot.values[property];
     for (var t = 0; t < targets.length; t++) {
-      if (value) targets[t].style.setProperty(property, value);
+      if (value) targets[t].style.setProperty(property, value, snapshot.priorities && snapshot.priorities[property] || '');
       else targets[t].style.removeProperty(property);
     }
   }

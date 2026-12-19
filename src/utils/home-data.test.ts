@@ -381,11 +381,12 @@ describe('home data', () => {
 
     const summary = getClimateSummary(climateHass);
 
-    expect(summary.avg_temp).toBe('24.7°C');
+    // Average indoor readings only: 22 C, 72 F (22.2 C), and 86 C.
+    expect(summary.avg_temp).toBe('43.4°C');
     expect(summary.temp_sensors).toBe(3);
   });
 
-  it('normalizes favorite temperature sensor displays to Celsius', () => {
+  it('preserves explicitly Celsius favorite temperature sensor displays', () => {
     const climateHass: Hass = {
       ...hass,
       states: {
@@ -405,7 +406,7 @@ describe('home data', () => {
       favorite_entities: ['sensor.bedroom_temperature'],
     });
 
-    expect(favorites[0].display).toBe('22.2°C');
+    expect(favorites[0].display).toBe('72°C');
   });
 
   it('ignores registry-hidden alarm entities when no visibility config is supplied', () => {

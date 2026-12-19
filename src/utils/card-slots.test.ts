@@ -893,6 +893,10 @@ window.testInitCardSlotDragging = hdpInitCardSlotDragging;`,
 
     const dragHandle = createHandle('drag');
     listeners.pointerdown[0](event(dragHandle, 100, 100));
+    listeners.pointerdown[0]({ ...event(dragHandle, 500, 500), pointerId: 2 });
+    listeners.pointermove[0]({ ...event(dragHandle, 600, 600), pointerId: 2 });
+    listeners.pointerup[0]({ ...event(dragHandle, 600, 600), pointerId: 2 });
+    listeners.pointercancel[0]({ ...event(dragHandle, 600, 600), pointerId: 2, type: 'pointercancel' });
     listeners.pointermove[0](event(dragHandle, 157, 143));
     listeners.pointerup[0](event(dragHandle, 157, 143));
     expect(draft.cards.slots['home.summary'].freeform.desktop).toEqual({ x: 77, y: 73, width: 300, height: 180 });
@@ -916,6 +920,16 @@ window.testInitCardSlotDragging = hdpInitCardSlotDragging;`,
       shiftKey: false,
     });
     expect(draft.cards.slots['home.summary'].freeform.desktop).toEqual({ x: 87, y: 73, width: 373, height: 222 });
+    const savedGeometry = JSON.parse(JSON.stringify(draft.cards.slots['home.summary'].freeform));
+    for (const handle of [dragHandle, resizeHandle]) {
+      listeners.pointerdown[0](event(handle, 100, 100));
+      listeners.pointermove[0](event(handle, 180, 160));
+      expect(draft.cards.slots['home.summary'].freeform).not.toEqual(savedGeometry);
+      listeners.pointercancel[0]({ ...event(handle, 180, 160), type: 'pointercancel' });
+      expect(draft.cards.slots['home.summary'].freeform).toEqual(savedGeometry);
+      listeners.pointerup[0](event(handle, 180, 160));
+      expect(draft.cards.slots['home.summary'].freeform).toEqual(savedGeometry);
+    }
   });
 
   it('moves and resizes a nested environment slot without touching its parent section', () => {

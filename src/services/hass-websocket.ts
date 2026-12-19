@@ -217,6 +217,7 @@ function hdpCallEntityService(hass, domain, service, data, entityId, errorMessag
     if (typeof options.onSuccess === 'function') options.onSuccess();
   }
   function onFailure(err) {
+    if (typeof options.onFailure === 'function') options.onFailure(err);
     if (options.silent) return;
     console.error('[HDP] Service call failed:', err);
     hdpShowToast(errorMessage, 'error');
@@ -473,16 +474,24 @@ function hdpSetNumberValue(entityId, rawValue) {
   if (!hass || !hass.callService) { hdpShowToast('无法连接到 Home Assistant', 'error'); return; }
   var domain = entityId.split('.')[0];
   if (domain !== 'number' && domain !== 'input_number') return;
-  var value = parseFloat(rawValue);
-  if (isNaN(value)) return;
+  if ((typeof rawValue !== 'number' && typeof rawValue !== 'string') || String(rawValue).trim() === '') {
+    hdpShowToast('请输入有效数值', 'error');
+    return;
+  }
+  var value = Number(rawValue);
+  if (!isFinite(value)) { hdpShowToast('请输入有效数值', 'error'); return; }
   var stateObj = hass.states && hass.states[entityId];
   var attrs = stateObj && stateObj.attributes || {};
   var min = parseFloat(attrs.min);
   var max = parseFloat(attrs.max);
-  if (!isNaN(min)) value = Math.max(min, value);
-  if (!isNaN(max)) value = Math.min(max, value);
-  hdpCallEntityService(hass, domain, 'set_value', { entity_id: entityId, value: value }, entityId, '数值设置失败', {
-    onSuccess: function() { hdpApplyNumberValue(hass, entityId, value); }
+  if (isFinite(min)) value = Math.max(min, value);
+  if (isFinite(max)) value = Math.min(max, value);
+  hdpCallEntityService(hass, domain, 'set_value', { entity_id: entityId, value: value }, entityId, '数值设置失败，请重试', {
+    onSuccess: function() { hdpApplyNumberValue(hass, entityId, value); },
+    onFailure: function() {
+      var current = hass.states && hass.states[entityId];
+      if (current && String(current.state).trim() !== '' && isFinite(Number(current.state))) hdpApplyNumberValue(hass, entityId, Number(current.state));
+    }
   });
 }
 
@@ -507,9 +516,17 @@ function hdpSetSelectOption(entityId, option) {
   if (domain !== 'select' && domain !== 'input_select') return;
   var stateObj = hass.states && hass.states[entityId];
   var options = stateObj && stateObj.attributes && stateObj.attributes.options;
-  if (Array.isArray(options) && options.indexOf(option) === -1) return;
-  hdpCallEntityService(hass, domain, 'select_option', { entity_id: entityId, option: option }, entityId, '选项切换失败', {
-    onSuccess: function() { hdpApplySelectOption(hass, entityId, option); }
+  if (typeof option !== 'string' || !Array.isArray(options) || options.indexOf(option) === -1) {
+    if (stateObj) hdpApplySelectOption(hass, entityId, stateObj.state);
+    hdpShowToast('选项已失效，请重新选择', 'error');
+    return;
+  }
+  hdpCallEntityService(hass, domain, 'select_option', { entity_id: entityId, option: option }, entityId, '选项设置失败，请重试', {
+    onSuccess: function() { hdpApplySelectOption(hass, entityId, option); },
+    onFailure: function() {
+      var current = hass.states && hass.states[entityId];
+      if (current) hdpApplySelectOption(hass, entityId, current.state);
+    }
   });
 }
 
@@ -1134,8 +1151,9 @@ function hdpReadCurrentSensorValue(hass, sensor) {
 }
 
 function hdpNormalizeEnvironmentValue(raw, sensor) {
-  var value = parseFloat(raw);
-  if (isNaN(value)) return NaN;
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '') return NaN;
+  var value = Number(raw);
+  if (!isFinite(value)) return NaN;
   if (!sensor || sensor.metric !== 'temperature') return value;
   if (hdpShouldConvertFahrenheit(value, sensor.source_unit)) {
     return Math.round(((value - 32) * 5 / 9) * 10) / 10;
@@ -1145,15 +1163,12 @@ function hdpNormalizeEnvironmentValue(raw, sensor) {
 
 function hdpShouldConvertFahrenheit(value, unit) {
   var normalizedUnit = String(unit || '').trim().toLowerCase();
-  if (normalizedUnit === '°f' || normalizedUnit === 'f' || normalizedUnit === 'fahrenheit' || normalizedUnit === '℉') return true;
-  if ((normalizedUnit === '°c' || normalizedUnit === 'c' || normalizedUnit === 'celsius' || normalizedUnit === '') && value > 60 && value < 140) return true;
-  return false;
+  return isFinite(value) && ['°f', 'f', 'fahrenheit', '℉', 'degrees fahrenheit', 'degf'].indexOf(normalizedUnit) >= 0;
 }
 
 function hdpIsTemperatureUnit(unit) {
   var normalizedUnit = String(unit || '').trim().toLowerCase();
-  return normalizedUnit === '°c' || normalizedUnit === 'c' || normalizedUnit === 'celsius' ||
-    normalizedUnit === '°f' || normalizedUnit === 'f' || normalizedUnit === 'fahrenheit' || normalizedUnit === '℃' || normalizedUnit === '℉';
+  return ['°c', '℃', 'c', 'celsius', 'degrees celsius', 'degc', '°f', '℉', 'f', 'fahrenheit', 'degrees fahrenheit', 'degf'].indexOf(normalizedUnit) >= 0;
 }
 
 function hdpNormalizeHistoryByEntity(history, sensors) {

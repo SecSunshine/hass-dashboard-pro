@@ -481,7 +481,7 @@ function buildAvatarHTML(hass: Hass, config: StrategyConfig): { buttonHTML: stri
 
   return {
     buttonHTML: `<button type="button" class="sb-profile-btn" data-action="toggle-dashboard-fullscreen" aria-label="切换仪表盘全屏" aria-pressed="false">
-      <span class="sb-avatar">${avatarInner}</span>
+      <span class="sb-avatar" data-avatar-fallback="${escapeAttribute(initials)}">${avatarInner}</span>
       <span class="sb-profile-meta">
         <span class="sb-profile-name">${escapeHTML(userName)}</span>
         <span class="sb-profile-hint">点击全屏仪表盘</span>

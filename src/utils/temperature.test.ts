@@ -9,6 +9,15 @@ import {
 } from './temperature';
 
 describe('temperature utilities', () => {
+  it('rejects missing or malformed values but keeps a real zero', () => {
+    for (const raw of ['', ' ', null, undefined, true, '24abc', Infinity, 'Infinity', NaN]) {
+      expect(normalizeTemperatureToCelsius(raw, '°C')).toBeNaN();
+    }
+    expect(normalizeTemperatureToCelsius('0', '°C')).toBe(0);
+    expect(normalizeTemperatureToCelsius('32', '°F')).toBe(0);
+    expect(formatTemperatureCelsius(Infinity)).toBe('--');
+    expect(formatTemperatureCelsius(-Infinity)).toBe('--');
+  });
   it('normalizes explicit Fahrenheit values to Celsius', () => {
     expect(isTemperatureUnit('°F')).toBe(true);
     expect(isTemperatureUnit('℉')).toBe(true);
@@ -16,16 +25,17 @@ describe('temperature utilities', () => {
     expect(formatTemperatureCelsius(22.2)).toBe('22.2°C');
   });
 
-  it('corrects obvious Fahrenheit values mislabeled as Celsius', () => {
+  it('preserves explicit Celsius values regardless of their magnitude', () => {
     expect(isTemperatureUnit('℃')).toBe(true);
-    expect(shouldConvertFahrenheitToCelsius(72, '°C')).toBe(true);
-    expect(normalizeTemperatureToCelsius('72', '°C')).toBe(22.2);
+    expect(shouldConvertFahrenheitToCelsius(72, '°C')).toBe(false);
+    expect(normalizeTemperatureToCelsius('72', '°C')).toBe(72);
     expect(normalizeTemperatureToCelsius('22', '°C')).toBe(22);
   });
 
-  it('corrects implausible indoor Fahrenheit readings such as 47°C', () => {
-    expect(shouldConvertFahrenheitToCelsius(47, '°C')).toBe(true);
-    expect(normalizeTemperatureToCelsius('47', '°C')).toBe(8.3);
+  it('does not infer Fahrenheit from a high or unitless reading', () => {
+    expect(shouldConvertFahrenheitToCelsius(47, '°C')).toBe(false);
+    expect(normalizeTemperatureToCelsius('47', '°C')).toBe(47);
+    expect(shouldConvertFahrenheitToCelsius(72, undefined)).toBe(false);
   });
 
   it('excludes device diagnostic temperatures from ambient room summaries', () => {

@@ -43,18 +43,13 @@ export function isAmbientTemperatureEntity(
 }
 
 export function shouldConvertFahrenheitToCelsius(value: number, unit: unknown): boolean {
-  const normalizedUnit = normalizeTemperatureUnit(unit);
-  if (normalizedUnit === 'fahrenheit') return true;
-  // A number in this range is not a plausible room temperature in Celsius,
-  // but is common when a Fahrenheit-only device incorrectly reports "°C".
-  // Keep the guard narrow enough that real high-temperature sensors are not
-  // silently converted outside the indoor dashboard range.
-  return (normalizedUnit === 'celsius' || normalizedUnit === null) && value >= 45 && value < 140;
+  return Number.isFinite(value) && normalizeTemperatureUnit(unit) === 'fahrenheit';
 }
 
 export function normalizeTemperatureToCelsius(raw: unknown, unit: unknown): number {
-  const value = typeof raw === 'number' ? raw : parseFloat(String(raw));
-  if (isNaN(value)) return NaN;
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '') return NaN;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return NaN;
   if (shouldConvertFahrenheitToCelsius(value, unit)) {
     return Math.round(((value - 32) * 5 / 9) * 10) / 10;
   }
@@ -62,7 +57,7 @@ export function normalizeTemperatureToCelsius(raw: unknown, unit: unknown): numb
 }
 
 export function formatTemperatureCelsius(value: number, precision = 1): string {
-  if (isNaN(value)) return '--';
+  if (!Number.isFinite(value)) return '--';
   const rounded = Number(value.toFixed(precision));
   const safeValue = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
   return `${safeValue.toFixed(precision).replace(/\.0$/, '')}\u00b0C`;

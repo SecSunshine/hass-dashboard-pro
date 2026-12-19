@@ -274,12 +274,21 @@ function buildCoverState(entityId: string, stateObj: Hass['states'][string]): Sc
   };
 }
 
+const NON_HVAC_CLIMATE_PATTERN = /(?:^|[\s._-])(fridge|refrigerator|storage[_-]?zone|freezing[_-]?zone|freezer|flex[_-]?zone|towel|blanket|water[_-]?heater|heater[_-]?pad)(?:$|[\s._-])|(冰箱|冷藏|冷冻|变温|毛巾架|电热毯|水暖毯|浴霸|热水器)/i;
+
+function isAmbientHVACClimate(entityId: string, stateObj: Hass['states'][string]): boolean {
+  const friendly = String(stateObj.attributes?.friendly_name || '');
+  return !NON_HVAC_CLIMATE_PATTERN.test(`${entityId} ${friendly}`);
+}
+
 function buildClimateState(entityId: string, stateObj: Hass['states'][string]): Scene3DClimateState {
   const attrs = stateObj.attributes || {};
   const mode = String(stateObj.state || 'off').toLowerCase();
   const active = !['off', 'unavailable', 'unknown', 'idle'].includes(mode);
-  const cur = Number(attrs.current_temperature);
-  const tgt = Number(attrs.temperature);
+  const rawCur = attrs.current_temperature;
+  const rawTgt = attrs.temperature;
+  const cur = (typeof rawCur === 'number' || (typeof rawCur === 'string' && rawCur.trim() !== '')) ? Number(rawCur) : NaN;
+  const tgt = (typeof rawTgt === 'number' || (typeof rawTgt === 'string' && rawTgt.trim() !== '')) ? Number(rawTgt) : NaN;
   return {
     entity_id: entityId,
     name: String(attrs.friendly_name || entityId.replace(/^climate\./, '').replace(/_/g, ' ')),
@@ -339,12 +348,15 @@ export function buildScene3DSnapshot(
     } else if (ent.domain === 'cover') {
       pushMap(areaCovers, areaId, buildCoverState(ent.entity_id, stateObj));
     } else if (ent.domain === 'climate') {
-      pushMap(areaClimates, areaId, buildClimateState(ent.entity_id, stateObj));
+      if (isAmbientHVACClimate(ent.entity_id, stateObj)) {
+        pushMap(areaClimates, areaId, buildClimateState(ent.entity_id, stateObj));
+      }
     } else if (ent.domain === 'fan') {
       pushMap(areaFans, areaId, buildFanState(ent.entity_id, stateObj));
     } else if (ent.domain === 'sensor' && !areaTemps.has(areaId)) {
       const attrs = stateObj.attributes || {};
-      const val = parseFloat(stateObj.state);
+      const rawState = stateObj.state;
+      const val = (typeof rawState === 'string' && rawState.trim() !== '') ? Number(rawState) : NaN;
       if (Number.isFinite(val) && isAmbientTemperatureEntity(
         ent.entity_id,
         attrs.device_class as string | undefined,

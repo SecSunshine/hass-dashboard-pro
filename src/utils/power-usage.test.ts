@@ -69,6 +69,34 @@ const hass: Hass = {
 };
 
 describe('power usage', () => {
+  it('uses registry areas and hidden entity filters even without configuration', () => {
+    const power = buildHousePowerUsage(hass);
+    expect(power.total_watts).toBe(350);
+    expect(power.rooms.map(room => room.area_name)).toEqual([UNASSIGNED_AREA_NAME, 'Kitchen', 'Closet']);
+  });
+
+  it('ignores malformed readings and conversion overflow without inventing zero power', () => {
+    for (const state of ['', ' ', '12oops', 'unknown', 'unavailable', 'Infinity', '-1', '1e308']) {
+      const invalid: Hass = {
+        ...hass,
+        states: {
+          'sensor.unassigned_power': { ...hass.states['sensor.unassigned_power'], state },
+        },
+      };
+      expect(buildHousePowerUsage(invalid)).toMatchObject({ has_data: false, total_display: '-- W', rooms: [] });
+      expect(getQuickPower(invalid)).toBeNull();
+    }
+  });
+
+  it('keeps a genuine zero and converts fractional kilowatts', () => {
+    for (const [state, watts] of [['0', 0], ['0.125', 125]] as const) {
+      const sample: Hass = {
+        ...hass,
+        states: { 'sensor.unassigned_power': { ...hass.states['sensor.unassigned_power'], state } },
+      };
+      expect(buildHousePowerUsage(sample)).toMatchObject({ has_data: true, total_watts: watts });
+    }
+  });
   it('uses shared visibility filters and keeps unassigned power sensors', () => {
     const config: StrategyConfig = {
       type: 'custom:hass-dashboard-pro',

@@ -296,7 +296,7 @@ describe('layout card', () => {
       blueprintPages: [],
     });
 
-    expect(card.content).toContain('<span class="sb-avatar">BB</span>');
+    expect(card.content).toContain('<span class="sb-avatar" data-avatar-fallback="BB">BB</span>');
     expect(card.content).not.toContain('javascript:alert');
   });
 

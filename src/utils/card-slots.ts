@@ -308,10 +308,10 @@ export function getCardSlotCSS(): string {
     border-color: currentColor;
     opacity: 0.82;
   }
-  .hdp-slot-resize-handle[data-resize-edge="n"] { top: 0; left: calc(50% - 28px); width: 56px; height: 14px; cursor: ns-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="s"] { bottom: 0; left: calc(50% - 28px); width: 56px; height: 14px; cursor: ns-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="e"] { right: 0; top: calc(50% - 28px); width: 14px; height: 56px; cursor: ew-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="w"] { left: 0; top: calc(50% - 28px); width: 14px; height: 56px; cursor: ew-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="n"] { top: 0; left: 21px; width: calc(100% - 42px); height: 14px; cursor: ns-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="s"] { bottom: 0; left: 21px; width: calc(100% - 42px); height: 14px; cursor: ns-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="e"] { right: 0; top: 21px; width: 14px; height: calc(100% - 42px); cursor: ew-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="w"] { left: 0; top: 21px; width: 14px; height: calc(100% - 42px); cursor: ew-resize; }
   .hdp-slot-resize-handle[data-resize-edge="nw"] { left: 1px; top: 1px; cursor: nwse-resize; }
   .hdp-slot-resize-handle[data-resize-edge="ne"] { right: 1px; top: 1px; cursor: nesw-resize; }
   .hdp-slot-resize-handle[data-resize-edge="sw"] { left: 1px; bottom: 1px; cursor: nesw-resize; }
@@ -321,16 +321,16 @@ export function getCardSlotCSS(): string {
   .hdp-slot-resize-handle[data-resize-edge="sw"]::after { border-left: 2.5px solid; border-bottom: 2.5px solid; border-bottom-left-radius: 3px; }
   .hdp-slot-resize-handle[data-resize-edge="se"]::after { border-right: 2.5px solid; border-bottom: 2.5px solid; border-bottom-right-radius: 3px; }
   .hdp-slot-resize-handle[data-resize-edge="n"]::after,
-  .hdp-slot-resize-handle[data-resize-edge="s"]::after { inset: 5px 10px; border-top: 2.5px solid; border-radius: 2px; }
+  .hdp-slot-resize-handle[data-resize-edge="s"]::after { inset: 5px auto auto calc(50% - 18px); width: 36px; border-top: 2.5px solid; border-radius: 2px; }
   .hdp-slot-resize-handle[data-resize-edge="e"]::after,
-  .hdp-slot-resize-handle[data-resize-edge="w"]::after { inset: 10px 5px; border-left: 2.5px solid; border-radius: 2px; }
+  .hdp-slot-resize-handle[data-resize-edge="w"]::after { inset: calc(50% - 18px) auto auto 5px; height: 36px; border-left: 2.5px solid; border-radius: 2px; }
   .hdp-slot-resize-handle:hover::after { opacity: 1; }
   @media (pointer: coarse) {
     .hdp-slot-resize-handle { width: 28px; height: 28px; }
     .hdp-slot-resize-handle[data-resize-edge="n"],
-    .hdp-slot-resize-handle[data-resize-edge="s"] { left: calc(50% - 34px); width: 68px; height: 18px; }
+    .hdp-slot-resize-handle[data-resize-edge="s"] { left: 29px; width: calc(100% - 58px); height: 18px; }
     .hdp-slot-resize-handle[data-resize-edge="e"],
-    .hdp-slot-resize-handle[data-resize-edge="w"] { top: calc(50% - 34px); width: 18px; height: 68px; }
+    .hdp-slot-resize-handle[data-resize-edge="w"] { top: 29px; height: calc(100% - 58px); width: 18px; }
   }
   .hdp-slot-resize-handle:focus-visible {
     outline: 2px solid var(--hdp-primary);
@@ -1714,13 +1714,14 @@ function hdpGetPeerRects(home, activeWrapper) {
   });
 }
 
-function hdpClosestSnap(edges, anchors, threshold) {
+function hdpClosestSnap(edges, anchors, threshold, isValid) {
   var best = null;
   edges.forEach(function(edge) {
-    anchors.forEach(function(rawAnchor) {
+    (edge.anchors || anchors).forEach(function(rawAnchor) {
       var anchorVal = typeof rawAnchor === 'number' ? rawAnchor : rawAnchor.value;
       var anchorKind = typeof rawAnchor === 'number' ? 'edge' : (rawAnchor.kind || 'edge');
       var anchorLabel = typeof rawAnchor === 'number' ? '' : (rawAnchor.label || '');
+      if (isValid && !isValid(anchorVal, edge)) return;
       var distance = Math.abs(edge.value - anchorVal);
       if (distance <= threshold && (!best || distance < best.distance)) {
         best = { anchor: anchorVal, offset: edge.offset, distance: distance, kind: anchorKind, label: anchorLabel };
@@ -1759,26 +1760,38 @@ function hdpSnapFreeformRect(rect, peers, width, enabled, threshold, height) {
     { value: rect.x, offset: 0 },
     { value: rect.x + rect.width / 2, offset: rect.width / 2 },
     { value: rect.x + rect.width, offset: rect.width }
-  ], xAnchors, threshold);
+  ], xAnchors, threshold, function(anchor, candidate) {
+    return anchor - candidate.offset >= 0 && anchor - candidate.offset <= width - rect.width;
+  });
   var ySnap = hdpClosestSnap([
     { value: rect.y, offset: 0 },
     { value: rect.y + rect.height / 2, offset: rect.height / 2 },
     { value: rect.y + rect.height, offset: rect.height }
-  ], yAnchors, threshold);
+  ], yAnchors, threshold, function(anchor, candidate) {
+    return anchor - candidate.offset >= 0;
+  });
   var gapThreshold = Math.min(threshold, 8);
   if (!xSnap && peers.length && gapThreshold > 0) {
     var leftGapAnchors = peers.map(function(peer) { return { value: peer.x + peer.width + 12, kind: 'gap', label: '12px' }; });
     var rightGapAnchors = peers.map(function(peer) { return { value: peer.x - 12, kind: 'gap', label: '12px' }; });
-    var leftGapSnap = hdpClosestSnap([{ value: rect.x, offset: 0 }], leftGapAnchors, gapThreshold);
-    var rightGapSnap = hdpClosestSnap([{ value: rect.x + rect.width, offset: rect.width }], rightGapAnchors, gapThreshold);
+    var leftGapSnap = hdpClosestSnap([{ value: rect.x, offset: 0 }], leftGapAnchors, gapThreshold, function(anchor, candidate) {
+      return anchor - candidate.offset >= 0 && anchor - candidate.offset <= width - rect.width;
+    });
+    var rightGapSnap = hdpClosestSnap([{ value: rect.x + rect.width, offset: rect.width }], rightGapAnchors, gapThreshold, function(anchor, candidate) {
+      return anchor - candidate.offset >= 0 && anchor - candidate.offset <= width - rect.width;
+    });
     if (leftGapSnap && (!rightGapSnap || leftGapSnap.distance <= rightGapSnap.distance)) xSnap = leftGapSnap;
     else if (rightGapSnap) xSnap = rightGapSnap;
   }
   if (!ySnap && peers.length && gapThreshold > 0) {
     var topGapAnchors = peers.map(function(peer) { return { value: peer.y + peer.height + 12, kind: 'gap', label: '12px' }; });
     var bottomGapAnchors = peers.map(function(peer) { return { value: peer.y - 12, kind: 'gap', label: '12px' }; });
-    var topGapSnap = hdpClosestSnap([{ value: rect.y, offset: 0 }], topGapAnchors, gapThreshold);
-    var bottomGapSnap = hdpClosestSnap([{ value: rect.y + rect.height, offset: rect.height }], bottomGapAnchors, gapThreshold);
+    var topGapSnap = hdpClosestSnap([{ value: rect.y, offset: 0 }], topGapAnchors, gapThreshold, function(anchor, candidate) {
+      return anchor - candidate.offset >= 0;
+    });
+    var bottomGapSnap = hdpClosestSnap([{ value: rect.y + rect.height, offset: rect.height }], bottomGapAnchors, gapThreshold, function(anchor, candidate) {
+      return anchor - candidate.offset >= 0;
+    });
     if (topGapSnap && (!bottomGapSnap || topGapSnap.distance <= bottomGapSnap.distance)) ySnap = topGapSnap;
     else if (bottomGapSnap) ySnap = bottomGapSnap;
   }
@@ -1829,31 +1842,43 @@ function hdpSnapFreeformResizeRect(rect, peers, width, enabled, threshold, edge,
   var snapSouth = edge.indexOf('s') >= 0;
   var xSnap = hdpClosestSnap(snapWest
     ? [{ value: rect.x, offset: 0 }]
-    : snapEast ? [{ value: rect.x + rect.width, offset: rect.x }] : [], xAnchors, threshold);
+    : snapEast ? [{ value: rect.x + rect.width, offset: rect.x }] : [], xAnchors, threshold, function(anchor) {
+      return anchor >= 0 && anchor <= width && (snapWest ? rect.x + rect.width - anchor : anchor - rect.x) >= 150;
+    });
   var ySnap = hdpClosestSnap(snapNorth
     ? [{ value: rect.y, offset: 0 }]
-    : snapSouth ? [{ value: rect.y + rect.height, offset: rect.y }] : [], yAnchors, threshold);
+    : snapSouth ? [{ value: rect.y + rect.height, offset: rect.y }] : [], yAnchors, threshold, function(anchor) {
+      return anchor >= 0 && (snapNorth ? rect.y + rect.height - anchor : anchor - rect.y) >= 96;
+    });
   var gapThreshold = Math.min(threshold, 8);
   if (!xSnap && peers.length && gapThreshold > 0) {
     if (snapWest) {
       xSnap = hdpClosestSnap([{ value: rect.x, offset: 0 }], peers.map(function(peer) {
         return { value: peer.x + peer.width + 12, kind: 'gap', label: '12px' };
-      }), gapThreshold);
+      }), gapThreshold, function(anchor) {
+        return anchor >= 0 && anchor <= width && rect.x + rect.width - anchor >= 150;
+      });
     } else if (snapEast) {
       xSnap = hdpClosestSnap([{ value: rect.x + rect.width, offset: rect.x }], peers.map(function(peer) {
         return { value: peer.x - 12, kind: 'gap', label: '12px' };
-      }), gapThreshold);
+      }), gapThreshold, function(anchor) {
+        return anchor >= 0 && anchor <= width && anchor - rect.x >= 150;
+      });
     }
   }
   if (!ySnap && peers.length && gapThreshold > 0) {
     if (snapNorth) {
       ySnap = hdpClosestSnap([{ value: rect.y, offset: 0 }], peers.map(function(peer) {
         return { value: peer.y + peer.height + 12, kind: 'gap', label: '12px' };
-      }), gapThreshold);
+      }), gapThreshold, function(anchor) {
+        return anchor >= 0 && rect.y + rect.height - anchor >= 96;
+      });
     } else if (snapSouth) {
       ySnap = hdpClosestSnap([{ value: rect.y + rect.height, offset: rect.y }], peers.map(function(peer) {
         return { value: peer.y - 12, kind: 'gap', label: '12px' };
-      }), gapThreshold);
+      }), gapThreshold, function(anchor) {
+        return anchor >= 0 && anchor - rect.y >= 96;
+      });
     }
   }
   var snapped = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
@@ -2383,6 +2408,7 @@ function hdpInitCardSlotDragging(root) {
   var pointerResize = null;
   var pointerFreeform = null;
   root.addEventListener('pointerdown', function(e) {
+    if (pointerFreeform || pointerResize || pointerDragging) return;
     if (!root.classList.contains('hdp-root--card-edit')) return;
     if (e && e.button != null && e.button !== 0) return;
     var rawTarget = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || (e && e.target);
@@ -2420,6 +2446,7 @@ function hdpInitCardSlotDragging(root) {
       var freeformRect = hdpRectFromWrapper(wrapper, freeformHome);
       var captureTarget = handle || wrapper;
       pointerFreeform = {
+        pointerId: e.pointerId,
         action: action,
         edge: (handle && handle.getAttribute('data-resize-edge')) || 'se',
         slotId: freeformSlotId,
@@ -2506,6 +2533,7 @@ function hdpInitCardSlotDragging(root) {
   });
   root.addEventListener('pointermove', function(e) {
     if (pointerFreeform) {
+      if (e && pointerFreeform.pointerId != null && e.pointerId !== pointerFreeform.pointerId) return;
       var freeform = pointerFreeform;
       var deltaX = e.clientX - freeform.startX;
       var deltaY = e.clientY - freeform.startY;
@@ -2603,6 +2631,7 @@ function hdpInitCardSlotDragging(root) {
   function finishPointerDrag(e) {
     if (pointerFreeform) {
       var freeform = pointerFreeform;
+      if (e && freeform.pointerId != null && e.pointerId !== freeform.pointerId) return;
       if (freeform.handle && freeform.handle.releasePointerCapture && e && e.pointerId != null) {
         try { freeform.handle.releasePointerCapture(e.pointerId); } catch(err) {}
       }
@@ -2612,7 +2641,9 @@ function hdpInitCardSlotDragging(root) {
         return;
       }
       var layout = hdpEnsureCardLayout();
-      var resolvedRect = freeform.moved
+      var cancelled = e && e.type === 'pointercancel';
+      if (cancelled) freeform.moved = false;
+      var resolvedRect = cancelled ? freeform.startRect : freeform.moved
         ? hdpResolveFreeformDrop(freeform.currentRect, freeform.peers, freeform.width, 12, layout.collision_push)
         : freeform.currentRect;
       var finalRect = hdpSetFreeformRect(
@@ -2623,6 +2654,13 @@ function hdpInitCardSlotDragging(root) {
         false,
         freeform.width
       );
+      if (cancelled) {
+        var originalSlot = freeform.historySnapshot && freeform.historySnapshot.slots && freeform.historySnapshot.slots[freeform.slotId];
+        var originalFreeform = originalSlot && originalSlot.freeform;
+        var cancelledSlot = hdpEnsureCardSlot(freeform.slotId);
+        if (originalFreeform) cancelledSlot.freeform = hdpCloneCardLayoutValue(originalFreeform);
+        else delete cancelledSlot.freeform;
+      }
       if (freeform.moved && layout.collision_push) {
         hdpPushCollidingPeers(freeform.home, freeform.wrapper, finalRect, freeform.breakpoint, freeform.width, 12);
       }
@@ -2703,8 +2741,8 @@ function hdpInitCardSlotDragging(root) {
       hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
       var peers = hdpGetPeerRects(home, wrapper);
       var snapped = action === 'resize'
-        ? hdpSnapFreeformResizeRect(candidate, peers, width, layout.snap_enabled, layout.snap_distance, edge, height)
-        : hdpSnapFreeformRect(candidate, peers, width, layout.snap_enabled, layout.snap_distance, height);
+        ? hdpSnapFreeformResizeRect(candidate, peers, width, layout.snap_enabled && !e.altKey, layout.snap_distance, edge, height)
+        : hdpSnapFreeformRect(candidate, peers, width, layout.snap_enabled && !e.altKey, layout.snap_distance, height);
       var resolved = hdpResolveFreeformDrop(snapped.rect, peers, width, 12, layout.collision_push);
       var breakpoint = hdpGetFreeformBreakpoint();
       hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);

@@ -93,8 +93,9 @@ export function getClimateSummary(hass: Hass, config?: StrategyConfig): ClimateS
     const state = 'state' in entry ? entry.state : hass.states[entityId]?.state;
     const uom = attrs.unit_of_measurement as string | undefined;
     const deviceClass = attrs.device_class as string | undefined;
-    const value = parseFloat(state);
-    if (isNaN(value)) continue;
+    if (state == null || String(state).trim() === '') continue;
+    const value = Number(state);
+    if (!Number.isFinite(value)) continue;
 
     const lowerId = entityId.toLowerCase();
     const isTemperatureSensor = isAmbientTemperatureEntity(

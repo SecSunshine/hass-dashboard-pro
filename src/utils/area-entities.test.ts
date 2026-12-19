@@ -113,7 +113,7 @@ describe('area entity map', () => {
     expect(ids).toEqual({});
   });
 
-  it('normalizes mislabeled Fahrenheit temperature state displays to Celsius', () => {
+  it('preserves explicitly Celsius temperature state displays', () => {
     expect(formatState({
       entity_id: 'sensor.bedroom_temperature',
       name: 'Bedroom Temperature',
@@ -123,7 +123,7 @@ describe('area entity map', () => {
       unit: '°C',
       device_class: 'temperature',
       area_name: 'Bedroom',
-    })).toBe('22.2°C');
+    })).toBe('72°C');
   });
 
   it('handles unavailable states, non-ambient Celsius sensors, and vacuum/camera activity safely', () => {

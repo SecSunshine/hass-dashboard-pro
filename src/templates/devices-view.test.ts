@@ -243,11 +243,11 @@ describe('devices view', () => {
     expect(html).toContain('.dvc[role="button"]:focus-visible');
   });
 
-  it('normalizes mislabeled Fahrenheit temperature sensors to Celsius', () => {
+  it('preserves explicitly Celsius temperature sensors', () => {
     const html = buildDevicesHTML(hass, { type: 'custom:hass-dashboard-pro' });
 
-    expect(html).toContain('22.2\u00b0C');
-    expect(html).not.toContain('72 \u00b0C');
+    expect(html).toContain('72\u00b0C');
+    expect(html).not.toContain('22.2\u00b0C');
   });
 
   it('sorts running devices before inactive devices within a domain', () => {

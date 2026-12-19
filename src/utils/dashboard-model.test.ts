@@ -187,7 +187,7 @@ describe('dashboard model', () => {
     const summaries = buildAreaSummaries(tempHass, areaMap, []);
 
     expect(summaries.find(area => area.area_id === 'kitchen')?.temp).toBe('22.2°C');
-    expect(summaries.find(area => area.area_id === 'closet')?.temp).toBe('30°C');
+    expect(summaries.find(area => area.area_id === 'closet')?.temp).toBe('86°C');
     expect(summaries.find(area => area.area_id === 'bedroom')?.temp).toBeNull();
   });
 

@@ -1,5 +1,83 @@
 import { describe, expect, it } from 'vitest';
 import { generateConnectionDiscoveryJS, generateLovelaceConfigJS } from './hass-websocket';
+import { normalizeTemperatureToCelsius } from '../utils/temperature';
+
+it('uses the same explicit temperature units for history and initial rendering', () => {
+  const runtime = createHistoryRuntime();
+  for (const unit of ['°F', 'f', 'fahrenheit', '℉', 'degrees fahrenheit', 'degf', '°C', '℃', '', undefined]) {
+    for (const value of ['0', '32', '47', '72', '-40', '', '72oops']) {
+      const initial = normalizeTemperatureToCelsius(value, unit);
+      const historical = runtime.hdpNormalizeEnvironmentValue(value, { metric: 'temperature', source_unit: unit });
+      if (Number.isNaN(initial)) expect(historical).toBeNaN();
+      else expect(historical).toBeCloseTo(initial, 1);
+    }
+  }
+});
+
+it('rejects malformed number inputs and clamps valid finite values', () => {
+  const requests: any[] = [];
+  const errors: string[] = [];
+  const hass = {
+    callService: () => {},
+    states: { 'number.target': { attributes: { min: -10, max: 30 } } },
+  };
+  const setNumber = new Function('hass', 'requests', 'errors', 'window', 'document', `${generateConnectionDiscoveryJS()}
+    hdpFindHass = function() { return hass; };
+    hdpShowToast = function(message) { errors.push(message); };
+    hdpCallEntityService = function(hass, domain, service, data) { requests.push({ domain: domain, service: service, data: data }); };
+    return hdpSetNumberValue;
+  `)(hass, requests, errors, {}, { addEventListener: () => {} });
+  for (const value of ['', '  ', '12abc', 'Infinity', Infinity, NaN, null, true, {}]) {
+    setNumber('number.target', value);
+  }
+  expect(requests).toEqual([]);
+  expect(errors).toHaveLength(9);
+  for (const value of [' 12.5 ', 0, -100, 100]) setNumber('number.target', value);
+  expect(requests.map(request => request.data.value)).toEqual([12.5, 0, -10, 30]);
+  expect(requests.every(request => request.domain === 'number' && request.service === 'set_value')).toBe(true);
+});
+
+it('restores number and select displays after rejected services using the latest HA state', async () => {
+  const displayed: unknown[] = [];
+  const errors: string[] = [];
+  const pending: Array<(reason: Error) => void> = [];
+  const hass = {
+    states: {
+      'number.target': { state: '10', attributes: { min: 0, max: 100 } },
+      'select.mode': { state: 'auto', attributes: { options: ['auto', 'manual'] } },
+    },
+    callService: () => new Promise((_resolve, reject) => pending.push(reject)),
+  };
+  const runtime = new Function('hass', 'displayed', 'errors', 'window', 'document', 'console', `${generateConnectionDiscoveryJS()}
+    hdpFindHass = function() { return hass; };
+    hdpShowToast = function(message) { errors.push(message); };
+    hdpApplyNumberValue = function(hass, entityId, value) { displayed.push(value); };
+    hdpApplySelectOption = function(hass, entityId, value) { displayed.push(value); };
+    return { number: hdpSetNumberValue, select: hdpSetSelectOption };
+  `)(hass, displayed, errors, {}, { addEventListener: () => {} }, { error: () => {} });
+  runtime.number('number.target', 50);
+  runtime.select('select.mode', 'manual');
+  expect(displayed).toEqual([]);
+  hass.states['number.target'].state = '12';
+  pending.forEach(reject => reject(new Error('service failed')));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(displayed).toEqual([12, 'auto']);
+  expect(errors).toEqual(['数值设置失败，请重试', '选项设置失败，请重试']);
+  runtime.select('select.mode', 'removed');
+  expect(pending).toHaveLength(2);
+  expect(displayed).toEqual([12, 'auto', 'auto']);
+  expect(errors[errors.length - 1]).toBe('选项已失效，请重新选择');
+});
+
+it('treats invalid historical environment values as gaps rather than readings', () => {
+  const runtime = createHistoryRuntime();
+  for (const metric of ['temperature', 'humidity']) {
+    for (const raw of ['', ' ', null, undefined, true, '24abc', Infinity, 'Infinity', NaN]) {
+      expect(runtime.hdpNormalizeEnvironmentValue(raw, { metric, source_unit: '°C' })).toBeNaN();
+    }
+    expect(runtime.hdpNormalizeEnvironmentValue('0', { metric, source_unit: '°C' })).toBe(0);
+  }
+});
 
 function createHistoryRuntime() {
   const document = {
@@ -854,15 +932,17 @@ describe('hass websocket script', () => {
     expect(html).not.toContain('72°C');
   });
 
-  it('corrects obvious Fahrenheit values mislabeled as Celsius', () => {
+  it('preserves explicit Celsius values in environment history normalization', () => {
     const runtime = createHistoryRuntime();
     const sensor = { metric: 'temperature', source_unit: '°C' };
 
-    expect(runtime.hdpShouldConvertFahrenheit(72, '°C')).toBe(true);
-    expect(runtime.hdpNormalizeEnvironmentValue('72', sensor)).toBe(22.2);
+    expect(runtime.hdpShouldConvertFahrenheit(72, '°C')).toBe(false);
+    expect(runtime.hdpNormalizeEnvironmentValue('72', sensor)).toBe(72);
     expect(runtime.hdpNormalizeEnvironmentValue('22', sensor)).toBe(22);
     expect(runtime.hdpIsTemperatureUnit('fahrenheit')).toBe(true);
     expect(runtime.hdpIsTemperatureUnit('F')).toBe(true);
+    expect(runtime.hdpIsTemperatureUnit('degrees celsius')).toBe(true);
+    expect(runtime.hdpIsTemperatureUnit('degf')).toBe(true);
   });
 
   it('reports environment chart source metadata for grouped sensors', () => {
@@ -1113,11 +1193,11 @@ describe('hass websocket script', () => {
     expect(bedroom.unit).toBe('°F');
     expect(runtime.hdpFormatDomainState('22.5', 'sensor', '°C', 'temperature')).toBe('22.5 °C');
     expect(runtime.hdpFormatDomainState('72', 'sensor', '°F', 'temperature')).toBe('22.2 °C');
-    expect(runtime.hdpFormatDomainState('86', 'sensor', '', 'temperature')).toBe('30 °C');
+    expect(runtime.hdpFormatDomainState('86', 'sensor', '', 'temperature')).toBe('86 °C');
     expect(runtime.hdpFormatDomainState('12', 'sensor', '')).toBe('12');
     expect(html).toContain('22.5 °C');
     expect(html).toContain('22.2 °C');
-    expect(html).toContain('30 °C');
+    expect(html).toContain('86 °C');
     expect(html).not.toContain('72 °F');
   });
 
