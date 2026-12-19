@@ -721,9 +721,10 @@ function wrapSlotHTML(
     bg && slot?.theme_from_image ? 'hdp-card-slot--theme-image' : '',
     custom ? 'hdp-card-slot--custom' : 'hdp-card-slot--default',
   ].filter(Boolean).join(' ');
-  return `<div class="${classes}" data-card-slot="${escapeAttribute(slotId)}" data-card-custom="${custom ? 'true' : 'false'}" data-card-slot-size="${size}"${style}>
-    ${buildSlotEditPanel(slotId, slot, size)}
-    <div class="hdp-slot-hidden-note">已隐藏，保存后生效。点击恢复默认可撤销。</div>
+  const deferEditControls = slotId.startsWith('entity.');
+  return `<div class="${classes}" data-card-slot="${escapeAttribute(slotId)}" data-card-custom="${custom ? 'true' : 'false'}" data-card-slot-size="${size}"${deferEditControls ? ' data-card-edit-deferred="true"' : ''}${style}>
+    ${deferEditControls ? '' : `${buildSlotEditPanel(slotId, slot, size)}
+    <div class="hdp-slot-hidden-note">已隐藏，保存后生效。点击恢复默认可撤销。</div>`}
     ${html}
   </div>`;
 }
@@ -1293,6 +1294,45 @@ function hdpIsHomeViewVisible(home) {
   return true;
 }
 
+function hdpEnsureSlotEditPanels(scope) {
+  var container = scope || hdpCardRoot();
+  if (!container || !container.querySelectorAll || typeof document === 'undefined' || !document.createElement) return;
+  var slots = container.querySelectorAll('[data-card-slot][data-card-edit-deferred="true"]:not([data-card-edit-hydrated="true"])');
+  for (var i = 0; i < slots.length; i++) {
+    var slotEl = slots[i];
+    if (slotEl.querySelector && slotEl.querySelector('.hdp-slot-edit-panel')) {
+      slotEl.setAttribute('data-card-edit-hydrated', 'true');
+      continue;
+    }
+    var slotId = slotEl.getAttribute('data-card-slot') || '';
+    if (!slotId) continue;
+    var size = slotEl.getAttribute('data-card-slot-size') || 'md';
+    var escId = hdpEscapeSlotText(slotId);
+    var sizeOpts = ['sm', 'md', 'lg', 'wide', 'tall'].map(function(val) {
+      return '<option value="' + val + '"' + (val === size ? ' selected' : '') + '>' + val + '</option>';
+    }).join('');
+    var resetBtn = slotId.indexOf('home.custom.') === 0
+      ? '<button type="button" title="删除新增卡片" aria-label="删除新增卡片" data-card-edit-action="reset" data-slot-id="' + escId + '">删</button>'
+      : '<button type="button" title="恢复默认" aria-label="恢复默认卡片" data-card-edit-action="reset" data-slot-id="' + escId + '">↺</button>';
+    var temp = document.createElement('div');
+    temp.innerHTML = '<div class="hdp-slot-edit-panel" data-slot-edit-panel="' + escId + '">' +
+      '<select name="hdp_card_size_' + escId + '" aria-label="卡片大小" title="预设尺寸" data-card-edit-action="size" data-slot-id="' + escId + '">' + sizeOpts + '</select>' +
+      '<button type="button" title="拖动调整位置" aria-label="拖动调整位置" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" data-card-edit-action="drag" data-slot-id="' + escId + '">拖</button>' +
+      '<button type="button" title="编辑 YAML" data-card-edit-action="yaml" data-slot-id="' + escId + '">YAML</button>' +
+      '<button type="button" title="背景图" aria-label="设置卡片背景图" data-card-edit-action="background" data-slot-id="' + escId + '">图</button>' +
+      '<button type="button" title="隐藏" aria-label="隐藏卡片" data-card-edit-action="hide" data-slot-id="' + escId + '">藏</button>' +
+      resetBtn +
+      '</div>' + hdpBuildResizeHandles(escId) +
+      '<div class="hdp-slot-hidden-note">已隐藏，保存后生效。点击恢复默认可撤销。</div>';
+    var first = slotEl.firstChild;
+    while (temp.firstChild) {
+      slotEl.insertBefore(temp.firstChild, first);
+    }
+    slotEl.setAttribute('data-card-edit-hydrated', 'true');
+  }
+}
+window.hdpEnsureSlotEditPanels = hdpEnsureSlotEditPanels;
+
 window.hdpToggleCardEditMode = function(force) {
   var root = hdpCardRoot();
   if (!root) return;
@@ -1302,9 +1342,10 @@ window.hdpToggleCardEditMode = function(force) {
   var bars = hdpCardQueryAll('.hdp-card-edit-bar');
   for (var i = 0; i < bars.length; i++) bars[i].setAttribute('data-editing', editing ? 'true' : 'false');
   if (editing) {
+    var activeCanvas = hdpGetActiveCanvas(root);
+    hdpEnsureSlotEditPanels(activeCanvas || root);
     hdpInitCardLayoutShortcuts();
     if (!wasEditing) hdpResetCardLayoutHistory(root);
-    var activeCanvas = hdpGetActiveCanvas(root);
     if (hdpIsHomeViewVisible(activeCanvas) && hdpEnsureViewLayout(hdpGetCanvasViewId(activeCanvas)).mode === 'freeform') {
       hdpActivateFreeformLayout(activeCanvas);
     }
@@ -1666,9 +1707,15 @@ function hdpActivateFreeformLayout(home) {
       var alternateRect = hdpGetSavedFreeformRect(item.slotId, alternate);
       var alternateWidth = hdpGetAlternateCanvasWidth(width, breakpoint);
       var source = alternateRect || item.rect;
+      var desiredWidth = Math.round(source.width * width / alternateWidth);
+      var desiredHeight = source.height;
+      if (item.slotId === 'home.scene_3d') {
+        desiredWidth = Math.min(width, Math.max(480, desiredWidth));
+        desiredHeight = Math.max(360, desiredHeight);
+      }
       safe = hdpFindFreeformPlacement({
-        width: Math.round(source.width * width / alternateWidth),
-        height: source.height
+        width: desiredWidth,
+        height: desiredHeight
       }, placed, width, 12);
       hdpSetFreeformRect(item.slotId, item.wrapper, safe, breakpoint, false, width);
     }

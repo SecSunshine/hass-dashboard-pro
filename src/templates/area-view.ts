@@ -27,6 +27,16 @@ import { escapeAttribute, escapeHTML } from '../utils/html';
 import { cardSkinClass, sanitizeCardSkin } from '../utils/card-skin';
 import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, normalizeTemperatureToCelsius } from '../utils/temperature';
+import { buildLoadMoreButtonHTML, LAZY_ENTITY_BATCH_SIZE, type LazyCardsBatchResult } from './devices-view';
+
+export interface AreaViewOptions {
+  /** When true, emit header card + lazy body placeholder instead of entity cards. */
+  lazyBody?: boolean;
+  /** When true, keep closed domain drawers empty and batch open domains. */
+  lazyClosedDomains?: boolean;
+  /** Number of entity cards per lazy batch. */
+  batchSize?: number;
+}
 
 // ─── Area-specific Skin Resolution (Phase 6) ────────────────────────────────
 
@@ -93,23 +103,76 @@ export function buildAreaView(areaName: string, entities: EntityInfo[], hass: Ha
  * Build area content as raw HTML string (for embedding in layout card).
  * Phase 6: now accepts areaId and areaSkins for per-area skin resolution.
  */
-export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Hass, tokens?: ResolvedTokens, areaId?: string, config?: StrategyConfig): string {
+export function buildAreaHTML(
+  areaName: string,
+  entities: EntityInfo[],
+  hass: Hass,
+  tokens?: ResolvedTokens,
+  areaId?: string,
+  config?: StrategyConfig,
+  options?: AreaViewOptions,
+): string {
   const groups = groupByDomain(entities);
-  const sections: SlottedCard[] = [];
-  const globalSkin = tokens?.card_style;
-  const areaSkin = areaId ? resolveAreaSkin(areaId, areaName, tokens?.area_skins, globalSkin) : sanitizeCardSkin(globalSkin);
   const cs = tokens?.card_sizes;
   const slotConfig = config || { type: 'custom:hass-dashboard-pro' };
-
   const headerSlotId = areaId ? `area.${areaId}.header` : 'area.header';
-  sections.push(resolveSlottedCardWithFallback(
+  const headerCard = resolveSlottedCardWithFallback(
     slotConfig,
     headerSlotId,
     'area.header',
     extractAreaHTML(buildAreaHeader(areaName, entities, hass, tokens, groups.length)),
     resolveCardSize('area_header', 'wide', cs),
     0,
-  ));
+  );
+  if (options?.lazyBody && areaId) {
+    const headerWrapped = bentoWrap(headerCard.html, headerCard.size, headerCard.gridSpan, headerCard.slotId, headerCard.freeform);
+    const placeholder = `<div class="hdp-area-lazy-placeholder" data-hdp-lazy-area="${escapeAttribute(areaId)}" data-lazy-hydrated="false">正在加载 ${escapeHTML(areaName)} 的 ${entities.length} 个设备…</div>`;
+    return `${headerWrapped}\n${placeholder}`;
+  }
+  const bodySections = buildAreaDomainSectionSlots(areaName, entities, hass, tokens, areaId, config, {
+    lazyClosedDomains: options?.lazyClosedDomains,
+    batchSize: options?.batchSize,
+  });
+  return dedupeInlineStyles(
+    sortSlottedCards([headerCard, ...bodySections])
+      .map(section => bentoWrap(section.html, section.size, section.gridSpan, section.slotId, section.freeform))
+      .join('\n'),
+  );
+}
+
+export function buildAreaDomainSectionsHTML(
+  areaName: string,
+  entities: EntityInfo[],
+  hass: Hass,
+  tokens?: ResolvedTokens,
+  areaId?: string,
+  config?: StrategyConfig,
+  options?: { lazyClosedDomains?: boolean; batchSize?: number },
+): string {
+  const sections = buildAreaDomainSectionSlots(areaName, entities, hass, tokens, areaId, config, options);
+  return sortSlottedCards(sections)
+    .map(section => bentoWrap(section.html, section.size, section.gridSpan, section.slotId, section.freeform))
+    .join('\n')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+}
+
+function buildAreaDomainSectionSlots(
+  areaName: string,
+  entities: EntityInfo[],
+  hass: Hass,
+  tokens?: ResolvedTokens,
+  areaId?: string,
+  config?: StrategyConfig,
+  options?: { lazyClosedDomains?: boolean; batchSize?: number },
+): SlottedCard[] {
+  const groups = groupByDomain(entities);
+  const sections: SlottedCard[] = [];
+  const globalSkin = tokens?.card_style;
+  const areaSkin = areaId ? resolveAreaSkin(areaId, areaName, tokens?.area_skins, globalSkin) : sanitizeCardSkin(globalSkin);
+  const cs = tokens?.card_sizes;
+  const slotConfig = config || { type: 'custom:hass-dashboard-pro' };
+  const lazyClosed = Boolean(options?.lazyClosedDomains);
+  const batchSize = options?.batchSize && options.batchSize > 0 ? options.batchSize : LAZY_ENTITY_BATCH_SIZE;
 
   if (groups.length <= 1) {
     const fallbackSlotId = groups.length === 1 ? `area.domain.${groups[0].domain}` : 'area.grid';
@@ -121,33 +184,62 @@ export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Ha
       slotConfig,
       slotId,
       fallbackSlotId,
-      extractAreaHTML(buildEntityGrid(entities, tokens, areaSkin, hass, slotConfig)),
+      extractAreaHTML(buildEntityGrid(entities, tokens, areaSkin, hass, slotConfig, lazyClosed, batchSize, areaId || '', groups[0]?.domain || 'all')),
       resolveCardSize(sizeKey, 'wide', cs),
       1,
     ));
   } else {
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
-      // Small domain sections (≤4 entities) take half width, large ones full width
       const defaultSize = group.entities.length <= 4 ? 'md' : 'wide';
       const fallbackSlotId = `area.domain.${group.domain}`;
       const slotId = areaId ? `area.${areaId}.domain.${group.domain}` : fallbackSlotId;
+      const isExpanded = index === 0;
       sections.push(resolveSlottedCardWithFallback(
         slotConfig,
         slotId,
         fallbackSlotId,
-        extractAreaHTML(buildDomainSection(group, tokens, areaSkin, hass, slotConfig, index === 0)),
+        extractAreaHTML(buildDomainSection(group, tokens, areaSkin, hass, slotConfig, isExpanded, lazyClosed && !isExpanded, lazyClosed && isExpanded, batchSize, areaId || '')),
         resolveCardSize(`area_domain_${group.domain}`, defaultSize, cs),
         index + 1,
       ));
     }
   }
+  return sections;
+}
 
-  return dedupeInlineStyles(
-    sortSlottedCards(sections)
-      .map(section => bentoWrap(section.html, section.size, section.gridSpan, section.slotId, section.freeform))
-      .join('\n'),
+export function getAreaViewCSS(): string {
+  return `${AREA_HEADER_CSS}\n${DOMAIN_SECTION_CSS}\n${ENTITY_GRID_CSS}\n${ENTITY_CARD_CSS}`;
+}
+
+export function buildAreaDomainCardsHTML(
+  domain: string,
+  entities: EntityInfo[],
+  areaName: string,
+  areaId: string,
+  tokens?: ResolvedTokens,
+  hass?: Hass,
+  config?: StrategyConfig,
+  offset = 0,
+  limit = LAZY_ENTITY_BATCH_SIZE,
+): LazyCardsBatchResult {
+  const globalSkin = tokens?.card_style;
+  const areaSkin = areaId ? resolveAreaSkin(areaId, areaName, tokens?.area_skins, globalSkin) : sanitizeCardSkin(globalSkin);
+  const slotted = sortSlottedCards(
+    entities.map((e, index) => buildEntityCardSlot(e, areaSkin, hass, config, index)),
   );
+  const total = slotted.length;
+  const safeOffset = Math.max(0, Math.min(total, offset));
+  const safeLimit = limit > 0 ? limit : total;
+  const slice = slotted.slice(safeOffset, safeOffset + safeLimit);
+  const rendered = safeOffset + slice.length;
+  const remaining = Math.max(0, total - rendered);
+  return {
+    html: `${slice.map(slot => slot.html).join('')}${buildLoadMoreButtonHTML(remaining, 'area', domain, areaId)}`,
+    rendered,
+    remaining,
+    total,
+  };
 }
 
 function extractAreaHTML(card: LovelaceCardConfig): string {
@@ -288,6 +380,234 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
     content: /* html */ `
 ${generateDesignTokenCSS(tokens)}
 <style>
+${AREA_HEADER_CSS}
+</style>
+<div class="ah">
+  <div class="ah-top">
+    <div class="ah-name">${escapeHTML(areaName)}</div>
+    <div class="ah-stats">${metaItems.join('')}</div>
+  </div>
+  ${envItems.length > 0 ? `<div class="ah-env-row">${envItems.join('')}</div>` : ''}
+  ${(allLightsOffHTML || activeFilterHTML || expandAllHTML || areaSearchHTML) ? `<div class="ah-actions">${activeFilterHTML}${expandAllHTML}${allLightsOffHTML}${areaSearchHTML}</div>` : ''}
+</div>`,
+  };
+}
+
+// ─── Entity Card CSS (shared, injected into each card) ─────────────────────
+
+const ENTITY_CARD_CSS = /* css */ `
+  .ec {
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    border-radius: var(--hdp-radius);
+    padding: var(--hdp-density-entity-padding, 14px);
+    border: 1px solid var(--hdp-border);
+    box-shadow: var(--hdp-shadow-card);
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .ec:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--hdp-shadow-elevated);
+  }
+  .ec:active {
+    transform: scale(0.985);
+  }
+  .ec[role="button"]:focus-visible {
+    outline: 2px solid var(--hdp-primary);
+    outline-offset: 2px;
+  }
+  .ec--on {
+    border-color: color-mix(in srgb, var(--hdp-primary) 48%, var(--hdp-border));
+    background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 94%, var(--hdp-primary) 6%);
+  }
+  .ec-more-btn {
+    appearance: none;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hdp-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.68;
+    transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
+  }
+  .ec:hover .ec-more-btn,
+  .ec-more-btn:focus-visible {
+    opacity: 1;
+  }
+  .ec-more-btn:hover {
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
+  }
+  .ec-bar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: var(--hdp-gradient-primary);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .ec--on .ec-bar { opacity: 1; }
+  .ec-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .ec-ico {
+    width: 38px; height: 38px;
+    border-radius: var(--hdp-radius-sm);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.2s ease;
+  }
+  .ec-ico svg { width: 19px; height: 19px; }
+  .ec-ico--off { background: var(--hdp-divider); color: var(--hdp-text-muted); }
+  .ec-ico--on { background: var(--hdp-primary-light); color: var(--hdp-primary); }
+  .ec-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ec-name {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hdp-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ec-state {
+    font: inherit;
+    font-size: 12px;
+    color: var(--hdp-text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ec-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .ec-dot--on { background: var(--hdp-success); }
+  .ec-dot--off { background: var(--hdp-text-muted); }
+  .ec-toggle { flex-shrink: 0; }
+  .tg {
+    width: 44px; height: 24px;
+    border-radius: 12px;
+    display: flex; align-items: center;
+    padding: 2px;
+    transition: background 0.2s ease;
+    cursor: pointer;
+  }
+  .tg--on { background: var(--hdp-primary); justify-content: flex-end; }
+  .tg--off { background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent); border: 1px solid var(--hdp-border); justify-content: flex-start; }
+  .tg-knob {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card, 0 1px 3px color-mix(in srgb, var(--hdp-text, CanvasText) 15%, transparent));
+  }
+  .tg-knob--off { border: 1px solid var(--hdp-border); }
+  .ec-val {
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hdp-primary);
+    margin-left: auto;
+    flex: 0 1 45%;
+    min-width: 0;
+    max-width: 45%;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+`;
+
+// ─── Entity Card ───────────────────────────────────────────────────────────
+
+function buildEntityCardSlot(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig, defaultOrder = 0): SlottedCard {
+  let generated = '';
+  const slotContext = {
+    entity: entity.entity_id,
+    name: entity.name,
+    state: formatState(entity),
+    area: entity.area_name,
+    domain: entity.domain,
+  };
+  // Try domain-specific card first (climate, cover, lock, media_player, vacuum)
+  if (hass) {
+    const stateObj = hass.states[entity.entity_id];
+    if (stateObj) {
+      const domainCard = buildDomainCard(entity, stateObj, skin);
+      if (domainCard) generated = domainCard;
+    }
+  }
+
+  if (generated) {
+    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
+  }
+
+  // Default card for light, switch, sensor, camera, etc.
+  const active = isEntityOn(entity.state, entity.domain);
+  const stateText = escapeHTML(formatState(entity));
+  const iconSVG = getEntityIconSVG(entity.domain, active);
+  const toggleable = isToggleableDomain(entity.domain);
+  const skinCls = skin ? cardSkinClass(skin) : '';
+  const cardCls = active ? `ec ec--on ${skinCls}` : `ec ${skinCls}`;
+  const entityId = escapeAttribute(entity.entity_id);
+  const unavailable = entity.state === 'unavailable' || entity.state === 'unknown';
+  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}"`;
+  const cardAttrs = toggleable
+    ? `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}" ${stateAttrs}`
+    : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
+
+  const rightHTML = toggleable
+    ? `<button type="button" class="ec-more-btn" data-entity="${entityId}" data-action="more-info" aria-label="查看 ${escapeAttribute(entity.name)} 详情" title="查看详情">⋯</button>
+      <div class="ec-toggle">
+        <div class="tg ${active ? 'tg--on' : 'tg--off'}">
+          <div class="tg-knob ${active ? '' : 'tg-knob--off'}"></div>
+        </div>
+      </div>`
+    : `<span class="ec-val">${stateText}</span>`;
+
+  generated = `<div class="${cardCls}" ${cardAttrs}>
+    <div class="ec-bar"></div>
+    <div class="ec-row">
+      <div class="ec-ico ${active ? 'ec-ico--on' : 'ec-ico--off'}">${iconSVG}</div>
+      <div class="ec-info">
+        <div class="ec-name">${escapeHTML(entity.name)}</div>
+        <div class="ec-state">
+          <span class="ec-dot ${active ? 'ec-dot--on' : 'ec-dot--off'}"></span>
+          ${stateText}
+        </div>
+      </div>
+      ${rightHTML}
+    </div>
+  </div>`;
+  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
+}
+
+const AREA_HEADER_CSS = /* css */ `
   .ah {
     padding: 16px 20px;
     border-radius: var(--hdp-radius);
@@ -419,249 +739,9 @@ ${generateDesignTokenCSS(tokens)}
     border-color: var(--hdp-primary);
     box-shadow: 0 0 0 3px var(--hdp-primary-light);
   }
-</style>
-<div class="ah">
-  <div class="ah-top">
-    <div class="ah-name">${escapeHTML(areaName)}</div>
-    <div class="ah-stats">${metaItems.join('')}</div>
-  </div>
-  ${envItems.length > 0 ? `<div class="ah-env-row">${envItems.join('')}</div>` : ''}
-  ${(allLightsOffHTML || activeFilterHTML || expandAllHTML || areaSearchHTML) ? `<div class="ah-actions">${activeFilterHTML}${expandAllHTML}${allLightsOffHTML}${areaSearchHTML}</div>` : ''}
-</div>`,
-  };
-}
-
-// ─── Entity Card CSS (shared, injected into each card) ─────────────────────
-
-const ENTITY_CARD_CSS = /* css */ `
-  .ec {
-    background: var(--hdp-surface-card, var(--hdp-card-bg));
-    border-radius: var(--hdp-radius);
-    padding: var(--hdp-density-entity-padding, 14px);
-    border: 1px solid var(--hdp-border);
-    box-shadow: var(--hdp-shadow-card);
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-    cursor: pointer;
-    min-width: 0;
-  }
-  .ec:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--hdp-shadow-elevated);
-  }
-  .ec:active {
-    transform: scale(0.985);
-  }
-  .ec[role="button"]:focus-visible {
-    outline: 2px solid var(--hdp-primary);
-    outline-offset: 2px;
-  }
-  .ec--on {
-    border-color: color-mix(in srgb, var(--hdp-primary) 48%, var(--hdp-border));
-    background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 94%, var(--hdp-primary) 6%);
-  }
-  .ec-more-btn {
-    appearance: none;
-    flex: 0 0 auto;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border-radius: 999px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--hdp-text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-    opacity: 0.68;
-    transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
-  }
-  .ec:hover .ec-more-btn,
-  .ec-more-btn:focus-visible {
-    opacity: 1;
-  }
-  .ec-more-btn:hover {
-    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
-    color: var(--hdp-primary);
-  }
-  .ec-bar {
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 3px;
-    background: var(--hdp-gradient-primary);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-  .ec--on .ec-bar { opacity: 1; }
-  .ec-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-  }
-  .ec-ico {
-    width: 38px; height: 38px;
-    border-radius: var(--hdp-radius-sm);
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-    transition: background 0.2s ease;
-  }
-  .ec-ico svg { width: 19px; height: 19px; }
-  .ec-ico--off { background: var(--hdp-divider); color: var(--hdp-text-muted); }
-  .ec-ico--on { background: var(--hdp-primary-light); color: var(--hdp-primary); }
-  .ec-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .ec-name {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--hdp-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .ec-state {
-    font: inherit;
-    font-size: 12px;
-    color: var(--hdp-text-secondary);
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .ec-dot {
-    width: 6px; height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-  .ec-dot--on { background: var(--hdp-success); }
-  .ec-dot--off { background: var(--hdp-text-muted); }
-  .ec-toggle { flex-shrink: 0; }
-  .tg {
-    width: 44px; height: 24px;
-    border-radius: 12px;
-    display: flex; align-items: center;
-    padding: 2px;
-    transition: background 0.2s ease;
-    cursor: pointer;
-  }
-  .tg--on { background: var(--hdp-primary); justify-content: flex-end; }
-  .tg--off { background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent); border: 1px solid var(--hdp-border); justify-content: flex-start; }
-  .tg-knob {
-    width: 20px; height: 20px;
-    border-radius: 50%;
-    background: var(--hdp-surface-card, var(--hdp-card-bg));
-    box-shadow: var(--hdp-shadow-card, 0 1px 3px color-mix(in srgb, var(--hdp-text, CanvasText) 15%, transparent));
-  }
-  .tg-knob--off { border: 1px solid var(--hdp-border); }
-  .ec-val {
-    font: inherit;
-    font-size: 17px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--hdp-primary);
-    margin-left: auto;
-    flex: 0 1 45%;
-    min-width: 0;
-    max-width: 45%;
-    overflow-wrap: anywhere;
-    text-align: right;
-  }
 `;
 
-// ─── Entity Card ───────────────────────────────────────────────────────────
-
-function buildEntityCardSlot(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig, defaultOrder = 0): SlottedCard {
-  let generated = '';
-  const slotContext = {
-    entity: entity.entity_id,
-    name: entity.name,
-    state: formatState(entity),
-    area: entity.area_name,
-    domain: entity.domain,
-  };
-  // Try domain-specific card first (climate, cover, lock, media_player, vacuum)
-  if (hass) {
-    const stateObj = hass.states[entity.entity_id];
-    if (stateObj) {
-      const domainCard = buildDomainCard(entity, stateObj, skin);
-      if (domainCard) generated = domainCard;
-    }
-  }
-
-  if (generated) {
-    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
-  }
-
-  // Default card for light, switch, sensor, camera, etc.
-  const active = isEntityOn(entity.state, entity.domain);
-  const stateText = escapeHTML(formatState(entity));
-  const iconSVG = getEntityIconSVG(entity.domain, active);
-  const toggleable = isToggleableDomain(entity.domain);
-  const skinCls = skin ? cardSkinClass(skin) : '';
-  const cardCls = active ? `ec ec--on ${skinCls}` : `ec ${skinCls}`;
-  const entityId = escapeAttribute(entity.entity_id);
-  const unavailable = entity.state === 'unavailable' || entity.state === 'unknown';
-  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}"`;
-  const cardAttrs = toggleable
-    ? `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}" ${stateAttrs}`
-    : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
-
-  const rightHTML = toggleable
-    ? `<button type="button" class="ec-more-btn" data-entity="${entityId}" data-action="more-info" aria-label="查看 ${escapeAttribute(entity.name)} 详情" title="查看详情">⋯</button>
-      <div class="ec-toggle">
-        <div class="tg ${active ? 'tg--on' : 'tg--off'}">
-          <div class="tg-knob ${active ? '' : 'tg-knob--off'}"></div>
-        </div>
-      </div>`
-    : `<span class="ec-val">${stateText}</span>`;
-
-  generated = `<div class="${cardCls}" ${cardAttrs}>
-    <div class="ec-bar"></div>
-    <div class="ec-row">
-      <div class="ec-ico ${active ? 'ec-ico--on' : 'ec-ico--off'}">${iconSVG}</div>
-      <div class="ec-info">
-        <div class="ec-name">${escapeHTML(entity.name)}</div>
-        <div class="ec-state">
-          <span class="ec-dot ${active ? 'ec-dot--on' : 'ec-dot--off'}"></span>
-          ${stateText}
-        </div>
-      </div>
-      ${rightHTML}
-    </div>
-  </div>`;
-  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
-}
-
-// ─── Domain Section (with entity card CSS) ─────────────────────────────────
-
-function buildDomainSection(group: DomainSection, tokens?: ResolvedTokens, areaSkin?: string, hass?: Hass, config?: StrategyConfig, expanded = false): LovelaceCardConfig {
-  const skin = areaSkin || tokens?.card_style;
-  const cards = sortSlottedCards(group.entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)))
-    .map(slot => slot.html)
-    .join('');
-  const countBadge = group.active_count > 0
-    ? `<span class="ds-cnt ds-cnt--${group.color_class}">${group.active_count}/${group.total}</span>`
-    : `<span class="ds-cnt ds-cnt--off">${group.total}</span>`;
-
-  return {
-    type: 'custom:html-pro-card',
-    title: '',
-    do_not_parse: true,
-    content: /* html */ `
-${generateDesignTokenCSS(tokens)}
-<style>
+const DOMAIN_SECTION_CSS = /* css */ `
   .ds-section {
     min-width: 0;
     padding: 8px;
@@ -741,40 +821,67 @@ ${generateDesignTokenCSS(tokens)}
   .ds-cnt--off { background: var(--hdp-divider); color: var(--hdp-text-muted); }
   .ds-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    align-items: start;
     gap: var(--hdp-card-gap);
     min-width: 0;
   }
-  @media (max-width: 900px) {
-    .ds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-grid > .hdp-card-slot {
+    height: auto;
   }
-  @media (max-width: 480px) {
+  @media (max-width: 600px) {
     .ds-grid { grid-template-columns: minmax(0, 1fr); }
   }
-</style>
-<style data-hdp-style="area-entity-cards">
-  ${ENTITY_CARD_CSS}
-</style>
-<style data-hdp-style="domain-cards">
-  ${getDomainCardCSS()}
-</style>
-<details class="ds-section"${expanded ? ' open' : ''}>
-  <summary class="ds-hdr">
-    <span class="ds-icon ds-icon--${group.color_class}">${getDomainIconSVG(group.domain)}</span>
-    <span class="ds-label">${escapeHTML(group.label)}</span>
-    ${countBadge}
-    <span class="ds-chevron" aria-hidden="true">⌄</span>
-  </summary>
-  <div class="ds-grid">${cards}</div>
-</details>`,
-  };
-}
+`;
 
-function buildEntityGrid(entities: EntityInfo[], tokens?: ResolvedTokens, areaSkin?: string, hass?: Hass, config?: StrategyConfig): LovelaceCardConfig {
+const ENTITY_GRID_CSS = /* css */ `
+  .eg {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    align-items: start;
+    gap: var(--hdp-card-gap);
+    min-width: 0;
+    padding: 8px;
+    box-sizing: border-box;
+  }
+  .eg > .hdp-card-slot {
+    height: auto;
+  }
+  @media (max-width: 600px) {
+    .eg { grid-template-columns: minmax(0, 1fr); }
+  }
+`;
+
+// ─── Domain Section (with entity card CSS) ─────────────────────────────────
+
+function buildDomainSection(
+  group: DomainSection,
+  tokens?: ResolvedTokens,
+  areaSkin?: string,
+  hass?: Hass,
+  config?: StrategyConfig,
+  expanded = false,
+  lazyBody = false,
+  batched = false,
+  batchSize = LAZY_ENTITY_BATCH_SIZE,
+  areaId = '',
+): LovelaceCardConfig {
   const skin = areaSkin || tokens?.card_style;
-  const cards = sortSlottedCards(entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)))
-    .map(slot => slot.html)
-    .join('');
+  let cards = '';
+  let renderedCount = group.total;
+  if (!lazyBody) {
+    const slotted = sortSlottedCards(group.entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)));
+    const slice = batched && slotted.length > batchSize ? slotted.slice(0, batchSize) : slotted;
+    renderedCount = slice.length;
+    const remaining = Math.max(0, slotted.length - slice.length);
+    cards = `${slice.map(slot => slot.html).join('')}${remaining > 0 ? buildLoadMoreButtonHTML(remaining, 'area', group.domain, areaId) : ''}`;
+  }
+  const countBadge = group.active_count > 0
+    ? `<span class="ds-cnt ds-cnt--${group.color_class}">${group.active_count}/${group.total}</span>`
+    : `<span class="ds-cnt ds-cnt--off">${group.total}</span>`;
+  const lazyAttrs = (lazyBody || (batched && group.total > batchSize)) && areaId
+    ? ` data-lazy-area-domain="${escapeAttribute(group.domain)}" data-lazy-area-id="${escapeAttribute(areaId)}" data-lazy-count="${group.total}" data-lazy-rendered="${lazyBody ? 0 : renderedCount}"`
+    : '';
 
   return {
     type: 'custom:html-pro-card',
@@ -783,20 +890,7 @@ function buildEntityGrid(entities: EntityInfo[], tokens?: ResolvedTokens, areaSk
     content: /* html */ `
 ${generateDesignTokenCSS(tokens)}
 <style>
-  .eg {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--hdp-card-gap);
-    min-width: 0;
-    padding: 8px;
-    box-sizing: border-box;
-  }
-  @media (max-width: 900px) {
-    .eg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 480px) {
-    .eg { grid-template-columns: minmax(0, 1fr); }
-  }
+${DOMAIN_SECTION_CSS}
 </style>
 <style data-hdp-style="area-entity-cards">
   ${ENTITY_CARD_CSS}
@@ -804,6 +898,53 @@ ${generateDesignTokenCSS(tokens)}
 <style data-hdp-style="domain-cards">
   ${getDomainCardCSS()}
 </style>
-<div class="eg">${cards}</div>`,
+<details class="ds-section" data-area-domain="${escapeAttribute(group.domain)}"${lazyAttrs}${expanded ? ' open' : ''}>
+  <summary class="ds-hdr">
+    <span class="ds-icon ds-icon--${group.color_class}">${getDomainIconSVG(group.domain)}</span>
+    <span class="ds-label">${escapeHTML(group.label)}</span>
+    ${countBadge}
+    <span class="ds-chevron" aria-hidden="true">⌄</span>
+  </summary>
+  <div class="ds-grid"${lazyAttrs ? ' data-lazy-grid="true"' : ''}>${cards}</div>
+</details>`,
+  };
+}
+
+function buildEntityGrid(
+  entities: EntityInfo[],
+  tokens?: ResolvedTokens,
+  areaSkin?: string,
+  hass?: Hass,
+  config?: StrategyConfig,
+  batched = false,
+  batchSize = LAZY_ENTITY_BATCH_SIZE,
+  areaId = '',
+  domain = 'all',
+): LovelaceCardConfig {
+  const skin = areaSkin || tokens?.card_style;
+  const slotted = sortSlottedCards(entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)));
+  const slice = batched && slotted.length > batchSize ? slotted.slice(0, batchSize) : slotted;
+  const remaining = Math.max(0, slotted.length - slice.length);
+  const cards = `${slice.map(slot => slot.html).join('')}${remaining > 0 ? buildLoadMoreButtonHTML(remaining, 'area', domain, areaId) : ''}`;
+  const lazyAttrs = batched && remaining > 0 && areaId
+    ? ` data-lazy-area-domain="${escapeAttribute(domain)}" data-lazy-area-id="${escapeAttribute(areaId)}" data-lazy-count="${slotted.length}" data-lazy-rendered="${slice.length}" data-lazy-grid="true"`
+    : '';
+
+  return {
+    type: 'custom:html-pro-card',
+    title: '',
+    do_not_parse: true,
+    content: /* html */ `
+${generateDesignTokenCSS(tokens)}
+<style>
+${ENTITY_GRID_CSS}
+</style>
+<style data-hdp-style="area-entity-cards">
+  ${ENTITY_CARD_CSS}
+</style>
+<style data-hdp-style="domain-cards">
+  ${getDomainCardCSS()}
+</style>
+<div class="eg"${lazyAttrs}>${cards}</div>`,
   };
 }

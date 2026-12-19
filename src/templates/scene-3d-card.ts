@@ -90,6 +90,7 @@ ${generateDesignTokenCSS(tokens)}
     background: var(--hdp-surface-card, var(--hdp-card-bg));
     user-select: none;
     -webkit-user-select: none;
+    container-type: inline-size;
   }
   .s3d-stage {
     position: relative;
@@ -499,6 +500,14 @@ ${generateDesignTokenCSS(tokens)}
     padding: 4px 0;
   }
 
+  @container (max-width: 580px) {
+    .s3d-cam-group { display: none; }
+    .s3d-solar-meta { display: none; }
+    .s3d-solar-badge { padding: 5px 10px; }
+    .s3d-room-pill { padding: 2px 6px; font-size: 10px; }
+    .s3d-pill-meta { display: none; }
+    .s3d-scrubber { left: 10px; right: 10px; bottom: 10px; max-width: none; gap: 6px; padding: 5px 9px; }
+  }
   @media (max-width: 640px) {
     .s3d-card,
     .s3d-stage { min-height: 310px; }

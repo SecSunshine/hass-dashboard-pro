@@ -1192,6 +1192,18 @@ function hdpAvatarImageFailed(image) {
   }
 }
 
+function hdpRestoreBrokenAvatars() {
+  var avatars = hdpSettingsQueryAll('.sb-avatar');
+  for (var a = 0; a < avatars.length; a++) {
+    var avatar = avatars[a];
+    var brokenImg = avatar.querySelector && avatar.querySelector('.sb-avatar-img');
+    var htmlProFallback = avatar.querySelector && avatar.querySelector('.html-pro-image-fallback');
+    if (htmlProFallback || (brokenImg && brokenImg.complete && brokenImg.naturalWidth === 0)) {
+      avatar.textContent = avatar.getAttribute('data-avatar-fallback') || 'H';
+    }
+  }
+}
+
 (function hdpInitAvatarErrorFallback() {
   if (typeof document === 'undefined') return;
   var shellRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
@@ -1206,7 +1218,25 @@ function hdpAvatarImageFailed(image) {
   }
   var imgs = hdpSettingsQueryAll('.sb-avatar-img');
   for (var i = 0; i < imgs.length; i++) {
-    if (imgs[i].complete && imgs[i].naturalWidth === 0) hdpAvatarImageFailed(imgs[i]);
+    if (imgs[i].addEventListener) {
+      imgs[i].addEventListener('error', function(event) { hdpAvatarImageFailed(event.currentTarget || event.target); }, { once: true });
+    }
+  }
+  hdpRestoreBrokenAvatars();
+  if (typeof MutationObserver === 'function') {
+    var avatars = hdpSettingsQueryAll('.sb-avatar');
+    for (var o = 0; o < avatars.length; o++) {
+      (function(av) {
+        if (av.__hdpAvatarObserved) return;
+        av.__hdpAvatarObserved = true;
+        var mo = new MutationObserver(function() {
+          if (av.querySelector && av.querySelector('.html-pro-image-fallback')) {
+            av.textContent = av.getAttribute('data-avatar-fallback') || 'H';
+          }
+        });
+        mo.observe(av, { childList: true });
+      })(avatars[o]);
+    }
   }
 })();
 

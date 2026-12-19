@@ -21,6 +21,16 @@ import {
 } from '../utils/temperature';
 import { parseBlueprintYAML, parseCardYAML } from '../blueprints/blueprint-parser';
 import { mountAllScene3D, mountScene3D, notifyScene3DState } from '../scene3d/controller';
+import {
+  bindLazyViewListeners,
+  computeLiveAggregateCounts,
+  filterLazyArea,
+  filterLazyDevices,
+  hydrateAreaDomain,
+  hydrateAreaView,
+  hydrateDeviceDomain,
+  loadMoreLazyGrid,
+} from './lazy-views';
 
 export interface HdpSharedRuntime {
   version: string;
@@ -39,6 +49,14 @@ export interface HdpSharedRuntime {
   mountScene3D: typeof mountScene3D;
   mountAllScene3D: typeof mountAllScene3D;
   notifyScene3DState: typeof notifyScene3DState;
+  hydrateDeviceDomain: typeof hydrateDeviceDomain;
+  hydrateAreaView: typeof hydrateAreaView;
+  hydrateAreaDomain: typeof hydrateAreaDomain;
+  loadMoreLazyGrid: typeof loadMoreLazyGrid;
+  filterLazyDevices: typeof filterLazyDevices;
+  filterLazyArea: typeof filterLazyArea;
+  bindLazyViewListeners: typeof bindLazyViewListeners;
+  computeLiveAggregateCounts: typeof computeLiveAggregateCounts;
 }
 
 export function createHdpRuntime(version: string): HdpSharedRuntime {
@@ -59,6 +77,14 @@ export function createHdpRuntime(version: string): HdpSharedRuntime {
     mountScene3D,
     mountAllScene3D,
     notifyScene3DState,
+    hydrateDeviceDomain,
+    hydrateAreaView,
+    hydrateAreaDomain,
+    loadMoreLazyGrid,
+    filterLazyDevices,
+    filterLazyArea,
+    bindLazyViewListeners,
+    computeLiveAggregateCounts,
   };
 }
 
@@ -73,6 +99,13 @@ export function installHdpRuntime(version: string, targetWindow?: Record<string,
     win.hdpQueryAll = (selector: string, hint?: unknown) => runtime.queryAll(selector, hint);
     win.hdpMountScene3D = (root?: ParentNode | null) => runtime.mountAllScene3D(root);
     win.hdpNotifyScene3DState = (entityId: string, stateObj: unknown) => runtime.notifyScene3DState(entityId, stateObj);
+    win.hdpHydrateDeviceDomain = runtime.hydrateDeviceDomain;
+    win.hdpHydrateAreaView = runtime.hydrateAreaView;
+    win.hdpHydrateAreaDomain = runtime.hydrateAreaDomain;
+    win.hdpLoadMoreLazyGrid = runtime.loadMoreLazyGrid;
+    win.hdpFilterLazyDevices = runtime.filterLazyDevices;
+    win.hdpFilterLazyArea = runtime.filterLazyArea;
+    win.hdpBindLazyViewListeners = runtime.bindLazyViewListeners;
   }
   return runtime;
 }

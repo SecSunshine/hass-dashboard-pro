@@ -116,9 +116,8 @@ describe('devices view', () => {
   it('uses overflow-safe device grids and cards', () => {
     const html = buildDevicesHTML(hass, { type: 'custom:hass-dashboard-pro' });
 
-    expect(html).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))');
-    expect(html).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
-    expect(html).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(html).toContain('grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr))');
+    expect(html).toContain('align-items: start;');
     expect(html).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(html).toContain('.dv-grid');
     expect(html).toContain('padding: 8px;');

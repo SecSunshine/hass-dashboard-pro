@@ -28,11 +28,33 @@ import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, t
 
 // ─── Main Export ────────────────────────────────────────────────────────────
 
+export const LAZY_ENTITY_BATCH_SIZE = 60;
+
+export interface DevicesViewOptions {
+  /** When true, emit closed domain headers with empty lazy grids instead of eager entity cards. */
+  lazy?: boolean;
+  /** Number of entity cards to render per batch during lazy hydration. */
+  batchSize?: number;
+}
+
+export interface LazyCardsBatchResult {
+  html: string;
+  rendered: number;
+  remaining: number;
+  total: number;
+}
+
+export function buildLoadMoreButtonHTML(remaining: number, scope: 'devices' | 'area', domain: string, areaId = ''): string {
+  if (remaining <= 0) return '';
+  return `<div class="hdp-lazy-more-wrap" data-lazy-more-wrap="true"><button type="button" class="hdp-lazy-more-btn" data-lazy-load-more="true" data-lazy-scope="${scope}" data-lazy-domain="${escapeAttribute(domain)}"${areaId ? ` data-lazy-area-id="${escapeAttribute(areaId)}"` : ''}>加载更多（剩余 ${remaining} 项）</button></div>`;
+}
+
 /**
  * Build the "All Devices" HTML content (for embedding in the layout card).
  * Returns raw HTML string without outer <style> token block (layout card provides tokens).
  */
-export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: ResolvedTokens): string {
+export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: ResolvedTokens, options?: DevicesViewOptions): string {
+  const lazy = Boolean(options?.lazy);
   const allEntities: EntityInfo[] = collectVisibleEntities(hass, getDashboardFilters(config));
 
   // Group by domain
@@ -68,7 +90,7 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
   const skin = sanitizeCardSkin(tokens?.card_style);
   const cs = tokens?.card_sizes;
   const slottedSections: SlottedCard[] = sorted.map(([domain, entities], index) => {
-    const sectionHTML = buildDomainSection(domain, entities, skin, hass, config, false);
+    const sectionHTML = buildDomainSection(domain, entities, skin, hass, config, false, lazy);
     const defaultSize = domain === 'media_player' || entities.length > 4 ? 'wide' : 'md';
     return resolveSlottedCard(
       config,
@@ -367,7 +389,8 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
   }
   .dv-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    align-items: start;
     gap: var(--hdp-card-gap, 12px);
     min-width: 0;
   }
@@ -380,13 +403,7 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     grid-column: span 2;
     min-width: 0;
   }
-  @media (max-width: 1100px) {
-    .dv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
-  @media (max-width: 760px) {
-    .dv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 480px) {
+  @media (max-width: 640px) {
     .dv-grid { grid-template-columns: minmax(0, 1fr); }
     .dv-grid > .hdp-card-slot[data-card-slot^="entity.media_player."] { grid-column: span 1; }
   }
@@ -396,6 +413,38 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     color: var(--hdp-text-secondary);
     font: inherit;
     font-size: 14px;
+  }
+  .hdp-lazy-more-wrap {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 4px;
+  }
+  .hdp-lazy-more-btn {
+    appearance: none;
+    min-height: 36px;
+    padding: 0 18px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    color: var(--hdp-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+  }
+  .hdp-lazy-more-btn:hover {
+    border-color: var(--hdp-primary);
+    color: var(--hdp-primary);
+    background: var(--hdp-primary-light);
+  }
+  .hdp-area-lazy-placeholder {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--hdp-text-secondary);
+    font-size: 13px;
   }
   ${getDeviceEntityCardCSS()}
 </style>
@@ -438,7 +487,12 @@ window.hdpScrollToDomain = function(domain) {
       var allBtn = devView && devView.querySelector ? devView.querySelector('[data-device-filter="all"]') : null;
       if (allBtn && allBtn.click) allBtn.click();
     }
-    if (String(el.tagName || '').toLowerCase() === 'details') el.open = true;
+    if (String(el.tagName || '').toLowerCase() === 'details') {
+      el.open = true;
+      if (el.hasAttribute && el.hasAttribute('data-lazy-domain') && typeof window.hdpHydrateDeviceDomain === 'function') {
+        window.hdpHydrateDeviceDomain(el, el.getAttribute('data-lazy-domain'));
+      }
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 };
@@ -504,6 +558,10 @@ window.hdpShowDeviceDomain = function(domain) {
       || (typeof window.hdpQuery === 'function' ? window.hdpQuery('.hdp-view[data-view="devices"]') : null)
       || (document.querySelector ? document.querySelector('.hdp-view[data-view="devices"]') : null);
     if (!scope || !scope.querySelectorAll) return;
+    if (scope.querySelector && scope.querySelector('[data-lazy-domain]') && typeof window.hdpFilterLazyDevices === 'function') {
+      window.hdpFilterLazyDevices(scope);
+      return;
+    }
     var searchInput = scope.querySelector('[data-device-search]');
     var query = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
     var areaSelect = scope.querySelector('[data-device-area-filter]');
@@ -545,6 +603,13 @@ window.hdpShowDeviceDomain = function(domain) {
 
   window.hdpApplyAreaFilters = function(areaView) {
     if (!areaView || !areaView.querySelectorAll) return;
+    if (areaView.querySelector && areaView.querySelector('[data-hdp-lazy-area]:not([data-lazy-hydrated="true"])') && typeof window.hdpHydrateAreaView === 'function') {
+      window.hdpHydrateAreaView(areaView, areaView.getAttribute('data-view'));
+    }
+    if (areaView.querySelector && areaView.querySelector('[data-lazy-area-domain]') && typeof window.hdpFilterLazyArea === 'function') {
+      window.hdpFilterLazyArea(areaView);
+      return;
+    }
     var input = areaView.querySelector('[data-area-search]');
     var query = input ? String(input.value || '').trim().toLowerCase() : '';
     var activeBtn = areaView.querySelector('[data-area-filter-active]');
@@ -635,6 +700,11 @@ window.hdpShowDeviceDomain = function(domain) {
 
   document.addEventListener('click', function(e) {
     var raw = hdpDeviceEventTarget(e);
+    var loadMore = raw && raw.closest ? raw.closest('[data-lazy-load-more]') : null;
+    if (loadMore) {
+      if (typeof window.hdpLoadMoreLazyGrid === 'function') window.hdpLoadMoreLazyGrid(loadMore);
+      return;
+    }
     var target = raw && raw.closest ? raw.closest('[data-device-filter], [data-device-expand-all], [data-device-reset-filters], [data-area-filter-active], [data-area-expand-all]') : null;
     if (!target) return;
     var scope = target.closest ? target.closest('.hdp-view') : null;
@@ -667,8 +737,16 @@ window.hdpShowDeviceDomain = function(domain) {
       target.setAttribute('data-area-expand-all', nextAreaExp ? 'true' : 'false');
       target.setAttribute('aria-pressed', nextAreaExp ? 'true' : 'false');
       target.textContent = nextAreaExp ? '全部收起' : '全部展开';
+      if (nextAreaExp && scope && scope.querySelector && scope.querySelector('[data-hdp-lazy-area]:not([data-lazy-hydrated="true"])') && typeof window.hdpHydrateAreaView === 'function') {
+        window.hdpHydrateAreaView(scope, scope.getAttribute('data-view'));
+      }
       var areaDetails = (scope || document).querySelectorAll('.ds-section');
-      for (var ad = 0; ad < areaDetails.length; ad++) areaDetails[ad].open = nextAreaExp;
+      for (var ad = 0; ad < areaDetails.length; ad++) {
+        areaDetails[ad].open = nextAreaExp;
+        if (nextAreaExp && areaDetails[ad].hasAttribute && areaDetails[ad].hasAttribute('data-lazy-area-domain') && typeof window.hdpHydrateAreaDomain === 'function') {
+          window.hdpHydrateAreaDomain(areaDetails[ad], areaDetails[ad].getAttribute('data-lazy-area-id'), areaDetails[ad].getAttribute('data-lazy-area-domain'));
+        }
+      }
       return;
     }
     if (target.hasAttribute('data-device-filter')) {
@@ -688,7 +766,12 @@ window.hdpShowDeviceDomain = function(domain) {
       target.setAttribute('aria-pressed', nextExpanded ? 'true' : 'false');
       target.textContent = nextExpanded ? '全部收起' : '全部展开';
       var details = (scope || document).querySelectorAll('.dv-section');
-      for (var d = 0; d < details.length; d++) details[d].open = nextExpanded;
+      for (var d = 0; d < details.length; d++) {
+        details[d].open = nextExpanded;
+        if (nextExpanded && details[d].hasAttribute && details[d].hasAttribute('data-lazy-domain') && typeof window.hdpHydrateDeviceDomain === 'function') {
+          window.hdpHydrateDeviceDomain(details[d], details[d].getAttribute('data-lazy-domain'));
+        }
+      }
     }
   }, true);
 })();`;
@@ -696,18 +779,51 @@ window.hdpShowDeviceDomain = function(domain) {
 
 // ─── Domain Section ─────────────────────────────────────────────────────────
 
-function buildDomainSection(domain: string, entities: EntityInfo[], skin?: string, hass?: Hass, config?: StrategyConfig, expanded = false): string {
+export function buildDeviceDomainCardsHTML(
+  domain: string,
+  entities: EntityInfo[],
+  skin?: string,
+  hass?: Hass,
+  config?: StrategyConfig,
+  offset = 0,
+  limit = LAZY_ENTITY_BATCH_SIZE,
+): LazyCardsBatchResult {
+  const sortedEntities = [...entities];
+  sortEntitiesForDisplay(sortedEntities);
+  const slotted = sortSlottedCards(
+    sortedEntities.map((e, index) => buildDeviceEntityCardSlot(e, skin, hass, config, index)),
+  );
+  const total = slotted.length;
+  const safeOffset = Math.max(0, Math.min(total, offset));
+  const safeLimit = limit > 0 ? limit : total;
+  const slice = slotted.slice(safeOffset, safeOffset + safeLimit);
+  const rendered = safeOffset + slice.length;
+  const remaining = Math.max(0, total - rendered);
+  return {
+    html: `${slice.map(slot => slot.html).join('')}${buildLoadMoreButtonHTML(remaining, 'devices', domain)}`,
+    rendered,
+    remaining,
+    total,
+  };
+}
+
+function buildDomainSection(domain: string, entities: EntityInfo[], skin?: string, hass?: Hass, config?: StrategyConfig, expanded = false, lazy = false): string {
   const label = DOMAIN_GROUPS[domain]?.label || '其他设备';
   const activeCount = entities.filter(e => isEntityOn(e.state, e.domain)).length;
   const iconColor = getDomainColor(domain);
 
-  const cardsHTML = sortSlottedCards(entities.map((e, index) => buildDeviceEntityCardSlot(e, skin, hass, config, index)))
-    .map(slot => slot.html)
-    .join('');
+  const cardsHTML = lazy
+    ? ''
+    : sortSlottedCards(entities.map((e, index) => buildDeviceEntityCardSlot(e, skin, hass, config, index)))
+      .map(slot => slot.html)
+      .join('');
 
   const safeDomain = escapeAttribute(domain);
+  const lazyAttrs = lazy
+    ? ` data-lazy-domain="${safeDomain}" data-lazy-count="${entities.length}" data-lazy-rendered="0"`
+    : '';
 
-  return `<details class="dv-section" id="dv-domain-${safeDomain}"${expanded ? ' open' : ''}>
+  return `<details class="dv-section" id="dv-domain-${safeDomain}"${lazyAttrs}${expanded ? ' open' : ''}>
     <summary class="dv-section-hdr">
       <span class="dv-section-icon" style="background: ${iconColor.bg}; color: ${iconColor.fg};">
         ${getDomainIconSVG(domain)}
@@ -716,7 +832,7 @@ function buildDomainSection(domain: string, entities: EntityInfo[], skin?: strin
       <span class="dv-section-cnt">${activeCount}/${entities.length}</span>
       <span class="dv-section-chevron" aria-hidden="true">⌄</span>
     </summary>
-    <div class="dv-grid">${cardsHTML}</div>
+    <div class="dv-grid"${lazy ? ' data-lazy-grid="true"' : ''}>${cardsHTML}</div>
   </details>`;
 }
 
@@ -817,7 +933,7 @@ function getDeviceEntityCardCSS(): string {
   .dvc-ico--on { background: var(--hdp-primary-light); color: var(--hdp-primary); }
   .dvc-info {
     flex: 1;
-    min-width: 0;
+    min-width: 72px;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -839,6 +955,7 @@ function getDeviceEntityCardCSS(): string {
     align-items: center;
     gap: 4px;
     min-width: 0;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -855,6 +972,7 @@ function getDeviceEntityCardCSS(): string {
     color: var(--hdp-text-muted);
     margin-top: 2px;
     min-width: 0;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }

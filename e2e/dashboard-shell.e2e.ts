@@ -596,17 +596,23 @@ test.describe('monolithic dashboard shell inside Shadow DOM', () => {
     await page.locator('#shadow-host .hdp-view[data-view="home"] [data-action="toggle-card-snap"]').first().click();
 
     // 2. Short tap (<4px) selects the card without moving it
+    await page.evaluate(() => {
+      const main = document.getElementById('shadow-host')?.shadowRoot?.querySelector('.hdp-main') as HTMLElement | null;
+      if (main) main.scrollTop = 0;
+    });
     const welcomeLocator = page.locator('#shadow-host .hdp-view[data-view="home"] [data-card-slot="home.welcome"]').first();
     const box = await welcomeLocator.boundingBox();
     expect(box).not.toBeNull();
-    await page.mouse.click(box!.x + 40, box!.y + box!.height / 2);
+    const dragX = box!.x + 40;
+    const dragY = box!.y + box!.height - 20;
+    await page.mouse.click(dragX, dragY);
     const afterClickRect = await page.evaluate(() => (window as any).hdpSettingsDraft.cards.slots['home.welcome'].freeform.desktop);
     expect(afterClickRect).toEqual(afterFreeform.startRect);
 
     // 3. Direct card-body drag inside Shadow DOM (without touching the "拖" button) shows live HUD and moves card
-    await page.mouse.move(box!.x + 40, box!.y + box!.height / 2);
+    await page.mouse.move(dragX, dragY);
     await page.mouse.down();
-    await page.mouse.move(box!.x + 40 + 48, box!.y + box!.height / 2 + 36, { steps: 5 });
+    await page.mouse.move(dragX + 48, dragY + 36, { steps: 5 });
     const hudDuringDrag = await page.evaluate(() => {
       const shadow = document.getElementById('shadow-host')!.shadowRoot!;
       return shadow.querySelector('.hdp-freeform-hud')?.textContent || '';
@@ -884,6 +890,144 @@ test.describe('monolithic dashboard shell inside Shadow DOM', () => {
     const persisted = await page.evaluate(() => (window as any).hdpSettingsDraft?.home?.scene_3d);
     expect(persisted?.style).toBe('nordic_warm');
     expect(persisted?.north_angle).toBe(90);
+    expect(browserErrors).toEqual([]);
+  });
+
+  test('lazily hydrates devices drawers, load-more batches, searches across unloaded entities, lazy area views, and deferred edit panels inside Shadow DOM', async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on('console', msg => {
+      if (msg.type() === 'error') browserErrors.push(msg.text());
+    });
+    page.on('pageerror', err => browserErrors.push(err.message));
+
+    const baseHass = createMockHass();
+    const states: Hass['states'] = { ...baseHass.states };
+    const entities: Hass['entities'] = { ...baseHass.entities };
+    for (let i = 0; i < 130; i++) {
+      const id = `sensor.bulk_temp_${String(i).padStart(3, '0')}`;
+      states[id] = {
+        entity_id: id,
+        state: String(18 + (i % 12)),
+        attributes: { friendly_name: `Bulk Sensor ${String(i).padStart(3, '0')}`, device_class: 'temperature', unit_of_measurement: '°C' },
+        last_changed: '',
+        last_updated: '',
+      };
+      entities[id] = {
+        entity_id: id,
+        device_id: null,
+        area_id: i < 85 ? 'living' : 'bedroom',
+        platform: 'test',
+        disabled_by: null,
+        hidden_by: null,
+      };
+    }
+    const largeHass: Hass = { ...baseHass, states, entities };
+    const config: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      title: 'Large Shadow Home',
+      hdp_config: {
+        areas: { hidden_areas: [], area_order: ['living', 'bedroom'], hide_unavailable: false },
+      } as any,
+    };
+
+    const result = await HassDashboardProViewStrategy.generate(config, largeHass);
+    const content = String(result.cards[0].content || '');
+    expect(content).toContain('data-hdp-lazy-config="');
+    expect(content).toContain('data-lazy-domain="sensor"');
+    expect(content).toContain('data-hdp-lazy-area="living" data-lazy-hydrated="false"');
+
+    const { markup, scripts } = splitHtmlAndScripts(content);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setContent('<!doctype html><html><body style="margin:0;"><home-assistant id="mock-ha"></home-assistant><div id="shadow-host"></div></body></html>');
+    await page.evaluate(({ hassSnapshot, shadowMarkup }) => {
+      const ha = document.getElementById('mock-ha') as any;
+      ha.hass = {
+        ...hassSnapshot,
+        user: { name: 'Admin', is_admin: true },
+        themes: { darkMode: false },
+        callService: async () => {},
+        callWS: async () => ({}),
+      };
+      const host = document.getElementById('shadow-host') as any;
+      host.hass = ha.hass;
+      host.attachShadow({ mode: 'open' }).innerHTML = shadowMarkup;
+    }, { hassSnapshot: largeHass, shadowMarkup: markup });
+
+    const bundlePath = path.resolve(process.cwd(), 'dist/hass-dashboard-pro.js');
+    if (fs.existsSync(bundlePath)) {
+      await page.addScriptTag({ content: fs.readFileSync(bundlePath, 'utf8') });
+    }
+    await page.evaluate((inlineScripts) => {
+      for (const code of inlineScripts) new Function(code)();
+    }, scripts);
+
+    // 1. Navigate to devices: sensor drawer starts empty (0 cards pre-rendered).
+    await page.locator('#shadow-host .sb-nav-btn[data-view="devices"]').first().click();
+    const initialSensorCards = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      return shadow.querySelectorAll('#dv-domain-sensor .dv-grid > .hdp-card-slot').length;
+    });
+    expect(initialSensorCards).toBe(0);
+
+    // 2. Open sensor drawer: hydrates first batch of 60 cards + Load More button.
+    await page.locator('#shadow-host #dv-domain-sensor > summary').click();
+    await page.waitForTimeout(80);
+    const afterOpen = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      const btn = shadow.querySelector('#dv-domain-sensor [data-lazy-load-more="true"]');
+      return {
+        cards: shadow.querySelectorAll('#dv-domain-sensor .dv-grid > .hdp-card-slot').length,
+        btnText: btn?.textContent?.trim() || '',
+      };
+    });
+    expect(afterOpen.cards).toBe(60);
+    expect(afterOpen.btnText).toContain('加载更多');
+
+    // 3. Click Load More: appends next batch of 60 (total 120).
+    await page.locator('#shadow-host #dv-domain-sensor [data-lazy-load-more="true"]').click();
+    const afterMore = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      return shadow.querySelectorAll('#dv-domain-sensor .dv-grid > .hdp-card-slot').length;
+    });
+    expect(afterMore).toBe(120);
+
+    // 4. Search for an entity beyond index 120: finds & renders Bulk Sensor 125 immediately.
+    const searchInput = page.locator('#shadow-host .hdp-view[data-view="devices"] [data-device-search="true"]');
+    await searchInput.fill('Bulk Sensor 125');
+    const searchResult = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      return Array.from(shadow.querySelectorAll('#dv-domain-sensor .dv-grid > .hdp-card-slot'))
+        .map(el => el.getAttribute('data-card-slot'));
+    });
+    expect(searchResult).toEqual(['entity.sensor.bulk_temp_125']);
+
+    // 5. Navigate to lazy area view (living): hydrates on demand with zero inline <style> inside main,
+    //    and entering edit mode injects deferred .hdp-slot-edit-panel onto rendered entity cards.
+    await page.locator('#shadow-host .sb-area-btn[data-view="living"]').first().click();
+    await page.waitForTimeout(80);
+    const areaCheck = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      const view = shadow.querySelector('.hdp-view[data-view="living"]')!;
+      return {
+        hasPlaceholder: Boolean(view.querySelector('[data-hdp-lazy-area]')),
+        hasLightCard: Boolean(view.querySelector('[data-entity="light.living"]')),
+        stylesInsideMain: shadow.querySelector('main.hdp-main')!.querySelectorAll('style').length,
+        panelsBeforeEdit: view.querySelectorAll('[data-card-edit-deferred="true"] .hdp-slot-edit-panel').length,
+      };
+    });
+    expect(areaCheck).toEqual({
+      hasPlaceholder: false,
+      hasLightCard: true,
+      stylesInsideMain: 0,
+      panelsBeforeEdit: 0,
+    });
+
+    await page.locator('#shadow-host .hdp-view[data-view="living"] [data-action="enter-card-edit"]').first().click();
+    const panelsAfterEdit = await page.evaluate(() => {
+      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
+      return shadow.querySelectorAll('.hdp-view[data-view="living"] [data-card-edit-deferred="true"] .hdp-slot-edit-panel').length;
+    });
+    expect(panelsAfterEdit).toBeGreaterThan(0);
     expect(browserErrors).toEqual([]);
   });
 });

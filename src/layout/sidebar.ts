@@ -198,7 +198,7 @@ export function getSidebarCSS(): string {
       flex: 0 0 40px;
       overflow: hidden;
       background: var(--hdp-gradient-primary, var(--hdp-primary));
-      color: var(--hdp-text-inverse, var(--primary-background-color, Canvas));
+      color: #FFFFFF;
       font-size: 15px;
       font-weight: 800;
       line-height: 1;

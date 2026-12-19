@@ -46,6 +46,10 @@ export interface LayoutCardOptions {
   blueprintPages: BlueprintInstance[];
   blueprintHTML?: Array<{ id: string; html: string }>;
   initialView?: string;
+  /** Optional shared view CSS lifted once into the shell head for lazy-hydrated views. */
+  extraCSS?: string;
+  /** Optional serialized StrategyConfig attached to #hdp-root data-hdp-lazy-config for on-demand hydration. */
+  lazyConfigJSON?: string;
 }
 
 function isSlotInView(slotId: string, viewId: string): boolean {
@@ -99,6 +103,7 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
     : '';
   const dashboardBgClass = dashboardBackground ? ' hdp-root--image-bg' : '';
   const runtimeFilters = escapeAttribute(JSON.stringify(getDashboardFilters(config)));
+  const lazyConfigAttr = opts.lazyConfigJSON ? ` data-hdp-lazy-config="${escapeAttribute(opts.lazyConfigJSON)}"` : '';
   const showSettings = shouldShowSettings(hass, config);
   const settingsScript = showSettings ? settingsJS || '' : '';
   const cardSlotEditorScript = showSettings ? generateCardSlotEditorJS() : generateCardSlotRuntimeJS();
@@ -170,6 +175,13 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
     : '';
 
   // Build area view sections (deduplicating per-area CSS across all rooms)
+  if (opts.extraCSS && opts.extraCSS.trim()) {
+    const trimmedExtra = opts.extraCSS.trim();
+    if (!seenViewStyles.has(trimmedExtra)) {
+      seenViewStyles.add(trimmedExtra);
+      liftedViewCSS.push(trimmedExtra);
+    }
+  }
   const areaViewSections = areaSections.map(a => {
     const dedupedArea = dedupeStyleBlocks(a.html, seenViewStyles);
     liftedViewCSS.push(...dedupedArea.liftedCSS);
@@ -497,7 +509,7 @@ ${generateDesignTokenCSS(tokens)}
   ${sharedDomainCardCSS}
   ${liftedViewCSS.join('\n')}
 </style>
-<div class="hdp-root${dashboardBgClass}" id="hdp-root" data-dashboard-filters="${runtimeFilters}"${dashboardStyle}>
+<div class="hdp-root${dashboardBgClass}" id="hdp-root" data-dashboard-filters="${runtimeFilters}"${lazyConfigAttr}${dashboardStyle}>
   <aside class="hdp-sidebar">${sidebarHTML}</aside>
   <div class="hdp-resize-handle"></div>
   <main class="hdp-main">

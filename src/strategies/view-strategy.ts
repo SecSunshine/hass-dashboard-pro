@@ -8,7 +8,7 @@
 import type { Hass, StrategyConfig, ViewStrategyResult, LovelaceCardConfig, EntityInfo } from '../types';
 import { resolveTokens } from '../utils/visual-config';
 import { buildHomeHTML } from '../templates/home-view';
-import { buildAreaHTML } from '../templates/area-view';
+import { buildAreaHTML, getAreaViewCSS } from '../templates/area-view';
 import { buildDevicesHTML, generateDevicesJS } from '../templates/devices-view';
 import { buildSettingsHTML, generateSettingsJS } from '../templates/settings-view';
 import { buildBlueprintPagesHTML } from '../blueprints/blueprint-page';
@@ -49,6 +49,13 @@ function resolveInitialView(viewPath: string): string {
   return viewPath || 'home';
 }
 
+export const LARGE_HOME_LAZY_THRESHOLD = 80;
+
+function buildLazyConfigJSON(config: StrategyConfig): string {
+  const { area_summaries: _omitted, ...minimal } = config;
+  return JSON.stringify(minimal);
+}
+
 function buildFullLayoutCard(
   hass: Hass,
   config: StrategyConfig,
@@ -56,6 +63,7 @@ function buildFullLayoutCard(
   initialView = 'home',
 ): LovelaceCardConfig {
   const visibleEntities = collectVisibleEntities(hass, getDashboardFilters(config));
+  const useLazyViews = visibleEntities.length >= LARGE_HOME_LAZY_THRESHOLD;
   const areaEntityMap = buildAreaEntityMapFromModel(visibleEntities);
   const areaSummaries = buildAreaSummaries(
     hass,
@@ -77,12 +85,12 @@ function buildFullLayoutCard(
     areaSections.push({
       area_id: summary.area_id,
       area_name: summary.area_name,
-      html: buildAreaHTML(summary.area_name, entities, hass, tokens, summary.area_id, config),
+      html: buildAreaHTML(summary.area_name, entities, hass, tokens, summary.area_id, config, useLazyViews ? (summary.area_id === initialView ? { lazyClosedDomains: true } : { lazyBody: true }) : undefined),
     });
   }
 
   // 3. Devices HTML + JS (JS must go in main script block — nested scripts don't execute)
-  const devicesHTML = buildDevicesHTML(hass, config, tokens);
+  const devicesHTML = buildDevicesHTML(hass, config, tokens, useLazyViews ? { lazy: true } : undefined);
   const devicesJS = generateDevicesJS();
 
   // 4. Settings HTML + JS (JS must go in main script block — nested scripts don't execute)
@@ -106,5 +114,7 @@ function buildFullLayoutCard(
     blueprintPages,
     blueprintHTML,
     initialView,
+    extraCSS: useLazyViews ? getAreaViewCSS() : undefined,
+    lazyConfigJSON: useLazyViews ? buildLazyConfigJSON(config) : undefined,
   });
 }

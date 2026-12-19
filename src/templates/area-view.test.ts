@@ -76,8 +76,8 @@ describe('area view', () => {
   it('uses overflow-safe grids and entity values', () => {
     const html = buildAreaHTML('Kitchen With A Very Long Area Name', entities, hass);
 
-    expect(html).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
-    expect(html).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(html).toContain('grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr))');
+    expect(html).toContain('align-items: start;');
     expect(html).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(html).toContain('min-width: 0');
     expect(html).toContain('overflow-wrap: anywhere');
@@ -102,7 +102,7 @@ describe('area view', () => {
   it('renders multi-domain area sections as drawers', () => {
     const html = buildAreaHTML('Kitchen', entities, hass);
 
-    expect(html).toContain('<details class="ds-section" open>');
+    expect(html).toContain('<details class="ds-section" data-area-domain="light" open>');
     expect(html).toContain('aria-hidden="true">⌄</span>');
     expect(html).toContain('<summary class="ds-hdr">');
     expect(html).toContain('ds-chevron');

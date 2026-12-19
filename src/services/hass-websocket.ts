@@ -2394,28 +2394,42 @@ function hdpPatchAggregateSections() {
     }
   }
 
+  // Compute live aggregate counts from hass when any lazy view/drawer is present
+  // so unrendered entity cards never overwrite badges or filter counters with 0.
+  var hasLazyShell = Boolean(root.querySelector('[data-hdp-lazy-area], [data-lazy-area-domain], [data-lazy-domain]'));
+  var liveCounts = (hasLazyShell && window.__HDP_RUNTIME__ && typeof window.__HDP_RUNTIME__.computeLiveAggregateCounts === 'function')
+    ? window.__HDP_RUNTIME__.computeLiveAggregateCounts(root)
+    : null;
+
   // 2. Area views: active count, area-lights-off dynamic IDs, per-section active counts
   var views = root.querySelectorAll('.hdp-view[data-view]');
   for (var v = 0; v < views.length; v++) {
     var view = views[v];
     var viewId = view.getAttribute('data-view');
     if (!viewId || viewId === 'home' || viewId === 'devices' || viewId === 'settings' || viewId.indexOf('bp-') === 0) continue;
-    var activeCards = view.querySelectorAll('[data-entity][data-entity-active="true"]');
+    var viewIsLazy = Boolean(view.querySelector('[data-hdp-lazy-area], [data-lazy-area-domain]'));
+    var areaLive = (viewIsLazy && liveCounts && liveCounts.byArea) ? liveCounts.byArea[viewId] : null;
+    if (viewIsLazy && !areaLive) continue;
+    var areaActiveCount = areaLive ? areaLive.active : view.querySelectorAll('[data-entity][data-entity-active="true"]').length;
     var statPill = view.querySelector('.ah-stat--active');
     if (statPill) {
       var statText = statPill.querySelector('.ah-stat-text') || statPill;
-      hdpSetTrailingText(statText, activeCards.length + ' 运行中');
+      hdpSetTrailingText(statText, areaActiveCount + ' 运行中');
     }
     var sbBadge = root.querySelector('[data-sb-active-area="' + viewId + '"]');
     if (sbBadge) {
-      sbBadge.textContent = activeCards.length > 0 ? (activeCards.length + ' 开') : '';
-      sbBadge.setAttribute('data-active', activeCards.length > 0 ? 'true' : 'false');
+      sbBadge.textContent = areaActiveCount > 0 ? (areaActiveCount + ' 开') : '';
+      sbBadge.setAttribute('data-active', areaActiveCount > 0 ? 'true' : 'false');
     }
     var activeLights = [];
-    var lightCards = view.querySelectorAll('[data-entity^="light."][data-entity-active="true"]');
-    for (var l = 0; l < lightCards.length; l++) {
-      var lid = lightCards[l].getAttribute('data-entity');
-      if (lid && activeLights.indexOf(lid) === -1) activeLights.push(lid);
+    if (areaLive) {
+      activeLights = areaLive.activeLightIds || [];
+    } else {
+      var lightCards = view.querySelectorAll('[data-entity^="light."][data-entity-active="true"]');
+      for (var l = 0; l < lightCards.length; l++) {
+        var lid = lightCards[l].getAttribute('data-entity');
+        if (lid && activeLights.indexOf(lid) === -1) activeLights.push(lid);
+      }
     }
     var lightsOffBtn = view.querySelector('[data-action="area-lights-off"]');
     if (lightsOffBtn) {
@@ -2425,9 +2439,13 @@ function hdpPatchAggregateSections() {
     }
     var areaSections = view.querySelectorAll('.ds-section');
     for (var s = 0; s < areaSections.length; s++) {
-      var secTotal = areaSections[s].querySelectorAll('.ds-grid [data-entity]').length;
-      var secActive = areaSections[s].querySelectorAll('.ds-grid [data-entity][data-entity-active="true"]').length;
-      var secCnt = areaSections[s].querySelector('.ds-cnt');
+      var secEl = areaSections[s];
+      var secDomain = secEl.getAttribute('data-lazy-area-domain') || secEl.getAttribute('data-area-domain') || '';
+      var secLive = (areaLive && secDomain && areaLive.byDomain) ? areaLive.byDomain[secDomain] : null;
+      if (secEl.hasAttribute('data-lazy-area-domain') && !secLive) continue;
+      var secTotal = secLive ? secLive.total : secEl.querySelectorAll('.ds-grid [data-entity]').length;
+      var secActive = secLive ? secLive.active : secEl.querySelectorAll('.ds-grid [data-entity][data-entity-active="true"]').length;
+      var secCnt = secEl.querySelector('.ds-cnt');
       if (secCnt) secCnt.textContent = secActive > 0 ? (secActive + '/' + secTotal) : String(secTotal);
     }
   }
@@ -2435,29 +2453,33 @@ function hdpPatchAggregateSections() {
   // 3. Devices view: per-domain chip/section counts + segmented filter counts + re-apply active filter if needed
   var devView = root.querySelector('.hdp-view[data-view="devices"]');
   if (devView) {
-    var dvSections = devView.querySelectorAll('.dv-section[id^="dv-domain-"]');
-    var grandTotal = 0;
-    var grandActive = 0;
-    var grandUnavailable = 0;
-    for (var d = 0; d < dvSections.length; d++) {
-      var dvDom = dvSections[d].id.substring('dv-domain-'.length);
-      var dvTotal = dvSections[d].querySelectorAll('.dv-grid [data-entity]').length;
-      var dvActive = dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-active="true"]').length;
-      var dvUnavail = dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-unavailable="true"]').length;
-      grandTotal += dvTotal;
-      grandActive += dvActive;
-      grandUnavailable += dvUnavail;
-      var dvCnt = dvSections[d].querySelector('.dv-section-cnt');
-      if (dvCnt) dvCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
-      var chipCnt = devView.querySelector('.dv-chip[data-domain="' + dvDom + '"] .dv-chip-count');
-      if (chipCnt) chipCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
+    var dvIsLazy = Boolean(devView.querySelector('[data-lazy-domain]'));
+    if (!dvIsLazy || liveCounts) {
+      var dvSections = devView.querySelectorAll('.dv-section[id^="dv-domain-"]');
+      var grandTotal = 0;
+      var grandActive = 0;
+      var grandUnavailable = 0;
+      for (var d = 0; d < dvSections.length; d++) {
+        var dvDom = dvSections[d].id.substring('dv-domain-'.length);
+        var dvLive = (dvIsLazy && liveCounts && liveCounts.byDomain) ? liveCounts.byDomain[dvDom] : null;
+        var dvTotal = dvLive ? dvLive.total : dvSections[d].querySelectorAll('.dv-grid [data-entity]').length;
+        var dvActive = dvLive ? dvLive.active : dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-active="true"]').length;
+        var dvUnavail = dvLive ? dvLive.unavailable : dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-unavailable="true"]').length;
+        grandTotal += dvTotal;
+        grandActive += dvActive;
+        grandUnavailable += dvUnavail;
+        var dvCnt = dvSections[d].querySelector('.dv-section-cnt');
+        if (dvCnt) dvCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
+        var chipCnt = devView.querySelector('.dv-chip[data-domain="' + dvDom + '"] .dv-chip-count');
+        if (chipCnt) chipCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
+      }
+      var btnAll = devView.querySelector('[data-device-filter="all"]');
+      if (btnAll) btnAll.textContent = '全部 (' + (dvIsLazy && liveCounts ? liveCounts.total : grandTotal) + ')';
+      var btnAct = devView.querySelector('[data-device-filter="active"]');
+      if (btnAct) btnAct.textContent = '运行中 (' + (dvIsLazy && liveCounts ? liveCounts.active : grandActive) + ')';
+      var btnUnavail = devView.querySelector('[data-device-filter="unavailable"]');
+      if (btnUnavail) btnUnavail.textContent = '不可用 (' + (dvIsLazy && liveCounts ? liveCounts.unavailable : grandUnavailable) + ')';
     }
-    var btnAll = devView.querySelector('[data-device-filter="all"]');
-    if (btnAll) btnAll.textContent = '全部 (' + grandTotal + ')';
-    var btnAct = devView.querySelector('[data-device-filter="active"]');
-    if (btnAct) btnAct.textContent = '运行中 (' + grandActive + ')';
-    var btnUnavail = devView.querySelector('[data-device-filter="unavailable"]');
-    if (btnUnavail) btnUnavail.textContent = '不可用 (' + grandUnavailable + ')';
     var activeFilter = devView.querySelector('[data-device-filter].dv-filter-btn--active');
     var mode = activeFilter ? activeFilter.getAttribute('data-device-filter') : 'all';
     if (mode && mode !== 'all' && typeof window.hdpApplyDeviceFilters === 'function') {

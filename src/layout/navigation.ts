@@ -21,6 +21,7 @@ export function buildNavigationScript(defaultView = 'home'): string {
 (function() {
   var root = (typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null) || document.getElementById('hdp-root');
   if (!root) return;
+  if (typeof window.hdpBindLazyViewListeners === 'function') window.hdpBindLazyViewListeners(root);
   var hdpFallbackFullscreen = false;
   var hdpBrowserFullscreenFailed = false;
 
@@ -77,6 +78,9 @@ export function buildNavigationScript(defaultView = 'home'): string {
     // Show target view
     var target = findView(viewRoot, viewId);
     if (target) {
+      if (target.querySelector && target.querySelector('[data-hdp-lazy-area]:not([data-lazy-hydrated="true"])') && typeof window.hdpHydrateAreaView === 'function') {
+        window.hdpHydrateAreaView(target, viewId);
+      }
       target.style.display = '';
     } else {
       // Fallback to home
