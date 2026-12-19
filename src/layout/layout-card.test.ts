@@ -372,6 +372,48 @@ describe('layout card', () => {
 
     expect(card.content).not.toContain('class="hdp-home-edit-bar"');
     expect(card.content).not.toContain('window.hdpToggleCardEditMode = function');
+    expect(card.content).toContain('window.hdpRefreshFreeformHome = hdpScaleReadOnlyFreeform');
+  });
+
+  it('allows admins to access settings even when restrict_settings is enabled and emits blueprint runtime for non-admins', () => {
+    const adminCard = buildLayoutCard({
+      hass: { ...hass, user: { name: 'Admin', is_admin: true } },
+      config: {
+        type: 'custom:hass-dashboard-pro',
+        hdp_config: { permissions: { restrict_settings: true } } as any,
+      },
+      homeHTML: '',
+      areaSections: [],
+      devicesHTML: '',
+      settingsHTML: '<div>Settings</div>',
+      areaSummaries: [],
+      blueprintPages: [],
+    });
+    expect(adminCard.content).toContain('window.hdpToggleCardEditMode = function');
+    expect(adminCard.content).toContain('data-view="settings"');
+
+    const nonAdminWithBp = buildLayoutCard({
+      hass: { ...hass, user: { name: 'Guest', is_admin: false } },
+      config: {
+        type: 'custom:hass-dashboard-pro',
+        hdp_config: { permissions: { restrict_settings: true } } as any,
+      },
+      homeHTML: '',
+      areaSections: [],
+      devicesHTML: '',
+      settingsHTML: '',
+      areaSummaries: [],
+      blueprintPages: [{
+        id: 'bp_native',
+        name: 'Native Page',
+        icon: 'mdi:puzzle',
+        blueprint_yaml: 'meta:\n  name: Native Page',
+        inputs: {},
+        card: { type: 'entities', entities: ['light.living'] },
+      }],
+    });
+    expect(nonAdminWithBp.content).not.toContain('window.hdpToggleCardEditMode = function');
+    expect(nonAdminWithBp.content).toContain('window.hdpMountNativeBlueprintCards = function');
   });
 
   it('lifts and deduplicates shared domain/entity/area CSS once across all rooms and devices', () => {
@@ -428,5 +470,45 @@ describe('layout card', () => {
     // Only the design-token <style> and the single top-level shell <style> remain across home/areas/devices
     const mainBody = content.slice(content.indexOf('<main class="hdp-main">'), content.indexOf('</main>'));
     expect(mainBody).not.toContain('<style');
+  });
+
+  it('renders persisted per-area freeform canvas attributes, snap guides, and freeform edit controls', () => {
+    const areaConfig: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        cards: {
+          layout: {
+            mode: 'grid',
+            views: {
+              living: { mode: 'freeform', canvas_width: 1180, tablet_canvas_width: 740 },
+            },
+          },
+          slots: {
+            'area.living.header': {
+              freeform: { desktop: { x: 0, y: 0, width: 520, height: 180 } },
+            },
+            'area.living.domain.light': {
+              freeform: { desktop: { x: 0, y: 200, width: 520, height: 300 } },
+            },
+          },
+        },
+      } as any,
+    };
+    const card = buildLayoutCard({
+      hass,
+      config: areaConfig,
+      homeHTML: '',
+      areaSections: [
+        { area_id: 'living', area_name: '客厅', html: '<div class="hdp-bento"></div>' },
+      ],
+      devicesHTML: '',
+      settingsHTML: '',
+      areaSummaries: [],
+      blueprintPages: [],
+    });
+
+    const content = card.content as string;
+    expect(content).toContain('data-hdp-layout-mode="freeform" data-hdp-canvas="living" data-hdp-authored-width="1180" data-hdp-authored-tablet-width="740" style="--hdp-freeform-canvas-height:512px;');
+    expect(content).toContain('<div class="hdp-snap-guide hdp-snap-guide--x"');
   });
 });

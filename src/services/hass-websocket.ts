@@ -17,6 +17,8 @@ import { DOMAIN_LABELS_ZH } from '../utils/i18n';
 export function generateConnectionDiscoveryJS(): string {
   return `
 function hdpFindHassConnection() {
+  var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
+  if (hass && hass.connection) return hass.connection;
   // Method 1: Look for home-assistant custom element
   var ha = document.querySelector('home-assistant');
   if (ha && ha.hass && ha.hass.connection) {
@@ -318,13 +320,35 @@ function hdpApplyOptimisticToggle(hass, entityId) {
   var cards = window.hdpQueryAll ? window.hdpQueryAll('[data-entity="' + entityId + '"]') : document.querySelectorAll('[data-entity="' + entityId + '"]');
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
-    card.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
-    card.classList.toggle('dvc--on', nextOn);
-    card.classList.toggle('ec--on', nextOn);
+    if (!card || !card.classList) continue;
+    var isRoot = card.classList.contains('dvc')
+      || card.classList.contains('ec')
+      || card.classList.contains('fav-item')
+      || card.classList.contains('hdp-added-entity-row');
+    if (!isRoot) continue;
+    if (card.classList.contains('fav-item')) {
+      card.classList.toggle('fav-item--active', nextOn);
+      card.classList.toggle('fav--active', nextOn);
+      card.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+      var favState = card.querySelector('.fav-state');
+      if (favState) favState.textContent = nextOn ? '开启' : '关闭';
+      continue;
+    }
+    if (card.classList.contains('hdp-added-entity-row')) {
+      var small = card.querySelector('small');
+      if (small) small.textContent = nextOn ? '开启' : '关闭';
+      continue;
+    }
+    var isDomainNoToggle = card.hasAttribute && card.hasAttribute('data-no-toggle');
+    if (!isDomainNoToggle) {
+      card.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+      card.classList.toggle('dvc--on', nextOn);
+      card.classList.toggle('ec--on', nextOn);
+      var toggle = card.querySelector('.dvc-tg, .tg');
+      if (toggle) { toggle.classList.toggle('dvc-tg--on', nextOn); toggle.classList.toggle('dvc-tg--off', !nextOn); toggle.classList.toggle('tg--on', nextOn); toggle.classList.toggle('tg--off', !nextOn); }
+    }
     var dot = card.querySelector('.dvc-dot, .ec-dot');
     if (dot) { dot.classList.toggle('dvc-dot--on', nextOn); dot.classList.toggle('dvc-dot--off', !nextOn); dot.classList.toggle('ec-dot--on', nextOn); dot.classList.toggle('ec-dot--off', !nextOn); }
-    var toggle = card.querySelector('.dvc-tg, .tg');
-    if (toggle) { toggle.classList.toggle('dvc-tg--on', nextOn); toggle.classList.toggle('dvc-tg--off', !nextOn); toggle.classList.toggle('tg--on', nextOn); toggle.classList.toggle('tg--off', !nextOn); }
     var icon = card.querySelector('.dvc-ico, .ec-ico');
     if (icon) { icon.classList.toggle('dvc-ico--on', nextOn); icon.classList.toggle('dvc-ico--off', !nextOn); icon.classList.toggle('ec-ico--on', nextOn); icon.classList.toggle('ec-ico--off', !nextOn); }
     if (domain === 'fan') {
@@ -334,8 +358,22 @@ function hdpApplyOptimisticToggle(hass, entityId) {
         power.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
         power.textContent = nextOn ? '关闭风扇' : '开启风扇';
       }
-      var stateLabel = card.querySelector('.dc-fan .dvc-state');
-      if (stateLabel) stateLabel.childNodes[stateLabel.childNodes.length - 1].nodeValue = nextOn ? '运行中' : '已关闭';
+      var stateLabel = card.querySelector('.dvc-state');
+      if (stateLabel) hdpSetTrailingText(stateLabel, nextOn ? '运行中' : '已关闭');
+    } else if (domain === 'light') {
+      var lightPower = card.querySelector('.dc-light-power');
+      if (lightPower) {
+        lightPower.classList.toggle('dc-fan-power--on', nextOn);
+        lightPower.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+        lightPower.textContent = nextOn ? '关闭灯光' : '开启灯光';
+      }
+    } else if (domain === 'humidifier') {
+      var humPower = card.querySelector('.dc-humidifier-power');
+      if (humPower) {
+        humPower.classList.toggle('dc-fan-power--on', nextOn);
+        humPower.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+        humPower.textContent = nextOn ? '关闭加湿' : '开启加湿';
+      }
     }
   }
 }
@@ -355,12 +393,15 @@ function hdpSetClimateMode(entityId, mode) {
   hdpCallEntityService(hass, 'climate', 'set_hvac_mode', { entity_id: entityId, hvac_mode: mode }, entityId, '\u7a7a\u8c03\u6a21\u5f0f\u5207\u6362\u5931\u8d25');
 }
 
+var hdpOptimisticTemps = Object.create(null);
+
 function hdpSetClimateTemp(entityId, delta, minTemp, maxTemp) {
   var hass = hdpFindHass();
   if (!hass || !hass.callService) { hdpShowToast('无法连接到 Home Assistant', 'error'); return; }
   var stateObj = hass.states[entityId];
   if (!stateObj) return;
   var current = parseFloat(stateObj.attributes && stateObj.attributes.temperature);
+  if (typeof hdpOptimisticTemps[entityId] === 'number') current = hdpOptimisticTemps[entityId];
   var step = parseFloat(delta);
   var min = minTemp == null ? null : parseFloat(minTemp);
   var max = maxTemp == null ? null : parseFloat(maxTemp);
@@ -369,6 +410,12 @@ function hdpSetClimateTemp(entityId, delta, minTemp, maxTemp) {
   var newTemp = Math.round((current + step) * 2) / 2; // round to 0.5
   if (min !== null && !isNaN(min) && newTemp < min) newTemp = min;
   if (max !== null && !isNaN(max) && newTemp > max) newTemp = max;
+  hdpOptimisticTemps[entityId] = newTemp;
+  var cards = window.hdpQueryAll ? window.hdpQueryAll('[data-entity="' + entityId + '"]') : [];
+  for (var i = 0; i < cards.length; i++) {
+    var tv = cards[i].querySelector && cards[i].querySelector('.dc-climate-target-val');
+    if (tv) tv.textContent = newTemp + '°C';
+  }
   hdpCallEntityService(hass, 'climate', 'set_temperature', { entity_id: entityId, temperature: newTemp }, entityId, '\u6e29\u5ea6\u8c03\u8282\u5931\u8d25');
 }
 
@@ -720,7 +767,7 @@ function hdpSetLightEffect(entityId, effect) {
 }
 
 // ── Alarm / Humidifier / Water Heater / Valve / Timer Controls ──
-function hdpAlarmAction(entityId, action) {
+function hdpAlarmAction(entityId, action, control) {
   var hass = hdpFindHass();
   if (!hass || !hass.callService) { hdpShowToast('无法连接到 Home Assistant', 'error'); return; }
   var serviceMap = {
@@ -731,7 +778,26 @@ function hdpAlarmAction(entityId, action) {
   };
   var service = serviceMap[action];
   if (!service) return;
-  hdpCallEntityService(hass, 'alarm_control_panel', service, { entity_id: entityId }, entityId, '安防面板控制失败');
+  var payload = { entity_id: entityId };
+  var card = control && control.closest ? control.closest('.dc-alarm') : null;
+  var codeInput = card && card.querySelector ? card.querySelector('[data-alarm-code]') : null;
+  if (codeInput && String(codeInput.value || '').trim()) {
+    payload.code = String(codeInput.value).trim();
+  }
+  hdpCallEntityService(hass, 'alarm_control_panel', service, payload, entityId, '安防面板控制失败', {
+    onSuccess: function() { if (codeInput) codeInput.value = ''; }
+  });
+}
+
+function hdpRefreshCameraCard(entityId, control) {
+  var card = (control && control.closest ? control.closest('.dc-camera') : null)
+    || (window.hdpQuery ? window.hdpQuery('.dc-camera[data-entity="' + entityId + '"]') : null);
+  var img = card && card.querySelector ? card.querySelector('.dc-camera-img') : null;
+  if (!img) return;
+  var base = img.getAttribute('data-camera-src') || img.getAttribute('src') || '';
+  if (!base) return;
+  var cleaned = base.replace(/([?&])_hdp_ts=\d+/g, '$1').replace(/[?&]$/, '');
+  img.src = cleaned + (cleaned.indexOf('?') !== -1 ? '&' : '?') + '_hdp_ts=' + Date.now();
 }
 
 function hdpSetHumidifierHumidity(entityId, rawValue) {
@@ -753,7 +819,9 @@ function hdpSetWaterHeaterTemp(entityId, delta, minTemp, maxTemp) {
   var hass = hdpFindHass();
   if (!hass || !hass.callService) { hdpShowToast('无法连接到 Home Assistant', 'error'); return; }
   var stateObj = hass.states && hass.states[entityId];
-  var current = parseFloat(stateObj && stateObj.attributes && stateObj.attributes.temperature);
+  var current = typeof hdpOptimisticTemps[entityId] === 'number'
+    ? hdpOptimisticTemps[entityId]
+    : parseFloat(stateObj && stateObj.attributes && stateObj.attributes.temperature);
   if (isNaN(current)) current = 45;
   var step = parseFloat(delta);
   if (isNaN(step)) step = 0;
@@ -762,6 +830,12 @@ function hdpSetWaterHeaterTemp(entityId, delta, minTemp, maxTemp) {
   var max = maxTemp == null ? null : parseFloat(maxTemp);
   if (min !== null && !isNaN(min) && nextTemp < min) nextTemp = min;
   if (max !== null && !isNaN(max) && nextTemp > max) nextTemp = max;
+  hdpOptimisticTemps[entityId] = nextTemp;
+  var cards = window.hdpQueryAll ? window.hdpQueryAll('[data-entity="' + entityId + '"]') : [];
+  for (var i = 0; i < cards.length; i++) {
+    var tv = cards[i].querySelector && cards[i].querySelector('.dc-water-heater-target-val');
+    if (tv) tv.textContent = nextTemp + '°C';
+  }
   hdpCallEntityService(hass, 'water_heater', 'set_temperature', { entity_id: entityId, temperature: nextTemp }, entityId, '热水器温度调节失败');
 }
 
@@ -883,6 +957,7 @@ function hdpFindEnvironmentSensors(hass, metric) {
       : (deviceClass === 'temperature' || (!deviceClass && (hdpIsTemperatureUnit(unit) || semanticName.indexOf('temperature') >= 0 || semanticName.indexOf('temp') >= 0 || semanticName.indexOf('温度') >= 0)));
     if (!isMetric) return;
     if (lowerId.indexOf('outdoor') >= 0 || lowerId.indexOf('weather') >= 0 || lowerId.indexOf('external') >= 0) return;
+    if (metric === 'temperature' && /(?:^|[._\s-])(cpu|gpu|soc|processor|core|motherboard|disk|nvme|ssd|hdd|battery|water_?temp|boiler|heater|fridge|freezer|oven)(?:$|[._\s-])/.test(semanticName)) return;
     var area = hdpResolveEntityArea(hass, entityId);
     result.push({
       entity_id: entityId,
@@ -1356,6 +1431,37 @@ function hdpOpenAutomationConfig() {
 
 window.hdpOpenAutomationConfig = hdpOpenAutomationConfig;
 
+function hdpIsDomainModalControllable(domain) {
+  return domain === 'light' || domain === 'switch' || domain === 'fan'
+    || domain === 'climate' || domain === 'cover' || domain === 'lock'
+    || domain === 'media_player' || domain === 'vacuum' || domain === 'humidifier'
+    || domain === 'input_boolean' || domain === 'valve' || domain === 'water_heater';
+}
+
+function hdpTurnOffDomainEntities(domain, entityIds) {
+  var hass = hdpFindHass();
+  if (!hass || !hass.callService || !entityIds.length) return;
+  var serviceDomain = domain;
+  var service = 'turn_off';
+  if (domain === 'cover') service = 'close_cover';
+  else if (domain === 'lock') service = 'lock';
+  else if (domain === 'valve') service = 'close_valve';
+  else if (domain === 'vacuum') service = 'return_to_base';
+  try {
+    var result = hass.callService(serviceDomain, service, { entity_id: entityIds });
+    if (result && typeof result.catch === 'function') {
+      result.catch(function(err) {
+        console.warn('[HDP] Bulk off failed:', err);
+        hdpShowToast('批量操作失败', 'error');
+      });
+    }
+    hdpShowToast('已向 ' + entityIds.length + ' 台设备发送关闭指令', 'success');
+  } catch (err) {
+    console.warn('[HDP] Bulk off error:', err);
+    hdpShowToast('批量操作失败', 'error');
+  }
+}
+
 function hdpOpenDeviceDomainModal(domain) {
   var hass = hdpFindHass();
   if (!hass || !hass.states) {
@@ -1364,6 +1470,8 @@ function hdpOpenDeviceDomainModal(domain) {
   }
   var scope = hdpParseDomainScope(domain);
   var entities = hdpCollectDomainEntities(hass, scope.key);
+  var controllable = hdpIsDomainModalControllable(scope.domain);
+  var activeEntities = controllable ? entities.filter(function(item) { return item.active && item.available; }) : [];
   hdpCloseOtherRuntimeModals('hdp-device-domain-modal');
   var existing = document.getElementById('hdp-device-domain-modal');
   if (existing) existing.remove();
@@ -1372,22 +1480,77 @@ function hdpOpenDeviceDomainModal(domain) {
   overlay.className = 'hdp-env-history-modal hdp-device-domain-modal';
   hdpApplyThemeVarsToOverlay(overlay);
   var label = hdpDomainLabel(scope.key);
+  var allOffLabel = scope.domain === 'lock' ? '全部上锁' : (scope.domain === 'cover' || scope.domain === 'valve') ? '全部关闭' : '全部关闭';
+  var allOffBtn = activeEntities.length > 0
+    ? '<button type="button" class="hdp-domain-modal-alloff" data-domain-modal-all-off="' + hdpEscapeText(scope.domain) + '">' + allOffLabel + ' (' + activeEntities.length + ')</button>'
+    : '';
   overlay.innerHTML =
     '<div class="hdp-env-history-dialog hdp-device-domain-dialog" role="dialog" aria-modal="true" aria-label="' + hdpEscapeText(label) + '">' +
       '<div class="hdp-env-history-head">' +
         '<div><div class="hdp-env-history-title">' + hdpEscapeText(label) + '</div>' +
-        '<div class="hdp-env-history-sub">优先显示运行中的设备，点击条目打开设备详情</div></div>' +
-        '<button type="button" class="hdp-env-history-close" aria-label="关闭">×</button>' +
+        '<div class="hdp-env-history-sub">' + (controllable ? '可直接切换开关，点击设备行查看完整详情' : '优先显示运行中的设备，点击条目打开设备详情') + '</div></div>' +
+        '<div class="hdp-domain-modal-head-actions">' + allOffBtn + '<button type="button" class="hdp-env-history-close" aria-label="关闭">×</button></div>' +
       '</div>' +
       '<div class="hdp-domain-modal-body">' + hdpRenderDomainEntityList(entities, domain) + '</div>' +
     '</div>' +
     '<style>' + hdpEnvironmentHistoryCSS() + hdpDeviceDomainModalCSS() + '</style>';
   overlay.addEventListener('click', function(e) {
-    if (e.target === overlay || e.target.closest('.hdp-env-history-close')) {
+    if (e.target === overlay || (e.target && e.target.closest && e.target.closest('.hdp-env-history-close'))) {
       hdpCloseRuntimeModal(overlay);
       return;
     }
-    var row = e.target.closest('[data-domain-modal-entity]');
+    var allOff = e.target && e.target.closest && e.target.closest('[data-domain-modal-all-off]');
+    if (allOff) {
+      var targetDomain = allOff.getAttribute('data-domain-modal-all-off');
+      var activeToggles = overlay.querySelectorAll ? overlay.querySelectorAll('[data-domain-modal-toggle][aria-pressed="true"]') : [];
+      var ids = [];
+      for (var i = 0; i < activeToggles.length; i++) {
+        var tid = activeToggles[i].getAttribute('data-domain-modal-toggle');
+        if (tid) ids.push(tid);
+      }
+      if (ids.length) {
+        hdpTurnOffDomainEntities(targetDomain, ids);
+        for (var j = 0; j < activeToggles.length; j++) {
+          activeToggles[j].setAttribute('aria-pressed', 'false');
+          activeToggles[j].classList.remove('hdp-domain-modal-toggle--on');
+          activeToggles[j].textContent = targetDomain === 'lock' ? '解锁' : '开启';
+          var parentItem = activeToggles[j].closest && activeToggles[j].closest('.hdp-domain-modal-item');
+          var rowEl = parentItem && parentItem.querySelector && parentItem.querySelector('.hdp-domain-modal-row');
+          if (rowEl) rowEl.classList.remove('hdp-domain-modal-row--active');
+          var stateEl = rowEl && rowEl.querySelector && rowEl.querySelector('.hdp-domain-modal-state');
+          if (stateEl) stateEl.textContent = targetDomain === 'lock' ? '已锁' : '关闭';
+        }
+        allOff.style.display = 'none';
+      }
+      return;
+    }
+    var toggleBtn = e.target && e.target.closest && e.target.closest('[data-domain-modal-toggle]');
+    if (toggleBtn) {
+      var toggleEid = toggleBtn.getAttribute('data-domain-modal-toggle');
+      if (!toggleEid) return;
+      hdpToggleEntity(toggleEid);
+      var wasOn = toggleBtn.getAttribute('aria-pressed') === 'true';
+      var nextOn = !wasOn;
+      var dom = toggleEid.split('.')[0];
+      toggleBtn.setAttribute('aria-pressed', nextOn ? 'true' : 'false');
+      toggleBtn.classList.toggle('hdp-domain-modal-toggle--on', nextOn);
+      toggleBtn.textContent = dom === 'lock' ? (nextOn ? '上锁' : '解锁') : (nextOn ? '关闭' : '开启');
+      var itemWrap = toggleBtn.closest && toggleBtn.closest('.hdp-domain-modal-item');
+      var siblingRow = itemWrap && itemWrap.querySelector && itemWrap.querySelector('.hdp-domain-modal-row');
+      if (siblingRow) {
+        siblingRow.classList.toggle('hdp-domain-modal-row--active', nextOn);
+        var stateBadge = siblingRow.querySelector && siblingRow.querySelector('.hdp-domain-modal-state');
+        if (stateBadge) stateBadge.textContent = dom === 'lock' ? (nextOn ? '未锁' : '已锁') : (nextOn ? '开启' : '关闭');
+      }
+      var allOffEl = overlay.querySelector && overlay.querySelector('[data-domain-modal-all-off]');
+      if (allOffEl && overlay.querySelectorAll) {
+        var remActive = overlay.querySelectorAll('[data-domain-modal-toggle][aria-pressed="true"]').length;
+        allOffEl.textContent = allOffLabel + ' (' + remActive + ')';
+        allOffEl.style.display = remActive > 0 ? '' : 'none';
+      }
+      return;
+    }
+    var row = e.target && e.target.closest && e.target.closest('[data-domain-modal-entity]');
     if (!row) return;
     var entityId = row.getAttribute('data-domain-modal-entity');
     if (!entityId) return;
@@ -1451,24 +1614,37 @@ function hdpIsDomainEntityAvailable(state) {
 
 function hdpIsEntityRunning(state, domain) {
   if (!hdpIsDomainEntityAvailable(state)) return false;
-  if (domain === 'climate') return state !== 'off' && state !== 'unavailable' && state !== 'unknown';
-  if (domain === 'cover') return state === 'open' || state === 'opening';
+  if (domain === 'climate' || domain === 'water_heater') return state !== 'off';
+  if (domain === 'cover' || domain === 'valve') return state === 'open' || state === 'opening';
   if (domain === 'lock') return state === 'unlocked';
   if (domain === 'media_player') return state === 'playing' || state === 'on';
+  if (domain === 'vacuum') return state === 'cleaning' || state === 'returning';
+  if (domain === 'camera') return state === 'recording' || state === 'streaming';
+  if (domain === 'alarm_control_panel') return state.indexOf('armed_') === 0 || state === 'triggered';
+  if (domain === 'timer') return state === 'active';
   return state === 'on';
 }
 
 function hdpRenderDomainEntityList(entities, domain) {
   if (!entities.length) return '<div class="hdp-env-history-empty">暂无可显示设备</div>';
+  var scope = hdpParseDomainScope(domain);
+  var controllable = hdpIsDomainModalControllable(scope.domain);
   return entities.map(function(entity) {
     var rowClass = 'hdp-domain-modal-row ' +
       (entity.active ? 'hdp-domain-modal-row--active ' : '') +
       (!entity.available ? 'hdp-domain-modal-row--unavailable' : '');
-    return '<button type="button" class="' + rowClass.trim() + '" data-domain-modal-entity="' + hdpEscapeText(entity.entity_id) + '">' +
-      '<span class="hdp-domain-modal-dot"></span>' +
-      '<span class="hdp-domain-modal-main"><strong>' + hdpEscapeText(entity.name) + '</strong><small>' + hdpEscapeText(entity.area_name) + '</small></span>' +
-      '<span class="hdp-domain-modal-state">' + hdpEscapeText(hdpFormatDomainState(entity.state, domain, entity.unit, entity.device_class)) + '</span>' +
-    '</button>';
+    var toggleHtml = controllable && entity.available
+      ? '<button type="button" class="hdp-domain-modal-toggle' + (entity.active ? ' hdp-domain-modal-toggle--on' : '') + '" data-domain-modal-toggle="' + hdpEscapeText(entity.entity_id) + '" aria-pressed="' + (entity.active ? 'true' : 'false') + '" aria-label="切换 ' + hdpEscapeText(entity.name) + '">' +
+          (scope.domain === 'lock' ? (entity.active ? '上锁' : '解锁') : (entity.active ? '关闭' : '开启')) +
+        '</button>'
+      : '';
+    return '<div class="hdp-domain-modal-item">' +
+      '<button type="button" class="' + rowClass.trim() + '" data-domain-modal-entity="' + hdpEscapeText(entity.entity_id) + '">' +
+        '<span class="hdp-domain-modal-dot"></span>' +
+        '<span class="hdp-domain-modal-main"><strong>' + hdpEscapeText(entity.name) + '</strong><small>' + hdpEscapeText(entity.area_name) + '</small></span>' +
+        '<span class="hdp-domain-modal-state">' + hdpEscapeText(hdpFormatDomainState(entity.state, domain, entity.unit, entity.device_class)) + '</span>' +
+      '</button>' + toggleHtml +
+    '</div>';
   }).join('');
 }
 
@@ -1502,18 +1678,30 @@ function hdpFormatDomainState(state, domain, unit, deviceClass) {
   }
   var labels = {
     on: '开启', off: '关闭', open: '开启', closed: '关闭', opening: '开启中',
-    closing: '关闭中', locked: '已锁', unlocked: '未锁', playing: '播放中',
+    closing: '关闭中', stopped: '已停止', locked: '已锁', unlocked: '未锁', playing: '播放中',
     paused: '暂停', idle: '待机', unavailable: '不可用', unknown: '未知',
-    heat: '制热', cool: '制冷', auto: '自动', dry: '除湿', fan_only: '送风'
+    heat: '制热', cool: '制冷', auto: '自动', dry: '除湿', fan_only: '送风',
+    cleaning: '清扫中', docked: '已回充', returning: '回充中',
+    recording: '录制中', streaming: '串流中',
+    disarmed: '已撤防', armed_home: '在家布防', armed_away: '离家布防', armed_night: '夜间布防', triggered: '报警中',
+    active: '计时中'
   };
   return labels[state] || state;
 }
 
 function hdpDeviceDomainModalCSS() {
   return '.hdp-device-domain-dialog{width:min(860px,96vw);max-height:min(760px,90dvh)}' +
+    '.hdp-domain-modal-head-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}' +
+    '.hdp-domain-modal-alloff{appearance:none;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid color-mix(in srgb,var(--hdp-danger,#ef4444) 35%,var(--hdp-border,transparent));background:var(--hdp-danger-light,rgba(239,68,68,.14));color:var(--hdp-danger,#ef4444);font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .16s ease}' +
+    '.hdp-domain-modal-alloff:hover{background:var(--hdp-danger,#ef4444);color:#fff}' +
     '.hdp-domain-modal-body{padding:14px;overflow:auto;display:grid;gap:10px}' +
-    '.hdp-domain-modal-row{appearance:none;width:100%;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--hdp-radius,14px);border:1px solid var(--hdp-border,color-mix(in srgb,var(--hdp-text,CanvasText) 8%,transparent));background:var(--hdp-surface-card,var(--hdp-card-bg));color:var(--hdp-text,var(--primary-text-color,CanvasText));text-align:left;font:inherit;cursor:pointer;box-shadow:var(--hdp-shadow-card,none);transition:all .2s ease}' +
+    '.hdp-domain-modal-item{display:flex;align-items:stretch;gap:8px;min-width:0}' +
+    '.hdp-domain-modal-row{appearance:none;flex:1 1 auto;width:100%;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--hdp-radius,14px);border:1px solid var(--hdp-border,color-mix(in srgb,var(--hdp-text,CanvasText) 8%,transparent));background:var(--hdp-surface-card,var(--hdp-card-bg));color:var(--hdp-text,var(--primary-text-color,CanvasText));text-align:left;font:inherit;cursor:pointer;box-shadow:var(--hdp-shadow-card,none);transition:all .2s ease}' +
     '.hdp-domain-modal-row:hover{background:var(--hdp-surface-raised,var(--hdp-card-bg));border-color:var(--hdp-primary,#4f6ef7);transform:translateY(-1px)}.hdp-domain-modal-row:focus-visible{outline:2px solid var(--hdp-primary,#4f6ef7);outline-offset:2px}' +
+    '.hdp-domain-modal-toggle{appearance:none;flex:0 0 auto;min-width:64px;min-height:44px;padding:0 14px;border-radius:var(--hdp-radius,14px);border:1px solid var(--hdp-border,color-mix(in srgb,var(--hdp-text,CanvasText) 12%,transparent));background:var(--hdp-control-bg,var(--hdp-surface-card,var(--hdp-card-bg)));color:var(--hdp-text);font:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:all .16s ease}' +
+    '.hdp-domain-modal-toggle:hover{border-color:var(--hdp-primary,#4f6ef7);color:var(--hdp-primary,#4f6ef7)}' +
+    '.hdp-domain-modal-toggle--on{background:var(--hdp-primary,#4f6ef7);border-color:var(--hdp-primary,#4f6ef7);color:var(--hdp-text-inverse,#fff)}' +
+    '.hdp-domain-modal-toggle--on:hover{filter:brightness(1.08);color:var(--hdp-text-inverse,#fff)}' +
     '.hdp-domain-modal-dot{width:10px;height:10px;border-radius:999px;background:var(--hdp-text-muted,#94a3b8)}' +
     '.hdp-domain-modal-row--active .hdp-domain-modal-dot{background:var(--hdp-success,#22c55e);box-shadow:0 0 0 4px var(--hdp-success-light,rgba(34,197,94,.14))}' +
     '.hdp-domain-modal-row--unavailable{opacity:.62}.hdp-domain-modal-row--unavailable .hdp-domain-modal-dot{background:var(--hdp-danger,#ef4444)}' +
@@ -1586,6 +1774,14 @@ function hdpHandleDomainControl(control) {
   var entityId = hdpEntityIdFromControl(control);
   if (!entityId || !action) return false;
 
+  if (action === 'toggle') {
+    hdpToggleEntity(entityId);
+    return true;
+  }
+  if (action === 'camera-refresh') {
+    hdpRefreshCameraCard(entityId, control);
+    return true;
+  }
   if (action === 'more-info') {
     hdpOpenMoreInfo(entityId);
     return true;
@@ -1650,7 +1846,7 @@ function hdpHandleDomainControl(control) {
   if (action.indexOf('alarm-') === 0) {
     domainAction = action.substring('alarm-'.length);
     if (!hdpDomainActionAllowed('alarm', domainAction)) return true;
-    hdpAlarmAction(entityId, domainAction);
+    hdpAlarmAction(entityId, domainAction, control);
     return true;
   }
   if (action.indexOf('valve-') === 0) {
@@ -1721,6 +1917,35 @@ function hdpHandleDashboardAction(control) {
     hdpTurnOffAreaLights(control.getAttribute('data-entity-ids') || '');
     return true;
   }
+  if (action === 'show-devices-active') {
+    if (typeof window.hdpShowView === 'function') window.hdpShowView('devices');
+    var rootEl = hdpFindDashboardRoot();
+    var devViewEl = rootEl && rootEl.querySelector ? rootEl.querySelector('.hdp-view[data-view="devices"]') : null;
+    var activeFilterBtn = devViewEl && devViewEl.querySelector ? devViewEl.querySelector('[data-device-filter="active"]') : null;
+    if (activeFilterBtn && typeof activeFilterBtn.click === 'function') activeFilterBtn.click();
+    return true;
+  }
+  if (action === 'focus-areas') {
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024 && typeof window.hdpToggleAreaSheet === 'function') {
+      window.hdpToggleAreaSheet();
+      return true;
+    }
+    var dashRoot = hdpFindDashboardRoot();
+    var firstAreaBtn = dashRoot && dashRoot.querySelector ? dashRoot.querySelector('.sb-area-btn[data-view]') : null;
+    if (firstAreaBtn) {
+      if (typeof firstAreaBtn.scrollIntoView === 'function') firstAreaBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (typeof firstAreaBtn.click === 'function') firstAreaBtn.click();
+      return true;
+    }
+    return false;
+  }
+  if (action === 'open-theme-studio') {
+    if (typeof window.hdpOpenThemeStudio === 'function') {
+      window.hdpOpenThemeStudio();
+      return true;
+    }
+    return false;
+  }
   return false;
 }
 
@@ -1765,12 +1990,15 @@ function hdpInitEntityClickHandlers() {
   document.addEventListener('keydown', function(e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (hdpClosestFromEvent(e, '.hdp-root--card-edit, #hdp-studio-overlay')) return;
-    if (hdpClosestFromEvent(e, '[data-no-toggle]')) return;
     var card = hdpClosestFromEvent(e, '[data-action]');
     if (!card || !hdpEntityIdFromControl(card) || hdpIsNativeInteractiveControl(card)) return;
+    var action = card.getAttribute ? card.getAttribute('data-action') : '';
+    if (action !== 'more-info' && hdpClosestFromEvent(e, '[data-no-toggle]')) return;
     e.preventDefault();
     card.click();
   });
+  var hdpMediaVolLastCall = Object.create(null);
+  var hdpMediaVolTimers = Object.create(null);
   document.addEventListener('input', function(e) {
     if (hdpClosestFromEvent(e, '.hdp-root--card-edit, #hdp-studio-overlay')) return;
     var control = hdpClosestFromEvent(e, '[data-hdp-action="media-volume"],[data-action="media-volume"]');
@@ -1779,7 +2007,33 @@ function hdpInitEntityClickHandlers() {
       var mediaCard = control.closest ? control.closest('[data-entity]') : null;
       var volLabel = mediaCard && mediaCard.querySelector ? mediaCard.querySelector('.dc-media-vol-val') : null;
       if (volLabel) volLabel.textContent = String(Math.round(Number(control.value) || 0)) + '%';
-      hdpSetMediaVolume(entityId, Number(control.value) / 100);
+      var nextVol = Number(control.value) / 100;
+      var now = Date.now();
+      if (!hdpMediaVolLastCall[entityId] || now - hdpMediaVolLastCall[entityId] >= 120) {
+        hdpMediaVolLastCall[entityId] = now;
+        hdpSetMediaVolume(entityId, nextVol);
+      } else {
+        if (hdpMediaVolTimers[entityId]) clearTimeout(hdpMediaVolTimers[entityId]);
+        hdpMediaVolTimers[entityId] = setTimeout(function() {
+          hdpMediaVolLastCall[entityId] = Date.now();
+          hdpSetMediaVolume(entityId, nextVol);
+        }, 120);
+      }
+      return;
+    }
+    control = hdpClosestFromEvent(e, '[data-hdp-action="cover-position"],[data-action="cover-position"]');
+    entityId = hdpEntityIdFromControl(control);
+    if (control && entityId) {
+      var coverCard = control.closest ? control.closest('[data-entity]') : null;
+      var closureVal = Math.max(0, Math.min(100, Math.round(Number(control.value) || 0)));
+      var cChip = coverCard && coverCard.querySelector ? coverCard.querySelector('.dc-control-chip-value') : null;
+      if (cChip) cChip.textContent = closureVal + '%';
+      var cCurtain = coverCard && coverCard.querySelector ? coverCard.querySelector('.dc-cover-curtain') : null;
+      if (cCurtain) cCurtain.style.width = closureVal + '%';
+      var cFill = coverCard && coverCard.querySelector ? coverCard.querySelector('.dc-cover-bar-fill') : null;
+      if (cFill) cFill.style.width = closureVal + '%';
+      var cPct = coverCard && coverCard.querySelector ? coverCard.querySelector('.dc-cover-percent') : null;
+      if (cPct) cPct.textContent = closureVal + '%';
       return;
     }
     control = hdpClosestFromEvent(e, '[data-hdp-action="number-set"],[data-action="number-set"]');
@@ -1809,6 +2063,10 @@ function hdpInitEntityClickHandlers() {
       card = control.closest ? control.closest('[data-entity]') : null;
       valueLabel = card && card.querySelector ? card.querySelector('.dc-control-chip-value') : null;
       if (valueLabel) valueLabel.textContent = String(control.value) + '%';
+      if (control.getAttribute('data-hdp-action') === 'valve-position' && card && card.querySelector) {
+        var vLbl = card.querySelector('.dc-control-section-label span:last-child');
+        if (vLbl) vLbl.textContent = String(control.value) + '%';
+      }
       return;
     }
     control = hdpClosestFromEvent(e, '[data-hdp-action="light-color-temp"]');
@@ -1908,14 +2166,22 @@ function hdpFindEntityNodes(entityId) {
   return results;
 }
 
+function hdpIsElementFocused(el) {
+  if (!el) return false;
+  if (document.activeElement === el) return true;
+  var rootNode = el.getRootNode ? el.getRootNode() : null;
+  return Boolean(rootNode && rootNode.activeElement === el);
+}
+
 function hdpIsLiveStateActive(state, domain) {
   var s = String(state || '').toLowerCase();
   if (s === 'unavailable' || s === 'unknown') return false;
-  if (domain === 'light' || domain === 'switch' || domain === 'input_boolean' || domain === 'fan' || domain === 'humidifier' || domain === 'siren' || domain === 'binary_sensor') return s === 'on';
+  if (domain === 'light' || domain === 'switch' || domain === 'input_boolean' || domain === 'fan' || domain === 'humidifier' || domain === 'siren' || domain === 'binary_sensor' || domain === 'remote' || domain === 'automation') return s === 'on';
   if (domain === 'climate' || domain === 'water_heater') return s !== 'off';
   if (domain === 'cover' || domain === 'valve') return s === 'open' || s === 'opening';
-  if (domain === 'media_player') return s === 'playing' || s === 'on';
+  if (domain === 'media_player') return s !== 'off' && s !== 'standby';
   if (domain === 'lock') return s === 'unlocked';
+  if (domain === 'alarm_control_panel') return s.indexOf('armed_') === 0 || s === 'triggered';
   if (domain === 'vacuum') return s === 'cleaning' || s === 'returning';
   if (domain === 'camera') return s === 'recording' || s === 'streaming';
   if (domain === 'timer') return s === 'active';
@@ -1933,7 +2199,7 @@ function hdpFormatLiveStateText(state, domain, attrs) {
     return climateMap[lower] || s;
   }
   if (domain === 'cover' || domain === 'valve') {
-    var coverMap = { open: '已打开', closed: '已关闭', opening: '打开中', closing: '关闭中' };
+    var coverMap = { open: '已打开', closed: '已关闭', opening: '打开中', closing: '关闭中', stopped: '已停止' };
     return coverMap[lower] || s;
   }
   if (domain === 'lock') {
@@ -1972,11 +2238,16 @@ function hdpFormatLiveStateText(state, domain, attrs) {
   }
   if (domain === 'person') {
     if (lower === 'home') return '在家';
-    if (lower === 'not_home') return '离家';
+    if (lower === 'not_home') return '不在家';
     return s;
   }
   if (domain === 'sensor' || domain === 'number') {
     var unit = attrs && attrs.unit_of_measurement ? String(attrs.unit_of_measurement) : '';
+    var dc = attrs && attrs.device_class ? String(attrs.device_class) : '';
+    if (domain === 'sensor' && (dc === 'temperature' || hdpIsTemperatureUnit(unit))) {
+      var celsius = hdpNormalizeEnvironmentValue(s, { metric: 'temperature', source_unit: unit });
+      if (!isNaN(celsius)) return celsius + ' °C';
+    }
     return unit ? (s + ' ' + unit) : s;
   }
   return lower === 'on' ? '开启' : lower === 'off' ? '关闭' : s;
@@ -1994,9 +2265,199 @@ function hdpSetTrailingText(el, text) {
   el.textContent = text;
 }
 
+function hdpSyncCardControlsDisabled(card, disabled) {
+  if (!card || !card.querySelectorAll) return;
+  var controls = card.querySelectorAll('button, input, select');
+  for (var c = 0; c < controls.length; c++) {
+    if (controls[c].getAttribute('data-action') === 'more-info') continue;
+    controls[c].disabled = disabled;
+  }
+}
+
+function hdpFormatRemainingSeconds(totalSec) {
+  var sec = Math.max(0, Math.floor(totalSec));
+  var h = Math.floor(sec / 3600);
+  var m = Math.floor((sec % 3600) / 60);
+  var s = sec % 60;
+  return h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+function hdpStartLiveTimersAndClock() {
+  if (window.hdpLiveClockTickerStarted) return;
+  window.hdpLiveClockTickerStarted = true;
+  if (typeof setInterval !== 'function') return;
+  setInterval(function() {
+    var timers = window.hdpQueryAll ? window.hdpQueryAll('.dc-timer[data-entity-active="true"][data-finishes-at]') : [];
+    var nowMs = Date.now();
+    for (var i = 0; i < timers.length; i++) {
+      var finishes = timers[i].getAttribute('data-finishes-at');
+      if (!finishes) continue;
+      var endMs = Date.parse(finishes);
+      if (isNaN(endMs)) continue;
+      var rem = Math.max(0, (endMs - nowMs) / 1000);
+      var chip = timers[i].querySelector && timers[i].querySelector('.dc-control-chip-value');
+      if (chip) chip.textContent = hdpFormatRemainingSeconds(rem);
+    }
+    var clocks = window.hdpQueryAll ? window.hdpQueryAll('[data-hdp-live-clock="true"]') : [];
+    if (clocks.length) {
+      var d = new Date();
+      var hh = (d.getHours() < 10 ? '0' : '') + d.getHours();
+      var mm = (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+      var timeStr = hh + ':' + mm;
+      for (var c = 0; c < clocks.length; c++) {
+        if (clocks[c].textContent !== timeStr) clocks[c].textContent = timeStr;
+      }
+    }
+  }, 1000);
+}
+
+var hdpAggregateSyncTimer = null;
+function hdpScheduleAggregateSync() {
+  if (hdpAggregateSyncTimer) return;
+  hdpAggregateSyncTimer = setTimeout(function() {
+    hdpAggregateSyncTimer = null;
+    try { hdpPatchAggregateSections(); } catch(e) {}
+  }, 120);
+}
+
+function hdpPatchAggregateSections() {
+  var root = hdpFindDashboardRoot();
+  if (!root || !root.querySelectorAll) return;
+  var hass = hdpFindHass();
+
+  // 1. Home People count
+  var homeView = root.querySelector('.hdp-view[data-view="home"]');
+  if (homeView) {
+    var ppItems = homeView.querySelectorAll('.pp-item[data-entity]');
+    if (ppItems.length) {
+      var homePeople = 0;
+      for (var p = 0; p < ppItems.length; p++) {
+        if (ppItems[p].querySelector('.pp-state--home')) homePeople += 1;
+      }
+      var ppCount = homeView.querySelector('.pp-count');
+      if (ppCount) ppCount.textContent = homePeople + ' 人在家';
+    }
+    // Welcome persistent notification count
+    if (hass && hass.states) {
+      var notifCount = 0;
+      var activeTotal = 0;
+      var updatesCount = 0;
+      var autoOn = 0;
+      var keys = Object.keys(hass.states);
+      for (var k = 0; k < keys.length; k++) {
+        var eid = keys[k];
+        var st = hass.states[eid];
+        if (!st) continue;
+        var dom = eid.split('.')[0];
+        if (dom === 'persistent_notification') notifCount += 1;
+        else if (dom === 'update' && st.state === 'on') updatesCount += 1;
+        else if (dom === 'automation' && st.state === 'on') autoOn += 1;
+        if (hdpIsLiveStateActive(st.state, dom)) activeTotal += 1;
+      }
+      var notifEl = homeView.querySelector('[data-hdp-notif-badge="true"]');
+      if (notifEl) {
+        notifEl.textContent = notifCount + ' 条通知';
+        notifEl.style.display = notifCount > 0 ? '' : 'none';
+      }
+      var sumActive = homeView.querySelector('.sum-item[data-info-card="active"] .sum-val');
+      if (sumActive) sumActive.textContent = String(activeTotal);
+      var sumUpdates = homeView.querySelector('.sum-item[data-info-card="updates"] .sum-val');
+      if (sumUpdates) sumUpdates.textContent = String(updatesCount);
+      var sumAuto = homeView.querySelector('.sum-item[data-info-card="automations"] .sum-val');
+      if (sumAuto) sumAuto.textContent = String(autoOn);
+      // Status Domain Badges
+      var badges = homeView.querySelectorAll('.sd-badge[data-domain]');
+      for (var b = 0; b < badges.length; b++) {
+        var domKey = badges[b].getAttribute('data-domain');
+        if (!domKey) continue;
+        var list = hdpCollectDomainEntities(hass, domKey);
+        var running = 0;
+        for (var li = 0; li < list.length; li++) if (list[li].active) running += 1;
+        var cnt = badges[b].querySelector('.sd-cnt');
+        if (cnt) cnt.textContent = String(running);
+      }
+    }
+  }
+
+  // 2. Area views: active count, area-lights-off dynamic IDs, per-section active counts
+  var views = root.querySelectorAll('.hdp-view[data-view]');
+  for (var v = 0; v < views.length; v++) {
+    var view = views[v];
+    var viewId = view.getAttribute('data-view');
+    if (!viewId || viewId === 'home' || viewId === 'devices' || viewId === 'settings' || viewId.indexOf('bp-') === 0) continue;
+    var activeCards = view.querySelectorAll('[data-entity][data-entity-active="true"]');
+    var statPill = view.querySelector('.ah-stat--active');
+    if (statPill) {
+      var statText = statPill.querySelector('.ah-stat-text') || statPill;
+      hdpSetTrailingText(statText, activeCards.length + ' 运行中');
+    }
+    var sbBadge = root.querySelector('[data-sb-active-area="' + viewId + '"]');
+    if (sbBadge) {
+      sbBadge.textContent = activeCards.length > 0 ? (activeCards.length + ' 开') : '';
+      sbBadge.setAttribute('data-active', activeCards.length > 0 ? 'true' : 'false');
+    }
+    var activeLights = [];
+    var lightCards = view.querySelectorAll('[data-entity^="light."][data-entity-active="true"]');
+    for (var l = 0; l < lightCards.length; l++) {
+      var lid = lightCards[l].getAttribute('data-entity');
+      if (lid && activeLights.indexOf(lid) === -1) activeLights.push(lid);
+    }
+    var lightsOffBtn = view.querySelector('[data-action="area-lights-off"]');
+    if (lightsOffBtn) {
+      lightsOffBtn.setAttribute('data-entity-ids', activeLights.join(','));
+      lightsOffBtn.textContent = '关闭本区灯光 (' + activeLights.length + ')';
+      lightsOffBtn.style.display = activeLights.length > 0 ? '' : 'none';
+    }
+    var areaSections = view.querySelectorAll('.ds-section');
+    for (var s = 0; s < areaSections.length; s++) {
+      var secTotal = areaSections[s].querySelectorAll('.ds-grid [data-entity]').length;
+      var secActive = areaSections[s].querySelectorAll('.ds-grid [data-entity][data-entity-active="true"]').length;
+      var secCnt = areaSections[s].querySelector('.ds-cnt');
+      if (secCnt) secCnt.textContent = secActive > 0 ? (secActive + '/' + secTotal) : String(secTotal);
+    }
+  }
+
+  // 3. Devices view: per-domain chip/section counts + segmented filter counts + re-apply active filter if needed
+  var devView = root.querySelector('.hdp-view[data-view="devices"]');
+  if (devView) {
+    var dvSections = devView.querySelectorAll('.dv-section[id^="dv-domain-"]');
+    var grandTotal = 0;
+    var grandActive = 0;
+    var grandUnavailable = 0;
+    for (var d = 0; d < dvSections.length; d++) {
+      var dvDom = dvSections[d].id.substring('dv-domain-'.length);
+      var dvTotal = dvSections[d].querySelectorAll('.dv-grid [data-entity]').length;
+      var dvActive = dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-active="true"]').length;
+      var dvUnavail = dvSections[d].querySelectorAll('.dv-grid [data-entity][data-entity-unavailable="true"]').length;
+      grandTotal += dvTotal;
+      grandActive += dvActive;
+      grandUnavailable += dvUnavail;
+      var dvCnt = dvSections[d].querySelector('.dv-section-cnt');
+      if (dvCnt) dvCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
+      var chipCnt = devView.querySelector('.dv-chip[data-domain="' + dvDom + '"] .dv-chip-count');
+      if (chipCnt) chipCnt.textContent = dvActive > 0 ? (dvActive + '/' + dvTotal) : String(dvTotal);
+    }
+    var btnAll = devView.querySelector('[data-device-filter="all"]');
+    if (btnAll) btnAll.textContent = '全部 (' + grandTotal + ')';
+    var btnAct = devView.querySelector('[data-device-filter="active"]');
+    if (btnAct) btnAct.textContent = '运行中 (' + grandActive + ')';
+    var btnUnavail = devView.querySelector('[data-device-filter="unavailable"]');
+    if (btnUnavail) btnUnavail.textContent = '不可用 (' + grandUnavailable + ')';
+    var activeFilter = devView.querySelector('[data-device-filter].dv-filter-btn--active');
+    var mode = activeFilter ? activeFilter.getAttribute('data-device-filter') : 'all';
+    if (mode && mode !== 'all' && typeof window.hdpApplyDeviceFilters === 'function') {
+      window.hdpApplyDeviceFilters(devView);
+    }
+  }
+}
+
 function hdpPatchEntityDOM(entityId, stateObj) {
   if (!entityId || !stateObj) return;
+  if (typeof window.hdpNotifyScene3DState === 'function') {
+    window.hdpNotifyScene3DState(entityId, stateObj);
+  }
   delete hdpOptimisticStates[entityId];
+  delete hdpOptimisticTemps[entityId];
   var domain = entityId.split('.')[0];
   var rawState = String(stateObj.state == null ? '' : stateObj.state);
   var lowerState = rawState.toLowerCase();
@@ -2012,15 +2473,23 @@ function hdpPatchEntityDOM(entityId, stateObj) {
     var isCardRoot = card.classList.contains('dvc')
       || card.classList.contains('ec')
       || card.classList.contains('fav-item')
-      || card.classList.contains('pp-chip');
+      || card.classList.contains('pp-item')
+      || card.classList.contains('pp-chip')
+      || card.classList.contains('hdp-added-entity-row');
     if (!isCardRoot) continue;
 
     card.setAttribute('data-entity-active', active ? 'true' : 'false');
     card.setAttribute('data-entity-unavailable', available ? 'false' : 'true');
 
-    if (card.classList.contains('pp-chip')) {
+    if (card.classList.contains('pp-item') || card.classList.contains('pp-chip')) {
       var isHome = lowerState === 'home';
       card.classList.toggle('pp-chip--home', isHome);
+      var ppState = card.querySelector ? card.querySelector('.pp-state') : null;
+      if (ppState) {
+        ppState.classList.toggle('pp-state--home', isHome);
+        ppState.classList.toggle('pp-state--away', !isHome);
+        hdpSetTrailingText(ppState, stateText);
+      }
       var ppStatus = card.querySelector ? card.querySelector('.pp-status') : null;
       if (ppStatus) ppStatus.textContent = stateText;
       var ppDot = card.querySelector ? card.querySelector('.pp-dot') : null;
@@ -2028,6 +2497,12 @@ function hdpPatchEntityDOM(entityId, stateObj) {
         ppDot.classList.toggle('pp-dot--home', isHome);
         ppDot.classList.toggle('pp-dot--away', !isHome);
       }
+      continue;
+    }
+
+    if (card.classList.contains('hdp-added-entity-row')) {
+      var rowSmall = card.querySelector ? card.querySelector('small') : null;
+      if (rowSmall) rowSmall.textContent = stateText;
       continue;
     }
 
@@ -2082,10 +2557,13 @@ function hdpPatchEntityDOM(entityId, stateObj) {
     }
 
     // Domain control cards (data-no-toggle)
+    if (card.classList.remove) card.classList.remove('dvc--on');
+    else if (card.classList.toggle) card.classList.toggle('dvc--on', false);
     var dIco = card.querySelector ? card.querySelector('.dvc-ico') : null;
     var dDot = card.querySelector ? card.querySelector('.dvc-dot') : null;
     var dState = card.querySelector ? card.querySelector('.dvc-state') : null;
-    var iconActive = domain === 'lock' ? (lowerState === 'unlocked' || lowerState === 'jammed') : active;
+    var isValueCard = card.classList.contains('dc-value-card') || card.classList.contains('dc-button-card');
+    var iconActive = isValueCard ? available : (domain === 'lock' ? (lowerState === 'unlocked' || lowerState === 'jammed') : active);
     if (dIco && dIco.classList) {
       dIco.classList.toggle('dvc-ico--on', iconActive);
       dIco.classList.toggle('dvc-ico--off', !iconActive);
@@ -2094,6 +2572,7 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       dDot.classList.toggle('dvc-dot--on', iconActive);
       dDot.classList.toggle('dvc-dot--off', !iconActive);
     }
+    hdpSyncCardControlsDisabled(card, !available);
 
     if (card.classList.contains('dc-light')) {
       var briRaw = attrs.brightness != null ? Number(attrs.brightness) : (active ? 255 : 0);
@@ -2108,25 +2587,39 @@ function hdpPatchEntityDOM(entityId, stateObj) {
         lightPower.textContent = active ? '关闭灯光' : '开启灯光';
       }
       var lightBri = card.querySelector('.dc-light-brightness');
-      if (lightBri && document.activeElement !== lightBri) lightBri.value = String(briPct);
+      if (lightBri && !hdpIsElementFocused(lightBri)) lightBri.value = String(briPct);
       var lightCt = card.querySelector('.dc-light-ct');
-      if (lightCt && attrs.color_temp_kelvin != null && document.activeElement !== lightCt) {
-        lightCt.value = String(Math.round(Number(attrs.color_temp_kelvin)));
+      if (attrs.color_temp_kelvin != null) {
+        var kelvin = Math.round(Number(attrs.color_temp_kelvin));
+        if (lightCt && !hdpIsElementFocused(lightCt)) lightCt.value = String(kelvin);
+        var lightCtVal = card.querySelector('.dc-light-ct-val');
+        if (lightCtVal && isFinite(kelvin)) lightCtVal.textContent = kelvin + 'K';
+      }
+      if (Array.isArray(attrs.rgb_color) && attrs.rgb_color.length === 3) {
+        var swatches = card.querySelectorAll('.dc-light-swatch');
+        for (var sw = 0; sw < swatches.length; sw++) {
+          var parts = String(swatches[sw].getAttribute('data-rgb') || '').split(',').map(Number);
+          var match = parts.length === 3
+            && Math.abs(Number(attrs.rgb_color[0]) - parts[0]) <= 20
+            && Math.abs(Number(attrs.rgb_color[1]) - parts[1]) <= 20
+            && Math.abs(Number(attrs.rgb_color[2]) - parts[2]) <= 20;
+          swatches[sw].classList.toggle('dc-light-swatch--active', match);
+        }
       }
       var lightEffect = card.querySelector('.dc-light-effect');
-      if (lightEffect && typeof attrs.effect === 'string' && document.activeElement !== lightEffect) {
+      if (lightEffect && typeof attrs.effect === 'string' && !hdpIsElementFocused(lightEffect)) {
         lightEffect.value = attrs.effect;
       }
     } else if (card.classList.contains('dc-climate')) {
       if (dState) hdpSetTrailingText(dState, stateText);
       var targetVal = card.querySelector('.dc-climate-target-val');
       if (targetVal && attrs.temperature != null) {
-        var normT = hdpNormalizeEnvironmentValue(attrs.temperature, { unit: attrs.temperature_unit || '°C', metric: 'temperature' });
+        var normT = hdpNormalizeEnvironmentValue(attrs.temperature, { source_unit: attrs.temperature_unit || '°C', metric: 'temperature' });
         if (!isNaN(normT)) targetVal.textContent = (Math.round(normT * 10) / 10) + '°C';
       }
       var curChip = card.querySelector('.dc-control-chip-value');
       if (curChip && attrs.current_temperature != null) {
-        var normCur = hdpNormalizeEnvironmentValue(attrs.current_temperature, { unit: attrs.temperature_unit || '°C', metric: 'temperature' });
+        var normCur = hdpNormalizeEnvironmentValue(attrs.current_temperature, { source_unit: attrs.temperature_unit || '°C', metric: 'temperature' });
         if (!isNaN(normCur)) curChip.textContent = (Math.round(normCur * 10) / 10) + '°C';
       }
       var modeBtns = card.querySelectorAll('.dc-climate-mode');
@@ -2151,7 +2644,7 @@ function hdpPatchEntityDOM(entityId, stateObj) {
         fanPower.textContent = active ? '关闭风扇' : '开启风扇';
       }
       var fanSlider = card.querySelector('.dc-fan-slider');
-      if (fanSlider && document.activeElement !== fanSlider) fanSlider.value = String(fanPct);
+      if (fanSlider && !hdpIsElementFocused(fanSlider)) fanSlider.value = String(fanPct);
       var fanChip = card.querySelector('.dc-control-chip-value');
       if (fanChip) fanChip.textContent = fanPct + '%';
       var presets = card.querySelectorAll('.dc-fan-preset');
@@ -2167,8 +2660,12 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       if (dState) hdpSetTrailingText(dState, hasPos ? ('闭合 ' + closure + '%') : stateText);
       var coverChip = card.querySelector('.dc-control-chip-value');
       if (coverChip) coverChip.textContent = hasPos ? (closure + '%') : '--';
+      var coverChipLbl = card.querySelector('.dc-control-chip-label');
+      if (coverChipLbl) coverChipLbl.textContent = stateText;
+      var coverSecLbl = card.querySelector('.dc-control-section-label span:last-child');
+      if (coverSecLbl) coverSecLbl.textContent = stateText;
       var coverSlider = card.querySelector('.dc-cover-slider');
-      if (coverSlider && document.activeElement !== coverSlider) coverSlider.value = String(closure);
+      if (coverSlider && !hdpIsElementFocused(coverSlider)) coverSlider.value = String(closure);
       var curtain = card.querySelector('.dc-cover-curtain');
       if (curtain) curtain.style.width = closure + '%';
       var fill = card.querySelector('.dc-cover-bar-fill');
@@ -2177,7 +2674,9 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       if (pctText) pctText.textContent = closure + '%';
     } else if (card.classList.contains('dc-humidifier')) {
       var targetHum = attrs.humidity != null ? Math.round(Number(attrs.humidity)) : null;
-      if (dState) hdpSetTrailingText(dState, active ? '运行中' : (available ? '已关闭' : stateText));
+      var curHum = attrs.current_humidity != null && isFinite(Number(attrs.current_humidity)) ? Math.round(Number(attrs.current_humidity)) : null;
+      var humText = (active ? '运行中' : (available ? '已关闭' : stateText)) + (curHum !== null ? (' · 当前 ' + curHum + '%') : '');
+      if (dState) hdpSetTrailingText(dState, humText);
       var humPower = card.querySelector('.dc-humidifier-power');
       if (humPower) {
         humPower.classList.toggle('dc-fan-power--on', active);
@@ -2185,7 +2684,7 @@ function hdpPatchEntityDOM(entityId, stateObj) {
         humPower.textContent = active ? '关闭加湿' : '开启加湿';
       }
       var humSlider = card.querySelector('.dc-humidifier-slider');
-      if (humSlider && targetHum !== null && document.activeElement !== humSlider) humSlider.value = String(targetHum);
+      if (humSlider && targetHum !== null && !hdpIsElementFocused(humSlider)) humSlider.value = String(targetHum);
       var humChip = card.querySelector('.dc-control-chip-value');
       if (humChip && targetHum !== null) humChip.textContent = targetHum + '%';
       var humModes = card.querySelectorAll('.dc-humidifier-mode');
@@ -2198,6 +2697,10 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       if (dState) hdpSetTrailingText(dState, stateText);
       var whTarget = card.querySelector('.dc-water-heater-target-val');
       if (whTarget && attrs.temperature != null) whTarget.textContent = attrs.temperature + '°C';
+      var whCurChip = card.querySelector('.dc-control-chip-value');
+      if (whCurChip && attrs.current_temperature != null && isFinite(Number(attrs.current_temperature))) {
+        whCurChip.textContent = Math.round(Number(attrs.current_temperature)) + '°C';
+      }
       var whModes = card.querySelectorAll('.dc-water-heater-mode');
       for (var wm = 0; wm < whModes.length; wm++) {
         var wmActive = whModes[wm].getAttribute('data-mode') === rawState;
@@ -2208,45 +2711,132 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       var vPos = attrs.current_position != null ? Math.max(0, Math.min(100, Math.round(Number(attrs.current_position)))) : null;
       if (dState) hdpSetTrailingText(dState, vPos !== null ? ('开度 ' + vPos + '%') : stateText);
       var vSlider = card.querySelector('.dc-valve-slider');
-      if (vSlider && vPos !== null && document.activeElement !== vSlider) vSlider.value = String(vPos);
+      if (vSlider && vPos !== null && !hdpIsElementFocused(vSlider)) vSlider.value = String(vPos);
       var vChip = card.querySelector('.dc-control-chip-value');
       if (vChip && vPos !== null) vChip.textContent = vPos + '%';
+      var vChipLbl = card.querySelector('.dc-control-chip-label');
+      if (vChipLbl) vChipLbl.textContent = stateText;
+      var vSecLbl = card.querySelector('.dc-control-section-label span:last-child');
+      if (vSecLbl && vPos !== null) vSecLbl.textContent = vPos + '%';
     } else if (card.classList.contains('dc-alarm')) {
       if (dState) hdpSetTrailingText(dState, stateText);
       var alarmChip = card.querySelector('.dc-control-chip-value');
       if (alarmChip) alarmChip.textContent = stateText;
+      var alarmActionMap = {
+        'alarm-arm-home': 'armed_home',
+        'alarm-arm-away': 'armed_away',
+        'alarm-arm-night': 'armed_night',
+        'alarm-disarm': 'disarmed'
+      };
+      var alarmBtns = card.querySelectorAll('[data-action^="alarm-"]');
+      for (var ab = 0; ab < alarmBtns.length; ab++) {
+        var expected = alarmActionMap[alarmBtns[ab].getAttribute('data-action')];
+        var abActive = expected === lowerState;
+        alarmBtns[ab].classList.toggle('dc-climate-mode--active', abActive);
+        alarmBtns[ab].setAttribute('aria-pressed', abActive ? 'true' : 'false');
+      }
     } else if (card.classList.contains('dc-timer')) {
       if (dState) hdpSetTrailingText(dState, stateText);
+      card.setAttribute('data-finishes-at', typeof attrs.finishes_at === 'string' ? attrs.finishes_at : '');
       var timerChip = card.querySelector('.dc-control-chip-value');
       if (timerChip) timerChip.textContent = String(attrs.remaining || attrs.duration || '--');
+    } else if (card.classList.contains('dc-camera')) {
+      if (dState) hdpSetTrailingText(dState, stateText + ' · 点击查看实况');
+      var camBadge = card.querySelector('.dc-camera-badge');
+      if (camBadge) camBadge.textContent = stateText;
+      var camImg = card.querySelector('.dc-camera-img');
+      if (camImg && typeof attrs.entity_picture === 'string' && attrs.entity_picture) {
+        camImg.setAttribute('data-camera-src', attrs.entity_picture);
+        camImg.src = attrs.entity_picture;
+      }
     } else if (card.classList.contains('dc-media')) {
       var mTitle = attrs.media_title || '';
       var mArtist = attrs.media_artist || '';
       if (dState) dState.textContent = (active && mTitle) ? ((mArtist ? mArtist + ' - ' : '') + mTitle) : stateText;
+      var volPct = attrs.volume_level != null ? Math.max(0, Math.min(100, Math.round(Number(attrs.volume_level) * 100))) : 0;
+      var volWrap = card.querySelector('.dc-media-volume');
+      var ctrlWrap = card.querySelector('.dc-media-controls');
+      var powerBtn = card.querySelector('[data-action="media-power"]');
+      if (active) {
+        if (powerBtn && powerBtn.parentNode) powerBtn.parentNode.style.display = 'none';
+        if (!volWrap && document.createElement) {
+          var tmp = document.createElement('div');
+          tmp.innerHTML = '<div class="dc-media-volume"><div class="dc-media-vol-icon">🔊</div>'
+            + '<input type="range" class="dc-media-vol-slider" min="0" max="100" value="' + volPct + '" data-entity="' + hdpEscapeText(entityId) + '" data-hdp-action="media-volume" aria-label="调整音量" />'
+            + '<span class="dc-media-vol-val">' + volPct + '%</span></div>'
+            + '<div class="dc-media-controls">'
+            + '<button type="button" class="dc-media-btn" data-entity="' + hdpEscapeText(entityId) + '" data-action="media-previous" aria-label="上一曲"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>'
+            + '<button type="button" class="dc-media-btn dc-media-btn--play" data-entity="' + hdpEscapeText(entityId) + '" data-action="media-play-pause" aria-label="播放"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>'
+            + '<button type="button" class="dc-media-btn" data-entity="' + hdpEscapeText(entityId) + '" data-action="media-next" aria-label="下一曲"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zm-9.5 6l8.5-6v12z"/></svg></button>'
+            + '</div>';
+          while (tmp.firstChild) card.appendChild(tmp.firstChild);
+          volWrap = card.querySelector('.dc-media-volume');
+          ctrlWrap = card.querySelector('.dc-media-controls');
+        }
+        if (volWrap) volWrap.style.display = '';
+        if (ctrlWrap) ctrlWrap.style.display = '';
+      } else {
+        if (volWrap) volWrap.style.display = 'none';
+        if (ctrlWrap) ctrlWrap.style.display = 'none';
+        if (powerBtn && powerBtn.parentNode) powerBtn.parentNode.style.display = available ? '' : 'none';
+      }
+      var playBtn = card.querySelector('.dc-media-btn--play');
+      if (playBtn) {
+        var isPlaying = lowerState === 'playing';
+        playBtn.setAttribute('aria-label', isPlaying ? '暂停' : '播放');
+        playBtn.innerHTML = isPlaying
+          ? '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+      }
       if (attrs.volume_level != null) {
-        var volPct = Math.max(0, Math.min(100, Math.round(Number(attrs.volume_level) * 100)));
         var volSlider = card.querySelector('.dc-media-vol-slider');
-        if (volSlider && document.activeElement !== volSlider) volSlider.value = String(volPct);
+        if (volSlider && !hdpIsElementFocused(volSlider)) volSlider.value = String(volPct);
         var volVal = card.querySelector('.dc-media-vol-val');
         if (volVal) volVal.textContent = volPct + '%';
       }
+    } else if (card.classList.contains('dc-button-card')) {
+      if (dState) dState.textContent = available ? '按下执行操作' : stateText;
+    } else if (card.classList.contains('dc-datetime')) {
+      var dtInput = card.querySelector('.dc-datetime-input');
+      if (dtInput) {
+        var hasD = dtInput.getAttribute('data-has-date') === 'true';
+        var hasT = dtInput.getAttribute('data-has-time') === 'true';
+        if (dState) dState.textContent = available ? (hasD && hasT ? '日期与时间' : (hasD ? '日期' : '时间')) : stateText;
+        if (available && !hdpIsElementFocused(dtInput)) {
+          var normDt = rawState.replace(' ', 'T');
+          var dPart = /^\\d{4}-\\d{2}-\\d{2}/.test(normDt) ? normDt.slice(0, 10) : '';
+          var tMatch = normDt.match(/(?:^|[T\\s])(\\d{2}:\\d{2})/);
+          var tPart = tMatch ? tMatch[1] : '';
+          dtInput.value = hasD && hasT ? (dPart && tPart ? dPart + 'T' + tPart : '') : (hasD ? dPart : tPart);
+        }
+      }
     } else if (card.classList.contains('dc-number')) {
+      if (dState) dState.textContent = available ? '数值控制' : stateText;
       var nUnit = attrs.unit_of_measurement || '';
       var nRange = card.querySelector('.dc-number-range');
-      if (nRange && document.activeElement !== nRange) nRange.value = rawState;
+      if (nRange && !hdpIsElementFocused(nRange)) nRange.value = rawState;
       var nChip = card.querySelector('.dc-control-chip-value');
       if (nChip) nChip.textContent = rawState + (nUnit ? ' ' + nUnit : '');
     } else if (card.classList.contains('dc-select')) {
+      if (dState) dState.textContent = available ? '选项控制' : stateText;
       var sel = card.querySelector('.dc-select-control');
-      if (sel && document.activeElement !== sel) sel.value = rawState;
+      if (sel && !hdpIsElementFocused(sel)) sel.value = rawState;
       var selChip = card.querySelector('.dc-control-chip-value');
       if (selChip) selChip.textContent = rawState;
     } else if (card.classList.contains('dc-text')) {
+      if (dState) dState.textContent = available ? '文本输入' : stateText;
       var txt = card.querySelector('.dc-text-input');
-      if (txt && document.activeElement !== txt) txt.value = rawState;
+      if (txt && !hdpIsElementFocused(txt)) txt.value = rawState;
     } else if (card.classList.contains('dc-counter')) {
       var cntVal = card.querySelector('.dc-counter-value');
       if (cntVal) cntVal.textContent = rawState;
+      var cNum = parseFloat(rawState);
+      var cMin = parseFloat(attrs.minimum != null ? attrs.minimum : attrs.min);
+      var cMax = parseFloat(attrs.maximum != null ? attrs.maximum : attrs.max);
+      var decBtn = card.querySelector('[data-action="counter-change"][data-delta="-1"]');
+      var incBtn = card.querySelector('[data-action="counter-change"][data-delta="1"]');
+      if (decBtn) decBtn.disabled = !available || (!isNaN(cMin) && !isNaN(cNum) && cNum <= cMin);
+      if (incBtn) incBtn.disabled = !available || (!isNaN(cMax) && !isNaN(cNum) && cNum >= cMax);
     } else if (domain === 'lock') {
       if (dState) hdpSetTrailingText(dState, stateText);
       var lockBtn = card.querySelector('.dc-lock-btn');
@@ -2262,18 +2852,32 @@ function hdpPatchEntityDOM(entityId, stateObj) {
       hdpSetTrailingText(dState, stateText);
     }
   }
+  hdpScheduleAggregateSync();
 }
 
+var hdpLiveSyncRetryCount = 0;
 function hdpInitLiveStateSync() {
+  hdpStartLiveTimersAndClock();
   if (window.hdpLiveStateSyncInitialized) return;
   var conn = hdpFindHassConnection();
-  if (!conn || typeof conn.subscribeEvents !== 'function') return;
+  if (!conn || typeof conn.subscribeEvents !== 'function') {
+    if (hdpLiveSyncRetryCount < 10 && typeof setTimeout === 'function') {
+      hdpLiveSyncRetryCount += 1;
+      setTimeout(hdpInitLiveStateSync, Math.min(3000, 300 * hdpLiveSyncRetryCount));
+    }
+    return;
+  }
   window.hdpLiveStateSyncInitialized = true;
+  hdpLiveSyncRetryCount = 0;
   try {
     var sub = conn.subscribeEvents(function(event) {
       var data = event && event.data;
       if (!data || !data.entity_id || !data.new_state) return;
       hdpPatchEntityDOM(data.entity_id, data.new_state);
+      if (typeof window.hdpSyncNativeBlueprintCardsHass === 'function') {
+        var liveHass = hdpFindHass();
+        if (liveHass) window.hdpSyncNativeBlueprintCardsHass(liveHass);
+      }
     }, 'state_changed');
     if (sub && typeof sub.then === 'function') {
       sub.then(function(unsub) {
@@ -2289,6 +2893,7 @@ function hdpInitLiveStateSync() {
   }
 }
 window.hdpPatchEntityDOM = hdpPatchEntityDOM;
+window.hdpPatchAggregateSections = hdpPatchAggregateSections;
 window.hdpInitLiveStateSync = hdpInitLiveStateSync;
 `;
 }

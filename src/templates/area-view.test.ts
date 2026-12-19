@@ -262,4 +262,37 @@ describe('area view', () => {
     const largeAreaHtml = buildAreaHTML('Large Room', manyEntities, hass);
     expect(largeAreaHtml).toContain('data-area-search="true"');
   });
+
+  it('scopes area slots by areaId while preserving legacy area.* fallback and sorts entity slots by order', () => {
+    const config: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        cards: {
+          slots: {
+            'area.living.domain.light': {
+              yaml: 'type: custom:html-pro-card\ncontent: |\n  <div>Living Custom Lights</div>',
+            },
+            'entity.light.k_b': { order: 0 },
+            'entity.light.k_a': { order: 1 },
+          },
+        },
+      } as any,
+    };
+
+    const livingHtml = buildAreaHTML('客厅', entities, hass, undefined, 'living', config);
+    const bedroomHtml = buildAreaHTML('卧室', entities, hass, undefined, 'bedroom', config);
+    expect(livingHtml).toContain('Living Custom Lights');
+    expect(livingHtml).toContain('data-card-slot="area.living.domain.light"');
+    expect(bedroomHtml).not.toContain('Living Custom Lights');
+    expect(bedroomHtml).toContain('data-card-slot="area.bedroom.domain.light"');
+
+    const twoLights: EntityInfo[] = [
+      { ...entities[0], entity_id: 'light.k_a', name: 'Lamp A' },
+      { ...entities[0], entity_id: 'light.k_b', name: 'Lamp B' },
+    ];
+    const orderedHtml = buildAreaHTML('Ordered Room', twoLights, hass, undefined, 'ordered', config);
+    expect(orderedHtml.indexOf('data-card-slot="entity.light.k_b"')).toBeLessThan(
+      orderedHtml.indexOf('data-card-slot="entity.light.k_a"'),
+    );
+  });
 });

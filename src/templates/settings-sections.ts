@@ -139,6 +139,64 @@ export function getSettingsSectionsCSS(): string {
   .st-section--open .st-chevron {
     transform: rotate(180deg);
   }
+  .st-section--open .st-section-hdr {
+    border-bottom: 1px solid var(--hdp-divider, rgba(0,0,0,0.06));
+  }
+  .st-section--filtered-out {
+    display: none !important;
+  }
+  .st-nav-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: var(--hdp-radius, 14px);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    border: 1px solid var(--hdp-border);
+    box-shadow: var(--hdp-shadow-card);
+  }
+  .st-search-input {
+    width: 100%;
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-muted, var(--hdp-bg));
+    color: var(--hdp-text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .st-search-input:focus {
+    border-color: var(--hdp-primary);
+    box-shadow: 0 0 0 3px var(--hdp-primary-glow, rgba(79,110,247,0.14));
+  }
+  .st-jump-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .st-jump-pill {
+    appearance: none;
+    min-height: 30px;
+    padding: 4px 11px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-control-bg, var(--hdp-surface-card, var(--hdp-card-bg)));
+    color: var(--hdp-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .st-jump-pill:hover {
+    border-color: var(--hdp-primary);
+    color: var(--hdp-primary);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+  }
   .st-section-body {
     display: none;
     padding: 0 18px 18px 18px;
@@ -238,7 +296,7 @@ export function getSettingsSectionsCSS(): string {
     flex-shrink: 0;
   }
   .st-toggle--on { background: var(--hdp-primary); justify-content: flex-end; }
-  .st-toggle--off { background: var(--hdp-divider, #ddd); justify-content: flex-start; }
+  .st-toggle--off { background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent); border: 1px solid var(--hdp-border); justify-content: flex-start; }
   .st-toggle-knob {
     width: 20px; height: 20px;
     border-radius: 50%;
@@ -399,6 +457,15 @@ export function getSettingsSectionsCSS(): string {
   .st-settings-actions-buttons .st-btn:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
+  }
+  .st-settings-actions[data-dirty="true"] {
+    border-color: color-mix(in srgb, var(--hdp-primary) 55%, var(--hdp-border));
+    background: color-mix(in srgb, var(--hdp-card-bg) 84%, var(--hdp-primary) 16%);
+    box-shadow: var(--hdp-shadow-elevated);
+  }
+  .st-settings-actions[data-dirty="true"] .st-settings-actions-text {
+    color: var(--hdp-primary);
+    font-weight: 700;
   }
   .st-keyword-grid {
     display: grid;
@@ -669,6 +736,10 @@ export function getSettingsSectionsCSS(): string {
     backdrop-filter: blur(10px);
     box-sizing: border-box !important;
   }
+  @keyframes hdpDlgIn {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
   .hdp-dlg-box {
     width: min(500px, calc(100vw - 36px));
     max-height: min(86dvh, calc(100vh - 36px));
@@ -684,6 +755,7 @@ export function getSettingsSectionsCSS(): string {
     font: 14px/1.5 var(--hdp-font, system-ui, sans-serif);
     overflow: auto;
     box-sizing: border-box;
+    animation: hdpDlgIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .hdp-dlg-title {
     font-size: 16px;
@@ -733,16 +805,35 @@ export function getSettingsSectionsCSS(): string {
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, filter 0.16s ease, transform 0.14s ease;
+  }
+  .hdp-dlg-btn:hover {
+    border-color: var(--hdp-primary, #4F6EF7);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+  }
+  .hdp-dlg-btn:focus-visible {
+    outline: 2px solid var(--hdp-primary, #4F6EF7);
+    outline-offset: 2px;
   }
   .hdp-dlg-btn--primary {
     background: var(--hdp-primary, #4F6EF7);
     border-color: var(--hdp-primary, #4F6EF7);
     color: var(--hdp-text-inverse, #fff);
   }
+  .hdp-dlg-btn--primary:hover {
+    background: var(--hdp-primary, #4F6EF7);
+    color: var(--hdp-text-inverse, #fff);
+    filter: brightness(1.06);
+  }
   .hdp-dlg-btn--danger {
     background: var(--hdp-danger, #EF4444);
     border-color: var(--hdp-danger, #EF4444);
     color: #fff;
+  }
+  .hdp-dlg-btn--danger:hover {
+    background: var(--hdp-danger, #EF4444);
+    color: #fff;
+    filter: brightness(1.06);
   }
   @media (max-width: 720px) {
     .st-plan-hero { grid-template-columns: 1fr; }
@@ -973,6 +1064,8 @@ function hdpMarkSettingsDirty() {
   if (bar) bar.setAttribute('data-dirty', 'true');
   var text = hdpSettingsQuery('.st-settings-actions-text');
   if (text) text.textContent = '有未保存的更改';
+  var dots = hdpSettingsQueryAll('[data-hdp-settings-dirty-dot]');
+  for (var i = 0; i < dots.length; i++) dots[i].setAttribute('data-dirty', 'true');
 }
 
 function hdpMarkSettingsClean() {
@@ -982,7 +1075,30 @@ function hdpMarkSettingsClean() {
   if (bar) bar.setAttribute('data-dirty', 'false');
   var text = hdpSettingsQuery('.st-settings-actions-text');
   if (text) text.textContent = '修改设置后点击保存生效';
+  var dots = hdpSettingsQueryAll('[data-hdp-settings-dirty-dot]');
+  for (var i = 0; i < dots.length; i++) dots[i].setAttribute('data-dirty', 'false');
 }
+
+window.hdpFilterSettingsSections = function(rawQuery) {
+  var query = String(rawQuery || '').trim().toLowerCase();
+  var sections = hdpSettingsQueryAll('.st-section');
+  for (var i = 0; i < sections.length; i++) {
+    var sec = sections[i];
+    if (!query) {
+      if (sec.classList) sec.classList.remove('st-section--filtered-out');
+      continue;
+    }
+    var matched = String(sec.textContent || '').toLowerCase().indexOf(query) !== -1;
+    if (sec.classList) {
+      sec.classList.toggle('st-section--filtered-out', !matched);
+      if (matched) {
+        sec.classList.add('st-section--open');
+        var hdr = sec.querySelector && sec.querySelector('.st-section-hdr');
+        if (hdr) hdr.setAttribute('aria-expanded', 'true');
+      }
+    }
+  }
+};
 
 window.hdpPersistSettingsAndReload = function(successDelay, fallbackDelay, configOverride) {
   successDelay = successDelay || 800;
@@ -1028,7 +1144,15 @@ window.hdpSaveSetting = function(path, value) {
     var avatars = hdpSettingsQueryAll('.sb-avatar');
     for (var i = 0; i < avatars.length; i++) {
       var avatar = avatars[i];
-      if (!avatarUrl) continue;
+      if (!avatarUrl) {
+        var existingImg = avatar.querySelector && avatar.querySelector('.sb-avatar-img');
+        if (existingImg && existingImg.remove) existingImg.remove();
+        if (!avatar.textContent) {
+          var fallbackName = (hdpGetDraftPathValue('dashboard.name') || 'HA');
+          avatar.textContent = String(fallbackName).trim().slice(0, 2).toUpperCase() || 'HA';
+        }
+        continue;
+      }
       var image = avatar.querySelector('.sb-avatar-img') || document.createElement('img');
       image.className = 'sb-avatar-img'; image.setAttribute('alt', 'Dashboard avatar'); image.setAttribute('loading', 'lazy'); image.setAttribute('src', avatarUrl);
       if (!image.parentNode) { avatar.textContent = ''; avatar.appendChild(image); }
@@ -1245,6 +1369,21 @@ if (!window.hdpSettingsCommandHandlerReady) {
       window.hdpToggleSection(control.getAttribute('data-section') || '');
       return;
     }
+    if (action === 'jump-settings-section') {
+      e.preventDefault();
+      var targetSecId = control.getAttribute('data-section') || '';
+      var targetSec = targetSecId ? hdpSettingsById(targetSecId) : null;
+      if (targetSec) {
+        if (targetSec.classList) {
+          targetSec.classList.remove('st-section--filtered-out');
+          targetSec.classList.add('st-section--open');
+        }
+        var targetHdr = targetSec.querySelector && targetSec.querySelector('.st-section-hdr');
+        if (targetHdr) targetHdr.setAttribute('aria-expanded', 'true');
+        if (typeof targetSec.scrollIntoView === 'function') targetSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
     if (action === 'toggle-setting') {
       e.preventDefault();
       var path = control.getAttribute('data-setting') || '';
@@ -1329,6 +1468,11 @@ if (!window.hdpSettingsCommandHandlerReady) {
     window.hdpSaveSetting(path, value);
   }, true);
   document.addEventListener('input', function(e) {
+    var settingsSearch = hdpClosestSettingsControl(e, '[data-settings-search="true"]');
+    if (settingsSearch && settingsSearch.getAttribute && settingsSearch.getAttribute('data-settings-search') === 'true') {
+      window.hdpFilterSettingsSections(settingsSearch.value);
+      return;
+    }
     var favFilter = hdpClosestSettingsControl(e, '[data-settings-filter="favorites"]');
     if (favFilter && favFilter.getAttribute && favFilter.getAttribute('data-settings-filter') === 'favorites') {
       window.hdpFilterFavoriteChips(favFilter.value, favFilter);
@@ -1344,6 +1488,12 @@ window.hdpOpenDialog = function(options) {
   options = options || {};
   if (typeof document === 'undefined' || !document.createElement || !document.body) {
     return false;
+  }
+  if (document.head && !document.getElementById('hdp-dlg-global-style')) {
+    var dlgStyle = document.createElement('style');
+    dlgStyle.id = 'hdp-dlg-global-style';
+    dlgStyle.textContent = '.hdp-dlg-overlay{position:fixed!important;inset:0!important;z-index:2147483100!important;display:grid!important;place-items:center!important;padding:18px!important;background:var(--hdp-overlay-bg,rgba(8,12,22,.48))!important;backdrop-filter:blur(10px);box-sizing:border-box!important}.hdp-dlg-box{width:min(500px,calc(100vw - 36px));max-height:min(86dvh,calc(100vh - 36px));display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:var(--hdp-radius-lg,16px);background:var(--hdp-modal-bg,var(--hdp-card-bg,#fff));border:1px solid var(--hdp-border,rgba(0,0,0,.12));box-shadow:var(--hdp-shadow-elevated,0 24px 64px rgba(0,0,0,.28));color:var(--hdp-text,#1a1d26);font:14px/1.5 var(--hdp-font,system-ui,sans-serif);overflow:auto;box-sizing:border-box}.hdp-dlg-title{font-size:16px;font-weight:800;color:var(--hdp-text,#1a1d26)}.hdp-dlg-msg{font-size:13px;color:var(--hdp-text-secondary,#6b7280);white-space:pre-wrap;word-break:break-word}.hdp-dlg-input,.hdp-dlg-textarea{width:100%;padding:10px 12px;border-radius:var(--hdp-radius-sm,8px);border:1px solid var(--hdp-border,rgba(0,0,0,.15));background:var(--hdp-surface-card,var(--hdp-card-bg,#fff));color:var(--hdp-text,#1a1d26);font:inherit;font-size:13px;box-sizing:border-box}.hdp-dlg-textarea{min-height:120px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}.hdp-dlg-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:4px}.hdp-dlg-btn{appearance:none;min-height:38px;padding:8px 16px;border-radius:10px;border:1px solid var(--hdp-border,rgba(0,0,0,.14));background:var(--hdp-control-bg,var(--hdp-card-bg,#fff));color:var(--hdp-text,#1a1d26);font:inherit;font-size:13px;font-weight:700;cursor:pointer}.hdp-dlg-btn--primary{background:var(--hdp-primary,#4F6EF7);border-color:var(--hdp-primary,#4F6EF7);color:var(--hdp-text-inverse,#fff)}.hdp-dlg-btn--danger{background:var(--hdp-danger,#EF4444);border-color:var(--hdp-danger,#EF4444);color:#fff}';
+    document.head.appendChild(dlgStyle);
   }
   var prev = document.getElementById('hdp-dialog-overlay');
   if (prev && prev.remove) prev.remove();
@@ -1497,8 +1647,20 @@ window.hdpResetConfig = function() {
   if (typeof confirm === 'function' && confirm('确定重置所有设置？此操作不可撤销。')) runReset();
 };
 
+function hdpGetActiveConfigForExport() {
+  var hasLocal = false;
+  try { hasLocal = Boolean(localStorage.getItem('hdp_config')); } catch(e) {}
+  var localCfg = hdpLoadConfig();
+  if (!hasLocal && window.hdpInitialSettingsConfig && typeof window.hdpInitialSettingsConfig === 'object') {
+    return typeof hdpDeepMerge === 'function'
+      ? hdpDeepMerge(localCfg, JSON.parse(JSON.stringify(window.hdpInitialSettingsConfig)))
+      : JSON.parse(JSON.stringify(window.hdpInitialSettingsConfig));
+  }
+  return localCfg;
+}
+
 window.hdpExportConfig = function() {
-  var config = hdpLoadConfig();
+  var config = hdpGetActiveConfigForExport();
   var json = JSON.stringify(config, null, 2);
   var blob = new Blob([json], { type: 'application/json' });
   var url = URL.createObjectURL(blob);
@@ -1506,7 +1668,7 @@ window.hdpExportConfig = function() {
   a.href = url;
   a.download = 'hdp-config.json';
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(function() { try { URL.revokeObjectURL(url); } catch(e) {} }, 1000);
 };
 
 window.hdpImportConfig = function() {
@@ -1528,7 +1690,13 @@ window.hdpImportConfig = function() {
           throw new Error('配置文件格式不正确');
         }
         hdpClearConfig();
+        if (normalized.visual && normalized.visual.theme && !normalized.visual.theme_id) {
+          normalized.visual.theme_id = normalized.visual.theme;
+        }
         hdpSaveConfig(normalized);
+        if (normalized.visual && typeof normalized.visual === 'object') {
+          try { localStorage.setItem('hdp_visual_config', JSON.stringify(normalized.visual)); } catch(e) {}
+        }
         var reload = function() {
           window.hdpNotify('配置已导入，页面将刷新', 'success');
           setTimeout(function() { location.reload(); }, 600);
@@ -1560,18 +1728,59 @@ function hdpBase64UrlDecode(value) {
   return decodeURIComponent(escape(atob(normalized)));
 }
 
+var HDP_KNOWN_ENTITY_DOMAINS = {
+  ai_task:1, alarm_control_panel:1, alert:1, assist_satellite:1, automation:1,
+  binary_sensor:1, button:1, calendar:1, camera:1, climate:1, conversation:1,
+  counter:1, cover:1, date:1, datetime:1, device_tracker:1, event:1, fan:1,
+  geo_location:1, group:1, humidifier:1, image:1, input_boolean:1, input_button:1,
+  input_datetime:1, input_number:1, input_select:1, input_text:1, lawn_mower:1,
+  light:1, lock:1, media_player:1, notify:1, number:1, persistent_notification:1,
+  person:1, plant:1, proximity:1, remote:1, scene:1, schedule:1, script:1,
+  select:1, sensor:1, siren:1, stt:1, sun:1, switch:1, text:1, time:1, timer:1,
+  todo:1, tts:1, update:1, vacuum:1, valve:1, wake_word:1, water_heater:1,
+  weather:1, zone:1
+};
+
+function hdpIsKnownEntityId(candidate) {
+  var str = String(candidate || '');
+  var dot = str.indexOf('.');
+  if (dot <= 0 || dot === str.length - 1) return false;
+  var domain = str.slice(0, dot);
+  var objectId = str.slice(dot + 1);
+  return Boolean(HDP_KNOWN_ENTITY_DOMAINS[domain]) && /^[a-z0-9_]+$/.test(objectId);
+}
+
+function hdpParseEntitySlotKey(key) {
+  var prefixes = ['entity.', 'home.favorites.', 'home.people.'];
+  for (var i = 0; i < prefixes.length; i++) {
+    if (key.indexOf(prefixes[i]) !== 0) continue;
+    var candidate = key.slice(prefixes[i].length);
+    if (hdpIsKnownEntityId(candidate)) {
+      return { prefix: prefixes[i], entityId: candidate };
+    }
+  }
+  return null;
+}
+
 function hdpExtractEntityIds(value) {
   var found = {};
   var re = /\\b([a-z_]+\\.[a-z0-9_]+)\\b/g;
   function walk(item) {
     if (typeof item === 'string') {
       var match;
-      while ((match = re.exec(item))) found[match[1]] = true;
+      while ((match = re.exec(item))) {
+        if (hdpIsKnownEntityId(match[1])) found[match[1]] = true;
+      }
       re.lastIndex = 0;
     } else if (Array.isArray(item)) {
       item.forEach(walk);
     } else if (item && typeof item === 'object') {
-      Object.keys(item).forEach(function(key) { walk(item[key]); });
+      Object.keys(item).forEach(function(key) {
+        if (key === 'hidden_device_types') return;
+        var parsedKey = hdpParseEntitySlotKey(key);
+        if (parsedKey) found[parsedKey.entityId] = true;
+        walk(item[key]);
+      });
     }
   }
   walk(value);
@@ -1579,6 +1788,7 @@ function hdpExtractEntityIds(value) {
 }
 
 function hdpApplyEntityMapping(value, mapping) {
+  if (!mapping || !Object.keys(mapping).length) return value;
   if (typeof value === 'string') {
     var result = value;
     Object.keys(mapping).sort(function(a, b) { return b.length - a.length; }).forEach(function(from) {
@@ -1589,7 +1799,17 @@ function hdpApplyEntityMapping(value, mapping) {
   if (Array.isArray(value)) return value.map(function(item) { return hdpApplyEntityMapping(item, mapping); });
   if (value && typeof value === 'object') {
     var mapped = {};
-    Object.keys(value).forEach(function(key) { mapped[key] = hdpApplyEntityMapping(value[key], mapping); });
+    Object.keys(value).forEach(function(key) {
+      if (key === 'hidden_device_types') {
+        mapped[key] = value[key];
+        return;
+      }
+      var parsedKey = hdpParseEntitySlotKey(key);
+      var nextKey = parsedKey && mapping[parsedKey.entityId]
+        ? parsedKey.prefix + mapping[parsedKey.entityId]
+        : key;
+      mapped[nextKey] = hdpApplyEntityMapping(value[key], mapping);
+    });
     return mapped;
   }
   return value;
@@ -1822,6 +2042,21 @@ function hdpNormalizeCardLayout(value) {
   if (isFinite(tabletCanvasWidth) && tabletCanvasWidth >= 320) {
     layout.tablet_canvas_width = Math.min(2048, Math.round(tabletCanvasWidth));
   }
+  if (source.views && typeof source.views === 'object' && !Array.isArray(source.views)) {
+    var normalizedViews = {};
+    Object.keys(source.views).forEach(function(viewId) {
+      var rawView = source.views[viewId];
+      if (!viewId || !rawView || typeof rawView !== 'object' || Array.isArray(rawView)) return;
+      var viewLayout = {};
+      if (rawView.mode === 'grid' || rawView.mode === 'freeform') viewLayout.mode = rawView.mode;
+      var vw = Number(rawView.canvas_width);
+      if (isFinite(vw) && vw >= 320) viewLayout.canvas_width = Math.min(4096, Math.round(vw));
+      var vtw = Number(rawView.tablet_canvas_width);
+      if (isFinite(vtw) && vtw >= 320) viewLayout.tablet_canvas_width = Math.min(2048, Math.round(vtw));
+      if (Object.keys(viewLayout).length) normalizedViews[viewId] = viewLayout;
+    });
+    if (Object.keys(normalizedViews).length) layout.views = normalizedViews;
+  }
   return layout;
 }
 
@@ -1993,9 +2228,14 @@ window.hdpShowImportReport = function() {
 };
 
 window.hdpExportShareCode = function() {
-  var config = hdpLoadConfig();
+  var config = hdpGetActiveConfigForExport();
   var visual = {};
-  try { visual = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}'); } catch(e) {}
+  try {
+    var rawVisual = localStorage.getItem('hdp_visual_config');
+    visual = rawVisual ? JSON.parse(rawVisual) : (config.visual || {});
+  } catch(e) {
+    visual = config.visual || {};
+  }
   var blueprints = typeof hdpBlueprintLoad === 'function' ? hdpBlueprintLoad() : ((config.blueprints && config.blueprints.pages) || []);
   var source = { hdp_config: config, visual_config: visual, blueprints: blueprints };
   var bundle = {
@@ -2031,15 +2271,25 @@ function hdpApplyImportedShareCode(code) {
       throw new Error('分享码版本不支持');
     }
     var mapping = hdpBuildEntityMapping(bundle.source_entities || hdpExtractEntityIds(bundle));
-    hdpSaveImportReport('share-code', mapping);
     var config = hdpNormalizeHDPConfig(hdpApplyEntityMapping(bundle.hdp_config || {}, mapping.mapping)) || {};
+    delete config.permissions;
     var visual = hdpNormalizeVisualConfig(bundle.visual_config) || {};
     var blueprints = hdpNormalizeBlueprints(hdpApplyEntityMapping(bundle.blueprints || [], mapping.mapping));
+    if (!blueprints.length && config.blueprints && Array.isArray(config.blueprints.pages) && config.blueprints.pages.length) {
+      blueprints = hdpNormalizeBlueprints(config.blueprints.pages);
+    }
+
+    if (Object.keys(visual).length) {
+      config.visual = Object.assign({}, config.visual || {}, visual);
+      if (config.visual.theme) config.visual.theme_id = config.visual.theme;
+    }
+    config.blueprints = Object.assign({}, config.blueprints || {}, { pages: blueprints });
 
     hdpClearConfig();
+    hdpSaveImportReport('share-code', mapping);
     hdpSaveConfig(config);
     try { localStorage.setItem('hdp_visual_config', JSON.stringify(visual)); } catch(e) {}
-    if (typeof hdpBlueprintSave === 'function') hdpBlueprintSave(blueprints);
+    try { localStorage.setItem('hdp_blueprints', JSON.stringify(blueprints)); } catch(e) {}
 
     var finish = function() {
       var msg = mapping.unmapped.length
@@ -2060,17 +2310,110 @@ function hdpApplyImportedShareCode(code) {
 }
 
 window.hdpImportShareCode = function() {
+  var previewAndConfirm = function(rawCode) {
+    if (!rawCode) return;
+    try {
+      var trimmed = String(rawCode).trim();
+      if (trimmed.indexOf('HDP1.') !== 0) throw new Error('分享码格式不正确，需以 HDP1. 开头');
+      var bundle = JSON.parse(hdpBase64UrlDecode(trimmed.slice(5)));
+      if (bundle.schema !== 'hass-dashboard-pro.share.v1' || bundle.version !== 1) {
+        throw new Error('分享码版本不支持');
+      }
+      var mapping = hdpBuildEntityMapping(bundle.source_entities || hdpExtractEntityIds(bundle));
+      var bpCount = Array.isArray(bundle.blueprints) ? bundle.blueprints.length : 0;
+      var slotCount = bundle.hdp_config && bundle.hdp_config.cards && bundle.hdp_config.cards.slots
+        ? Object.keys(bundle.hdp_config.cards.slots).length
+        : 0;
+      var summary = [
+        '来源名称：' + (bundle.name || '未命名仪表盘'),
+        '自动匹配实体：' + mapping.matches.length + ' 个，未匹配：' + mapping.unmapped.length + ' 个',
+        '包含蓝图页面：' + bpCount + ' 个，自定义卡片槽位：' + slotCount + ' 个',
+        '',
+        '确认后将覆盖当前仪表盘配置并自动刷新，是否继续？'
+      ].join('\\n');
+      if (window.hdpOpenDialog({
+        kind: 'confirm',
+        title: '确认复刻分享码',
+        message: summary,
+        confirmText: '确认覆盖导入',
+        cancelText: '取消',
+        danger: true,
+        onConfirm: function() { hdpApplyImportedShareCode(trimmed); }
+      })) return;
+      hdpApplyImportedShareCode(trimmed);
+    } catch (err) {
+      window.hdpNotify('导入失败: ' + (err && err.message ? err.message : err), 'error');
+    }
+  };
   if (window.hdpOpenDialog({
     kind: 'textarea',
     title: '复刻 / 导入分享码',
-    message: '粘贴 HDP1. 开头的分享码，将自动映射当前家庭的设备实体：',
+    message: '粘贴 HDP1. 开头的分享码，系统会先解析并展示实体匹配预览：',
     placeholder: 'HDP1....',
-    confirmText: '开始导入',
-    onConfirm: hdpApplyImportedShareCode
+    confirmText: '解析并预览',
+    onConfirm: previewAndConfirm
   })) return;
   var code = typeof prompt === 'function' ? prompt('粘贴分享码') : null;
   if (code) hdpApplyImportedShareCode(code);
 };
+
+window.hdpLoadThemeFiles = function() {
+  var listEl = typeof window.hdpById === 'function' ? window.hdpById('st-theme-files-list') : (document.getElementById ? document.getElementById('st-theme-files-list') : null);
+  if (!listEl || typeof fetch !== 'function') return;
+  function renderThemeItems(items) {
+    listEl.innerHTML = '';
+    if (!Array.isArray(items) || !items.length) {
+      listEl.innerHTML = '<div class="st-row-desc">未检测到自定义主题文件（可创建 /local/hass-dashboard-pro/themes/index.json）</div>';
+      return;
+    }
+    items.forEach(function(item) {
+      if (!item || typeof item !== 'object' || !item.colors) return;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'st-btn';
+      btn.textContent = '应用主题：' + String(item.name || '未命名主题');
+      btn.addEventListener('click', function() {
+        var nextVisual = Object.assign({}, item.colors || {});
+        if (item.layout && item.layout.border_radius != null) nextVisual.border_radius = Number(item.layout.border_radius);
+        if (item.layout && item.layout.card_padding != null) nextVisual.card_padding = Number(item.layout.card_padding);
+        if (item.layout && item.layout.card_gap != null) nextVisual.card_gap = Number(item.layout.card_gap);
+        if (item.font_family) nextVisual.font_family = String(item.font_family);
+        if (item.card_style) nextVisual.card_style = String(item.card_style);
+        if (typeof window.hdpSaveVisualConfig === 'function') window.hdpSaveVisualConfig(nextVisual);
+        if (typeof hdpShowToast === 'function') hdpShowToast('主题「' + String(item.name || '自定义') + '」已暂存，保存后生效', 'success');
+      });
+      listEl.appendChild(btn);
+    });
+  }
+  try {
+    var cached = localStorage.getItem('hdp_theme_files');
+    if (cached) { renderThemeItems(JSON.parse(cached)); return; }
+  } catch(e) {}
+  fetch('/local/hass-dashboard-pro/themes/index.json', { cache: 'no-store' })
+    .then(function(res) { return res.ok ? res.json() : []; })
+    .then(function(manifest) {
+      if (!Array.isArray(manifest)) return [];
+      return Promise.all(manifest.map(function(entry) {
+        if (typeof entry === 'string') {
+          var safeFile = entry.replace(/[^a-zA-Z0-9._-]/g, '');
+          if (!safeFile || safeFile.indexOf('..') !== -1) return null;
+          return fetch('/local/hass-dashboard-pro/themes/' + safeFile, { cache: 'no-store' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .catch(function() { return null; });
+        }
+        return entry && typeof entry === 'object' ? entry : null;
+      }));
+    })
+    .then(function(themes) {
+      var valid = (themes || []).filter(function(t) { return t && typeof t === 'object' && t.colors; });
+      try { localStorage.setItem('hdp_theme_files', JSON.stringify(valid)); } catch(e) {}
+      renderThemeItems(valid);
+    })
+    .catch(function() { renderThemeItems([]); });
+};
+if (typeof document !== 'undefined' && document.readyState !== 'loading') {
+  try { window.hdpLoadThemeFiles(); } catch(e) {}
+}
 
 window.hdpRefreshThemes = function() {
   var doRefresh = function() {
@@ -2127,6 +2470,10 @@ window.hdpApplyDesignPlan = function(plan) {
   }
   window.hdpDraftVisualConfig = JSON.parse(JSON.stringify(visual));
   window.hdpDraftVisualDirty = true;
+  var planChoices = hdpSettingsQueryAll('.st-plan-choice');
+  for (var pi = 0; pi < planChoices.length; pi++) {
+    planChoices[pi].classList.toggle('st-plan-choice--active', planChoices[pi].getAttribute('data-plan') === plan.pack_id);
+  }
 
   if (typeof hdpShowToast === 'function') {
     hdpShowToast('方案已暂存，点击保存并应用后生效', 'success');
@@ -2214,6 +2561,7 @@ function orderListHTML(
 
 export function buildDashboardSection(config: StrategyConfig): string {
   const name = config.hdp_config?.dashboard?.name || config.title || '智能家居';
+  const icon = config.hdp_config?.dashboard?.icon || 'mdi:home';
   const avatarUrl = config.hdp_config?.dashboard?.avatar_url || '';
   const backgroundUrl = config.hdp_config?.dashboard?.background_image_url || '';
   return sectionCard('dashboard', '仪表盘', iconDashboard(), `
@@ -2223,6 +2571,13 @@ export function buildDashboardSection(config: StrategyConfig): string {
         <div class="st-row-desc">仪表盘显示名称</div>
       </div>
       <input class="st-input" name="dashboard.name" data-setting="dashboard.name" value="${escapeAttribute(name)}" />
+    </div>
+    <div class="st-row">
+      <div>
+        <div class="st-row-label">图标</div>
+        <div class="st-row-desc">首页视图 MDI 图标（如 mdi:home）</div>
+      </div>
+      <input class="st-input" name="dashboard.icon" data-setting="dashboard.icon" value="${escapeAttribute(icon)}" placeholder="mdi:home" />
     </div>
     <div class="st-row">
       <div>
@@ -2286,7 +2641,7 @@ export function buildHomeSection(config: StrategyConfig, hass?: Hass): string {
   const homeConfig = getEffectiveHDPConfig(config)?.home;
   const hiddenSections: string[] = homeConfig?.hidden_sections || [];
   const hiddenInfoCards: string[] = homeConfig?.hidden_info_cards || [];
-  const sectionKeys: HomeSectionKey[] = ['status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
+  const sectionKeys: HomeSectionKey[] = ['scene_3d', 'status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
   const configuredOrder = (homeConfig?.section_order || []).filter((key): key is HomeSectionKey =>
     sectionKeys.includes(key as HomeSectionKey),
   );
@@ -2401,8 +2756,8 @@ export function buildHeaderSection(config: StrategyConfig): string {
     </div>
     <div class="st-row">
       <div>
-        <div class="st-row-label">显示通知</div>
-        <div class="st-row-desc">在页眉显示通知数量</div>
+        <div class="st-row-label">显示通知与安防</div>
+        <div class="st-row-desc">在页眉显示 HA 通知数量与安防状态</div>
       </div>
       ${toggleHTML('header.show_notifications', showNotif, true)}
     </div>
@@ -2676,6 +3031,7 @@ export function buildThemeFilesSection(): string {
       </div>
       <span class="st-about-val">JSON</span>
     </div>
+    <div id="st-theme-files-list" class="st-action-row"></div>
     <div class="st-action-row">
       <button type="button" class="st-btn" data-action="refresh-themes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
@@ -2716,7 +3072,7 @@ export function buildAboutSection(): string {
   return sectionCard('about', '关于', iconInfo(), `
     <div class="st-about-row">
       <span>版本</span>
-      <span class="st-about-val">v5.0.0</span>
+      <span class="st-about-val">v5.1.0</span>
     </div>
     <div class="st-about-row">
       <span>架构</span>
@@ -2743,6 +3099,17 @@ export function buildAboutSection(): string {
 
 export function buildResetSection(): string {
   return sectionCard('reset', '重置与导出', iconReset(), `
+    <div class="st-row">
+      <div>
+        <div class="st-row-label">仪表盘分享码</div>
+        <div class="st-row-desc">导出或复刻包含布局、视觉主题与蓝图的一键分享码（导入时自动适配本地实体）</div>
+      </div>
+      <div class="st-settings-actions-buttons">
+        <button type="button" class="st-btn" data-action="export-share-code">导出分享码</button>
+        <button type="button" class="st-btn" data-action="import-share-code">复刻分享码</button>
+        <button type="button" class="st-btn" data-action="show-import-report">导入报告</button>
+      </div>
+    </div>
     <div class="st-row">
       <div>
         <div class="st-row-label">导出配置</div>

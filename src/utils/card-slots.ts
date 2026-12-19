@@ -121,6 +121,24 @@ export function getCardSlotCSS(): string {
     position: relative;
     z-index: 1;
   }
+  .hdp-card-slot--image > .ec,
+  .hdp-card-slot--image > .dvc,
+  .hdp-card-slot--image > .hdp-card,
+  .hdp-card-slot--image > .hdp-added-card,
+  .hdp-card-slot--image > .pp,
+  .hdp-card-slot--image > .env,
+  .hdp-card-slot--image > .pw,
+  .hdp-card-slot--image > .fv,
+  .hdp-card-slot--image > .sum,
+  .hdp-card-slot--image > .ds-section,
+  .hdp-card-slot--image > .dv-section {
+    background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 72%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .hdp-card-slot--image > .hw {
+    background: color-mix(in srgb, var(--hdp-primary) 42%, rgba(12, 16, 28, 0.42));
+    backdrop-filter: blur(6px);
+  }
   .hdp-card-slot--custom > .bp-html-card {
     width: 100%;
     height: 100%;
@@ -134,11 +152,37 @@ export function getCardSlotCSS(): string {
     outline: 2px dashed color-mix(in srgb, var(--hdp-primary) 60%, transparent);
     outline-offset: -4px;
   }
-  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content > .hdp-bento {
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content > .hdp-bento,
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas] > .hdp-bento {
     cursor: grab;
   }
-  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content > .hdp-bento:active {
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content > .hdp-bento:active,
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas] > .hdp-bento:active {
     cursor: grabbing;
+  }
+  .hdp-root--card-edit .hdp-home-content[data-hdp-layout-mode="freeform"] > .hdp-bento > .hdp-card-slot,
+  .hdp-root--card-edit .hdp-area-content[data-hdp-layout-mode="freeform"] > .hdp-bento > .hdp-card-slot {
+    cursor: move;
+    touch-action: none;
+  }
+  .hdp-root--card-edit .hdp-home-content[data-hdp-layout-mode="freeform"] > .hdp-bento > .hdp-card-slot .hdp-slot-edit-panel,
+  .hdp-root--card-edit .hdp-area-content[data-hdp-layout-mode="freeform"] > .hdp-bento > .hdp-card-slot .hdp-slot-edit-panel {
+    cursor: default;
+  }
+  .hdp-freeform-hud {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 26;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--hdp-primary) 92%, #0b1020);
+    color: var(--hdp-text-inverse, #fff);
+    font: 700 11px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.02em;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+    pointer-events: none;
+    white-space: nowrap;
   }
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content {
     grid-auto-rows: var(--hdp-density-row-height, 120px);
@@ -264,29 +308,39 @@ export function getCardSlotCSS(): string {
     border-color: currentColor;
     opacity: 0.82;
   }
-  .hdp-slot-resize-handle[data-resize-edge="n"] { top: 0; left: calc(50% - 24px); width: 48px; height: 12px; cursor: ns-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="s"] { bottom: 0; left: calc(50% - 24px); width: 48px; height: 12px; cursor: ns-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="e"] { right: 0; top: calc(50% - 24px); width: 12px; height: 48px; cursor: ew-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="w"] { left: 0; top: calc(50% - 24px); width: 12px; height: 48px; cursor: ew-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="n"] { top: 0; left: calc(50% - 28px); width: 56px; height: 14px; cursor: ns-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="s"] { bottom: 0; left: calc(50% - 28px); width: 56px; height: 14px; cursor: ns-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="e"] { right: 0; top: calc(50% - 28px); width: 14px; height: 56px; cursor: ew-resize; }
+  .hdp-slot-resize-handle[data-resize-edge="w"] { left: 0; top: calc(50% - 28px); width: 14px; height: 56px; cursor: ew-resize; }
   .hdp-slot-resize-handle[data-resize-edge="nw"] { left: 1px; top: 1px; cursor: nwse-resize; }
   .hdp-slot-resize-handle[data-resize-edge="ne"] { right: 1px; top: 1px; cursor: nesw-resize; }
   .hdp-slot-resize-handle[data-resize-edge="sw"] { left: 1px; bottom: 1px; cursor: nesw-resize; }
   .hdp-slot-resize-handle[data-resize-edge="se"] { right: 1px; bottom: 1px; cursor: nwse-resize; }
-  .hdp-slot-resize-handle[data-resize-edge="nw"]::after { border-left: 2px solid; border-top: 2px solid; }
-  .hdp-slot-resize-handle[data-resize-edge="ne"]::after { border-right: 2px solid; border-top: 2px solid; }
-  .hdp-slot-resize-handle[data-resize-edge="sw"]::after { border-left: 2px solid; border-bottom: 2px solid; }
-  .hdp-slot-resize-handle[data-resize-edge="se"]::after { border-right: 2px solid; border-bottom: 2px solid; }
+  .hdp-slot-resize-handle[data-resize-edge="nw"]::after { border-left: 2.5px solid; border-top: 2.5px solid; border-top-left-radius: 3px; }
+  .hdp-slot-resize-handle[data-resize-edge="ne"]::after { border-right: 2.5px solid; border-top: 2.5px solid; border-top-right-radius: 3px; }
+  .hdp-slot-resize-handle[data-resize-edge="sw"]::after { border-left: 2.5px solid; border-bottom: 2.5px solid; border-bottom-left-radius: 3px; }
+  .hdp-slot-resize-handle[data-resize-edge="se"]::after { border-right: 2.5px solid; border-bottom: 2.5px solid; border-bottom-right-radius: 3px; }
   .hdp-slot-resize-handle[data-resize-edge="n"]::after,
-  .hdp-slot-resize-handle[data-resize-edge="s"]::after { inset: 5px 8px; border-top: 2px solid; }
+  .hdp-slot-resize-handle[data-resize-edge="s"]::after { inset: 5px 10px; border-top: 2.5px solid; border-radius: 2px; }
   .hdp-slot-resize-handle[data-resize-edge="e"]::after,
-  .hdp-slot-resize-handle[data-resize-edge="w"]::after { inset: 8px 5px; border-left: 2px solid; }
+  .hdp-slot-resize-handle[data-resize-edge="w"]::after { inset: 10px 5px; border-left: 2.5px solid; border-radius: 2px; }
+  .hdp-slot-resize-handle:hover::after { opacity: 1; }
+  @media (pointer: coarse) {
+    .hdp-slot-resize-handle { width: 28px; height: 28px; }
+    .hdp-slot-resize-handle[data-resize-edge="n"],
+    .hdp-slot-resize-handle[data-resize-edge="s"] { left: calc(50% - 34px); width: 68px; height: 18px; }
+    .hdp-slot-resize-handle[data-resize-edge="e"],
+    .hdp-slot-resize-handle[data-resize-edge="w"] { top: calc(50% - 34px); width: 18px; height: 68px; }
+  }
   .hdp-slot-resize-handle:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
     background: var(--hdp-control-bg, var(--hdp-card-bg));
   }
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-card-slot > .hdp-slot-resize-handle,
-  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"] {
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-layout-mode="freeform"] .hdp-card-slot > .hdp-slot-resize-handle,
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"],
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas]:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"] {
     display: block;
     opacity: 0;
     pointer-events: none;
@@ -294,9 +348,15 @@ export function getCardSlotCSS(): string {
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:hover > .hdp-slot-resize-handle,
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:focus-within > .hdp-slot-resize-handle,
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content[data-hdp-layout-mode="freeform"] .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle,
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:hover > .hdp-slot-resize-handle,
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-layout-mode="freeform"] .hdp-card-slot:focus-within > .hdp-slot-resize-handle,
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-layout-mode="freeform"] .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle,
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:hover > .hdp-slot-resize-handle[data-resize-edge="se"],
   .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:focus-within > .hdp-slot-resize-handle[data-resize-edge="se"],
-  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"] {
+  .hdp-root--card-edit .hdp-view[data-view="home"] .hdp-home-content:not([data-hdp-layout-mode="freeform"]) .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"],
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas]:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:hover > .hdp-slot-resize-handle[data-resize-edge="se"],
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas]:not([data-hdp-layout-mode="freeform"]) .hdp-card-slot:focus-within > .hdp-slot-resize-handle[data-resize-edge="se"],
+  .hdp-root--card-edit .hdp-view .hdp-area-content[data-hdp-canvas]:not([data-hdp-layout-mode="freeform"]) .hdp-bento--selected > .hdp-card-slot > .hdp-slot-resize-handle[data-resize-edge="se"] {
     display: block;
     opacity: 1;
     pointer-events: auto;
@@ -438,39 +498,46 @@ export function getCardSlotCSS(): string {
     color: var(--hdp-success, #22c55e);
   }
   .hdp-slot-editor-actions button,
-  .hdp-home-edit-bar button {
+  .hdp-home-edit-bar button,
+  .hdp-card-edit-bar button {
     appearance: none;
-    min-height: 38px;
-    padding: 8px 14px;
+    min-height: 36px;
+    padding: 7px 13px;
     border-radius: 10px;
     border: 1px solid var(--hdp-border);
     background: var(--hdp-control-bg, var(--hdp-card-bg));
     color: var(--hdp-text);
     font: inherit;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
   }
   .hdp-slot-editor-actions button:hover,
-  .hdp-home-edit-bar button:hover {
+  .hdp-home-edit-bar button:hover,
+  .hdp-card-edit-bar button:hover {
     border-color: var(--hdp-primary);
     background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
     transform: translateY(-1px);
   }
-  .hdp-slot-editor-actions button:disabled {
+  .hdp-slot-editor-actions button:disabled,
+  .hdp-card-edit-bar button:disabled {
     cursor: not-allowed;
     opacity: 0.48;
   }
   .hdp-slot-editor-actions .hdp-primary,
-  .hdp-home-edit-bar .hdp-primary {
+  .hdp-home-edit-bar .hdp-primary,
+  .hdp-card-edit-bar .hdp-primary {
     background: var(--hdp-primary);
     color: var(--hdp-text-inverse, white);
     border-color: var(--hdp-primary);
   }
   .hdp-slot-editor-actions .hdp-primary:hover,
-  .hdp-home-edit-bar .hdp-primary:hover {
+  .hdp-home-edit-bar .hdp-primary:hover,
+  .hdp-card-edit-bar .hdp-primary:hover {
     background: var(--hdp-primary);
     color: var(--hdp-text-inverse, white);
+    filter: brightness(1.06);
   }
   .hdp-add-card-dialog {
     width: min(520px, calc(100vw - 36px)) !important;
@@ -702,6 +769,7 @@ var HDP_HOME_CARD_SLOTS = [
   { id: 'home.welcome', label: '欢迎卡片' },
   { id: 'home.welcome.weather', label: '天气信息' },
   { id: 'home.welcome.alarm', label: '安防状态' },
+  { id: 'home.scene_3d', label: '3D 光影家居' },
   { id: 'home.status_badges', label: '状态徽章' },
   { id: 'home.status_badges.light', label: '灯光徽章' },
   { id: 'home.status_badges.switch', label: '开关徽章' },
@@ -794,6 +862,81 @@ function hdpEnsureCardLayout() {
   layout.snap_distance = hdpNormalizeSnapDistance(layout.snap_distance);
   if (typeof layout.collision_push !== 'boolean') layout.collision_push = true;
   return layout;
+}
+
+function hdpEnsureViewLayout(viewId) {
+  var layout = hdpEnsureCardLayout();
+  if (!viewId || viewId === 'home') return layout;
+  if (!layout.views || typeof layout.views !== 'object' || Array.isArray(layout.views)) {
+    layout.views = {};
+  }
+  if (!layout.views[viewId] || typeof layout.views[viewId] !== 'object' || Array.isArray(layout.views[viewId])) {
+    layout.views[viewId] = { mode: 'grid' };
+  }
+  var viewLayout = layout.views[viewId];
+  if (viewLayout.mode !== 'freeform' && viewLayout.mode !== 'grid') viewLayout.mode = 'grid';
+  return viewLayout;
+}
+
+function hdpGetCanvasViewId(canvas) {
+  if (!canvas) return 'home';
+  var attr = canvas.getAttribute && canvas.getAttribute('data-hdp-canvas');
+  if (attr) return attr;
+  if (canvas.classList && canvas.classList.contains('hdp-home-content')) return 'home';
+  var view = canvas.closest ? canvas.closest('.hdp-view') : null;
+  var viewAttr = view && view.getAttribute && view.getAttribute('data-view');
+  return viewAttr || 'home';
+}
+
+function hdpIsCanvasContainer(node) {
+  if (!node) return false;
+  if (node.classList && node.classList.contains('hdp-home-content')) return true;
+  return Boolean(node.getAttribute && node.getAttribute('data-hdp-canvas'));
+}
+
+function hdpGetActiveCanvas(root, preferredView) {
+  root = root || hdpCardRoot();
+  if (preferredView && preferredView.querySelector) {
+    var directCanvas = preferredView.querySelector('.hdp-home-content, .hdp-area-content[data-hdp-canvas]');
+    if (directCanvas) return directCanvas;
+  }
+  if (root && root.querySelectorAll) {
+    var views = root.querySelectorAll('.hdp-view');
+    for (var i = 0; i < views.length; i++) {
+      if (views[i].style && views[i].style.display === 'none') continue;
+      var canvas = views[i].querySelector && views[i].querySelector('.hdp-home-content, .hdp-area-content[data-hdp-canvas]');
+      if (canvas) return canvas;
+    }
+  }
+  return root && root.querySelector ? root.querySelector('.hdp-home-content') : hdpCardQuery('.hdp-home-content');
+}
+
+function hdpGetActiveToolbarScope(root, canvas) {
+  var view = canvas && canvas.closest ? canvas.closest('.hdp-view') : null;
+  return view || root;
+}
+
+function hdpUpdateFreeformHUD(wrapper, text) {
+  if (!wrapper || typeof document === 'undefined' || !document.createElement) return;
+  var card = wrapper.getAttribute && wrapper.getAttribute('data-card-slot')
+    ? wrapper
+    : (wrapper.querySelector ? wrapper.querySelector('[data-card-slot]') : null);
+  if (!card || !card.appendChild) return;
+  var hud = card.querySelector ? card.querySelector('.hdp-freeform-hud') : null;
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.className = 'hdp-freeform-hud';
+    hud.setAttribute('aria-hidden', 'true');
+    card.appendChild(hud);
+  }
+  hud.textContent = text;
+}
+
+function hdpHideFreeformHUD(wrapper) {
+  if (!wrapper || !wrapper.querySelector) return;
+  var hud = wrapper.querySelector('.hdp-freeform-hud');
+  if (hud && hud.remove) hud.remove();
+  else if (hud && hud.parentNode && hud.parentNode.removeChild) hud.parentNode.removeChild(hud);
 }
 
 function hdpNormalizeSnapDistance(value) {
@@ -903,16 +1046,24 @@ function hdpPushCardLayoutHistory(snapshot) {
 }
 
 function hdpSyncCardLayoutHistoryControls(root) {
-  if (!root || !root.querySelector) return;
-  var undo = root.querySelector('[data-action="undo-card-layout"]');
-  var redo = root.querySelector('[data-action="redo-card-layout"]');
-  if (undo) {
-    undo.disabled = hdpCardLayoutHistory.undo.length === 0;
-    undo.setAttribute('aria-disabled', undo.disabled ? 'true' : 'false');
+  if (!root) return;
+  var undos = root.querySelectorAll ? root.querySelectorAll('[data-action="undo-card-layout"]') : [];
+  var redos = root.querySelectorAll ? root.querySelectorAll('[data-action="redo-card-layout"]') : [];
+  if (!undos.length && root.querySelector) {
+    var singleUndo = root.querySelector('[data-action="undo-card-layout"]');
+    if (singleUndo) undos = [singleUndo];
   }
-  if (redo) {
-    redo.disabled = hdpCardLayoutHistory.redo.length === 0;
-    redo.setAttribute('aria-disabled', redo.disabled ? 'true' : 'false');
+  if (!redos.length && root.querySelector) {
+    var singleRedo = root.querySelector('[data-action="redo-card-layout"]');
+    if (singleRedo) redos = [singleRedo];
+  }
+  for (var i = 0; i < undos.length; i++) {
+    undos[i].disabled = hdpCardLayoutHistory.undo.length === 0;
+    undos[i].setAttribute('aria-disabled', undos[i].disabled ? 'true' : 'false');
+  }
+  for (var j = 0; j < redos.length; j++) {
+    redos[j].disabled = hdpCardLayoutHistory.redo.length === 0;
+    redos[j].setAttribute('aria-disabled', redos[j].disabled ? 'true' : 'false');
   }
 }
 
@@ -967,15 +1118,23 @@ function hdpApplyCardLayoutSnapshot(snapshot) {
   Object.keys(seenIds).forEach(function(sid) {
     hdpSyncSlotElementFromDraft(sid, restoredSlots[sid]);
   });
-  var layout = hdpEnsureCardLayout();
-  if (home && layout.mode === 'freeform' && !hdpIsMobileViewport()) {
-    hdpActivateFreeformLayout(home);
-  } else if (home) {
-    home.setAttribute('data-hdp-layout-mode', 'grid');
-    home.style.removeProperty('--hdp-freeform-canvas-height');
-    home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
-    hdpActiveFreeformBreakpoint = null;
-  }
+  var canvases = [];
+  if (home) canvases.push(home);
+  var activeCanvas = hdpGetActiveCanvas(root);
+  if (activeCanvas && canvases.indexOf(activeCanvas) < 0) canvases.push(activeCanvas);
+  canvases.forEach(function(canvas) {
+    var viewLayout = hdpEnsureViewLayout(hdpGetCanvasViewId(canvas));
+    if (viewLayout.mode === 'freeform' && !hdpIsMobileViewport() && hdpIsHomeViewVisible(canvas)) {
+      hdpActivateFreeformLayout(canvas);
+    } else if (viewLayout.mode !== 'freeform') {
+      canvas.setAttribute('data-hdp-layout-mode', 'grid');
+      if (canvas.style && canvas.style.removeProperty) {
+        canvas.style.removeProperty('--hdp-freeform-canvas-height');
+        canvas.style.removeProperty('--hdp-freeform-tablet-canvas-height');
+      }
+      if (canvas === home) hdpActiveFreeformBreakpoint = null;
+    }
+  });
   if (root) {
     hdpSyncCardLayoutToolbar(root);
     hdpSetHomeCardDraggable(root.classList.contains('hdp-root--card-edit'));
@@ -1145,14 +1304,17 @@ window.hdpToggleCardEditMode = function(force) {
   if (editing) {
     hdpInitCardLayoutShortcuts();
     if (!wasEditing) hdpResetCardLayoutHistory(root);
-    var home = root.querySelector('.hdp-home-content');
-    if (hdpIsHomeViewVisible(home)) {
-      if (!hdpIsMobileViewport() && hdpEnsureCardLayout().mode !== 'freeform') hdpMigrateHomeToFreeform(home);
-      else hdpActivateFreeformLayout(home);
+    var activeCanvas = hdpGetActiveCanvas(root);
+    if (hdpIsHomeViewVisible(activeCanvas) && hdpEnsureViewLayout(hdpGetCanvasViewId(activeCanvas)).mode === 'freeform') {
+      hdpActivateFreeformLayout(activeCanvas);
     }
   } else {
     hdpPreviewViewport = 'auto';
-    var exitHome = root.querySelector('.hdp-home-content');
+    var exitCanvases = root.querySelectorAll ? root.querySelectorAll('.hdp-home-content, .hdp-area-content[data-hdp-canvas]') : [];
+    for (var ec = 0; ec < exitCanvases.length; ec++) {
+      if (exitCanvases[ec] && exitCanvases[ec].removeAttribute) exitCanvases[ec].removeAttribute('data-hdp-preview-viewport');
+    }
+    var exitHome = root.querySelector ? root.querySelector('.hdp-home-content') : null;
     if (exitHome && exitHome.removeAttribute) exitHome.removeAttribute('data-hdp-preview-viewport');
     hdpSelectCardSlot(null, root);
   }
@@ -1161,20 +1323,28 @@ window.hdpToggleCardEditMode = function(force) {
   hdpInitCardSlotDragging(root);
 };
 
-function hdpGetHomeSlotWrappers() {
-  var home = hdpCardQuery('.hdp-home-content');
-  if (!home) return [];
-  return Array.prototype.slice.call(home.children).filter(function(child) {
+function hdpGetCanvasSlotWrappers(canvas) {
+  if (!canvas || !canvas.children) return [];
+  return Array.prototype.slice.call(canvas.children).filter(function(child) {
     return child.classList && child.classList.contains('hdp-bento') && child.querySelector('[data-card-slot]');
   });
 }
 
+function hdpGetHomeSlotWrappers() {
+  return hdpGetCanvasSlotWrappers(hdpCardQuery('.hdp-home-content'));
+}
+
 function hdpGetSlotElement(slotId) {
+  var targetId = String(slotId);
   var cards = hdpCardQueryAll('[data-card-slot]');
+  var fallback = null;
   for (var i = 0; i < cards.length; i++) {
-    if (cards[i].getAttribute('data-card-slot') === String(slotId)) return cards[i];
+    if (cards[i].getAttribute('data-card-slot') !== targetId) continue;
+    var view = cards[i].closest ? cards[i].closest('.hdp-view') : null;
+    if (!view || !view.style || view.style.display !== 'none') return cards[i];
+    if (!fallback) fallback = cards[i];
   }
-  return null;
+  return fallback;
 }
 
 function hdpGetSlotWrapperFromElement(element) {
@@ -1240,16 +1410,15 @@ function hdpPersistSlotGroupOrder(wrappers, markDirty) {
 }
 
 function hdpSetHomeCardDraggable(enabled) {
-  var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot]');
+  var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot], .hdp-area-content [data-card-slot]');
   var wrappers = [];
   for (var i = 0; i < cards.length; i++) {
     var wrapper = hdpGetSlotWrapperFromElement(cards[i]);
     if (wrapper && wrappers.indexOf(wrapper) < 0) wrappers.push(wrapper);
   }
   wrappers.forEach(function(wrapper) {
-    var isFreeformTopLevel = wrapper.parentNode && wrapper.parentNode.classList &&
-      wrapper.parentNode.classList.contains('hdp-home-content') &&
-      wrapper.parentNode.getAttribute('data-hdp-layout-mode') === 'freeform';
+    var isFreeformTopLevel = hdpIsCanvasContainer(wrapper.parentNode) &&
+      wrapper.parentNode.getAttribute && wrapper.parentNode.getAttribute('data-hdp-layout-mode') === 'freeform';
     if (enabled && !isFreeformTopLevel) wrapper.setAttribute('draggable', 'true');
     else wrapper.removeAttribute('draggable');
   });
@@ -1273,16 +1442,16 @@ function hdpGetFreeformBreakpoint() {
   return window.innerWidth <= 1023 ? 'tablet' : 'desktop';
 }
 
-function hdpRecordFreeformCanvasWidth(breakpoint, width) {
+function hdpRecordFreeformCanvasWidth(breakpoint, width, viewId) {
   var safeWidth = Math.round(Number(width) || 0);
   if (!isFinite(safeWidth) || safeWidth < 320) return;
-  var layout = hdpEnsureCardLayout();
+  var layout = hdpEnsureViewLayout(viewId || 'home');
   if (breakpoint === 'tablet') layout.tablet_canvas_width = Math.min(2048, safeWidth);
   else layout.canvas_width = Math.min(4096, safeWidth);
 }
 
-function hdpGetAuthoredCanvasWidth(breakpoint) {
-  var layout = hdpEnsureCardLayout();
+function hdpGetAuthoredCanvasWidth(breakpoint, viewId) {
+  var layout = hdpEnsureViewLayout(viewId || 'home');
   var val = breakpoint === 'tablet' ? layout.tablet_canvas_width : layout.canvas_width;
   var num = Number(val);
   return isFinite(num) && num >= 320 ? num : 0;
@@ -1306,7 +1475,7 @@ function hdpScaleFreeformRect(rect, authoredWidth, currentWidth) {
 
 function hdpSyncFreeformMobileOrder(home) {
   if (!home) return;
-  var wrappers = hdpGetHomeSlotWrappers();
+  var wrappers = hdpGetCanvasSlotWrappers(home);
   if (!wrappers.length) return;
   var items = wrappers.map(function(wrapper, index) {
     var slotId = hdpGetWrapperSlotId(wrapper);
@@ -1330,17 +1499,17 @@ window.hdpSetPreviewViewport = function(mode) {
   var allowed = ['desktop', 'tablet', 'mobile'];
   var next = allowed.indexOf(mode) >= 0 ? mode : 'desktop';
   var root = hdpCardRoot();
-  var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
+  var home = hdpGetActiveCanvas(root);
   hdpPreviewViewport = next;
   if (home) {
-    if (next === 'desktop') home.removeAttribute('data-hdp-preview-viewport');
+    if (next === 'desktop' && window.innerWidth > 1023) home.removeAttribute('data-hdp-preview-viewport');
     else home.setAttribute('data-hdp-preview-viewport', next);
     if (next === 'mobile') {
       hdpActiveFreeformBreakpoint = null;
       home.style.removeProperty('--hdp-freeform-canvas-height');
       home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
       hdpSyncFreeformMobileOrder(home);
-    } else if (hdpEnsureCardLayout().mode === 'freeform') {
+    } else if (hdpEnsureViewLayout(hdpGetCanvasViewId(home)).mode === 'freeform') {
       hdpActivateFreeformLayout(home);
     }
   }
@@ -1459,9 +1628,9 @@ function hdpPackFreeformItems(items, targetWidth, sourceWidth) {
 }
 
 function hdpUpdateFreeformCanvasHeight(home) {
-  if (!home || home.getAttribute('data-hdp-layout-mode') !== 'freeform') return;
+  if (!home || (home.getAttribute && home.getAttribute('data-hdp-layout-mode') !== 'freeform')) return;
   var bottom = 0;
-  hdpGetHomeSlotWrappers().forEach(function(wrapper) {
+  hdpGetCanvasSlotWrappers(home).forEach(function(wrapper) {
     var rect = hdpRectFromWrapper(wrapper, home);
     bottom = Math.max(bottom, rect.y + rect.height);
   });
@@ -1475,13 +1644,14 @@ var hdpActiveFreeformBreakpoint = null;
 
 function hdpActivateFreeformLayout(home) {
   if (!home || hdpIsMobileViewport()) return;
-  var layout = hdpEnsureCardLayout();
+  var viewId = hdpGetCanvasViewId(home);
+  var layout = hdpEnsureViewLayout(viewId);
   if (layout.mode !== 'freeform') return;
   var breakpoint = hdpGetFreeformBreakpoint();
   var alternate = breakpoint === 'desktop' ? 'tablet' : 'desktop';
   var width = Math.max(150, Math.round(home.clientWidth || home.getBoundingClientRect().width || 1200));
-  var authoredWidth = hdpGetAuthoredCanvasWidth(breakpoint);
-  var wrappers = hdpGetHomeSlotWrappers();
+  var authoredWidth = hdpGetAuthoredCanvasWidth(breakpoint, viewId);
+  var wrappers = hdpGetCanvasSlotWrappers(home);
   var measured = wrappers.map(function(wrapper) {
     return { wrapper: wrapper, slotId: hdpGetWrapperSlotId(wrapper), rect: hdpRectFromWrapper(wrapper, home) };
   });
@@ -1511,10 +1681,11 @@ function hdpActivateFreeformLayout(home) {
 
 function hdpMigrateHomeToFreeform(home) {
   if (!hdpIsHomeViewVisible(home) || hdpIsMobileViewport()) return;
+  var viewId = hdpGetCanvasViewId(home);
   var breakpoint = hdpGetFreeformBreakpoint();
   var alternate = breakpoint === 'desktop' ? 'tablet' : 'desktop';
   var width = Math.max(150, Math.round(home.clientWidth || home.getBoundingClientRect().width || 1200));
-  var items = hdpGetHomeSlotWrappers().map(function(wrapper) {
+  var items = hdpGetCanvasSlotWrappers(home).map(function(wrapper) {
     return {
       wrapper: wrapper,
       slotId: hdpGetWrapperSlotId(wrapper),
@@ -1523,9 +1694,9 @@ function hdpMigrateHomeToFreeform(home) {
   });
   var alternateWidth = hdpGetAlternateCanvasWidth(width, breakpoint);
   var alternateRects = hdpPackFreeformItems(items, alternateWidth, width);
-  hdpEnsureCardLayout().mode = 'freeform';
-  hdpRecordFreeformCanvasWidth(breakpoint, width);
-  hdpRecordFreeformCanvasWidth(alternate, alternateWidth);
+  hdpEnsureViewLayout(viewId).mode = 'freeform';
+  hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);
+  hdpRecordFreeformCanvasWidth(alternate, alternateWidth, viewId);
   home.setAttribute('data-hdp-layout-mode', 'freeform');
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, item.rect, breakpoint, false, width);
@@ -1538,7 +1709,7 @@ function hdpMigrateHomeToFreeform(home) {
 }
 
 function hdpGetPeerRects(home, activeWrapper) {
-  return hdpGetHomeSlotWrappers().filter(function(wrapper) { return wrapper !== activeWrapper; }).map(function(wrapper) {
+  return hdpGetCanvasSlotWrappers(home).filter(function(wrapper) { return wrapper !== activeWrapper; }).map(function(wrapper) {
     return hdpRectFromWrapper(wrapper, home);
   });
 }
@@ -1546,9 +1717,14 @@ function hdpGetPeerRects(home, activeWrapper) {
 function hdpClosestSnap(edges, anchors, threshold) {
   var best = null;
   edges.forEach(function(edge) {
-    anchors.forEach(function(anchor) {
-      var distance = Math.abs(edge.value - anchor);
-      if (distance <= threshold && (!best || distance < best.distance)) best = { anchor: anchor, offset: edge.offset, distance: distance };
+    anchors.forEach(function(rawAnchor) {
+      var anchorVal = typeof rawAnchor === 'number' ? rawAnchor : rawAnchor.value;
+      var anchorKind = typeof rawAnchor === 'number' ? 'edge' : (rawAnchor.kind || 'edge');
+      var anchorLabel = typeof rawAnchor === 'number' ? '' : (rawAnchor.label || '');
+      var distance = Math.abs(edge.value - anchorVal);
+      if (distance <= threshold && (!best || distance < best.distance)) {
+        best = { anchor: anchorVal, offset: edge.offset, distance: distance, kind: anchorKind, label: anchorLabel };
+      }
     });
   });
   return best;
@@ -1556,13 +1732,28 @@ function hdpClosestSnap(edges, anchors, threshold) {
 
 function hdpSnapFreeformRect(rect, peers, width, enabled, threshold, height) {
   if (!enabled) return { rect: rect };
-  var xAnchors = [0, width / 2, width];
-  var yAnchors = [0];
+  var xAnchors = [
+    { value: 0, kind: 'edge', label: '' },
+    { value: width / 2, kind: 'center', label: '居中' },
+    { value: width, kind: 'edge', label: '' }
+  ];
+  var yAnchors = [{ value: 0, kind: 'edge', label: '' }];
   var canvasBottom = Math.max(0, Math.round(Number(height) || 0) - 12);
-  if (canvasBottom > 0) yAnchors.push(canvasBottom / 2, canvasBottom);
+  if (canvasBottom > 0) {
+    yAnchors.push({ value: canvasBottom / 2, kind: 'center', label: '居中' });
+    yAnchors.push({ value: canvasBottom, kind: 'edge', label: '' });
+  }
   peers.forEach(function(peer) {
-    xAnchors.push(peer.x, peer.x + peer.width / 2, peer.x + peer.width);
-    yAnchors.push(peer.y, peer.y + peer.height / 2, peer.y + peer.height);
+    xAnchors.push(
+      { value: peer.x, kind: 'edge', label: '对齐' },
+      { value: peer.x + peer.width / 2, kind: 'center', label: '居中' },
+      { value: peer.x + peer.width, kind: 'edge', label: '对齐' }
+    );
+    yAnchors.push(
+      { value: peer.y, kind: 'edge', label: '对齐' },
+      { value: peer.y + peer.height / 2, kind: 'center', label: '居中' },
+      { value: peer.y + peer.height, kind: 'edge', label: '对齐' }
+    );
   });
   var xSnap = hdpClosestSnap([
     { value: rect.x, offset: 0 },
@@ -1574,6 +1765,23 @@ function hdpSnapFreeformRect(rect, peers, width, enabled, threshold, height) {
     { value: rect.y + rect.height / 2, offset: rect.height / 2 },
     { value: rect.y + rect.height, offset: rect.height }
   ], yAnchors, threshold);
+  var gapThreshold = Math.min(threshold, 8);
+  if (!xSnap && peers.length && gapThreshold > 0) {
+    var leftGapAnchors = peers.map(function(peer) { return { value: peer.x + peer.width + 12, kind: 'gap', label: '12px' }; });
+    var rightGapAnchors = peers.map(function(peer) { return { value: peer.x - 12, kind: 'gap', label: '12px' }; });
+    var leftGapSnap = hdpClosestSnap([{ value: rect.x, offset: 0 }], leftGapAnchors, gapThreshold);
+    var rightGapSnap = hdpClosestSnap([{ value: rect.x + rect.width, offset: rect.width }], rightGapAnchors, gapThreshold);
+    if (leftGapSnap && (!rightGapSnap || leftGapSnap.distance <= rightGapSnap.distance)) xSnap = leftGapSnap;
+    else if (rightGapSnap) xSnap = rightGapSnap;
+  }
+  if (!ySnap && peers.length && gapThreshold > 0) {
+    var topGapAnchors = peers.map(function(peer) { return { value: peer.y + peer.height + 12, kind: 'gap', label: '12px' }; });
+    var bottomGapAnchors = peers.map(function(peer) { return { value: peer.y - 12, kind: 'gap', label: '12px' }; });
+    var topGapSnap = hdpClosestSnap([{ value: rect.y, offset: 0 }], topGapAnchors, gapThreshold);
+    var bottomGapSnap = hdpClosestSnap([{ value: rect.y + rect.height, offset: rect.height }], bottomGapAnchors, gapThreshold);
+    if (topGapSnap && (!bottomGapSnap || topGapSnap.distance <= bottomGapSnap.distance)) ySnap = topGapSnap;
+    else if (bottomGapSnap) ySnap = bottomGapSnap;
+  }
   return {
     rect: {
       x: Math.max(0, Math.min(width - rect.width, Math.round(xSnap ? xSnap.anchor - xSnap.offset : rect.x))),
@@ -1582,20 +1790,38 @@ function hdpSnapFreeformRect(rect, peers, width, enabled, threshold, height) {
       height: rect.height
     },
     guideX: xSnap ? xSnap.anchor : null,
-    guideY: ySnap ? ySnap.anchor : null
+    guideY: ySnap ? ySnap.anchor : null,
+    guideXKind: xSnap ? xSnap.kind : '',
+    guideYKind: ySnap ? ySnap.kind : '',
+    guideXLabel: xSnap ? xSnap.label : '',
+    guideYLabel: ySnap ? ySnap.label : ''
   };
 }
 
 function hdpSnapFreeformResizeRect(rect, peers, width, enabled, threshold, edge, height) {
   if (!enabled) return { rect: rect };
   edge = String(edge || 'se');
-  var xAnchors = [0, width];
-  var yAnchors = [0];
+  var xAnchors = [
+    { value: 0, kind: 'edge', label: '' },
+    { value: width, kind: 'edge', label: '' }
+  ];
+  var yAnchors = [{ value: 0, kind: 'edge', label: '' }];
   var canvasBottom = Math.max(0, Math.round(Number(height) || 0) - 12);
-  if (canvasBottom > 0) yAnchors.push(canvasBottom / 2, canvasBottom);
+  if (canvasBottom > 0) {
+    yAnchors.push({ value: canvasBottom / 2, kind: 'center', label: '居中' });
+    yAnchors.push({ value: canvasBottom, kind: 'edge', label: '' });
+  }
   peers.forEach(function(peer) {
-    xAnchors.push(peer.x, peer.x + peer.width / 2, peer.x + peer.width);
-    yAnchors.push(peer.y, peer.y + peer.height / 2, peer.y + peer.height);
+    xAnchors.push(
+      { value: peer.x, kind: 'edge', label: '对齐' },
+      { value: peer.x + peer.width / 2, kind: 'center', label: '居中' },
+      { value: peer.x + peer.width, kind: 'edge', label: '对齐' }
+    );
+    yAnchors.push(
+      { value: peer.y, kind: 'edge', label: '对齐' },
+      { value: peer.y + peer.height / 2, kind: 'center', label: '居中' },
+      { value: peer.y + peer.height, kind: 'edge', label: '对齐' }
+    );
   });
   var snapWest = edge.indexOf('w') >= 0;
   var snapEast = edge.indexOf('e') >= 0;
@@ -1607,6 +1833,29 @@ function hdpSnapFreeformResizeRect(rect, peers, width, enabled, threshold, edge,
   var ySnap = hdpClosestSnap(snapNorth
     ? [{ value: rect.y, offset: 0 }]
     : snapSouth ? [{ value: rect.y + rect.height, offset: rect.y }] : [], yAnchors, threshold);
+  var gapThreshold = Math.min(threshold, 8);
+  if (!xSnap && peers.length && gapThreshold > 0) {
+    if (snapWest) {
+      xSnap = hdpClosestSnap([{ value: rect.x, offset: 0 }], peers.map(function(peer) {
+        return { value: peer.x + peer.width + 12, kind: 'gap', label: '12px' };
+      }), gapThreshold);
+    } else if (snapEast) {
+      xSnap = hdpClosestSnap([{ value: rect.x + rect.width, offset: rect.x }], peers.map(function(peer) {
+        return { value: peer.x - 12, kind: 'gap', label: '12px' };
+      }), gapThreshold);
+    }
+  }
+  if (!ySnap && peers.length && gapThreshold > 0) {
+    if (snapNorth) {
+      ySnap = hdpClosestSnap([{ value: rect.y, offset: 0 }], peers.map(function(peer) {
+        return { value: peer.y + peer.height + 12, kind: 'gap', label: '12px' };
+      }), gapThreshold);
+    } else if (snapSouth) {
+      ySnap = hdpClosestSnap([{ value: rect.y + rect.height, offset: rect.y }], peers.map(function(peer) {
+        return { value: peer.y - 12, kind: 'gap', label: '12px' };
+      }), gapThreshold);
+    }
+  }
   var snapped = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   if (xSnap && snapWest) {
     var right = rect.x + rect.width;
@@ -1617,6 +1866,22 @@ function hdpSnapFreeformResizeRect(rect, peers, width, enabled, threshold, edge,
   } else if (xSnap && snapEast) {
     if (xSnap.anchor - rect.x >= 150) snapped.width = xSnap.anchor - rect.x;
     else xSnap = null;
+  } else if (!xSnap && (snapWest || snapEast) && peers.length && gapThreshold > 0) {
+    var bestW = null;
+    peers.forEach(function(peer) {
+      var d = Math.abs(rect.width - peer.width);
+      if (d <= gapThreshold && peer.width >= 150 && (!bestW || d < bestW.d)) bestW = { w: peer.width, d: d };
+    });
+    if (bestW) {
+      if (snapEast && rect.x + bestW.w <= width) {
+        snapped.width = bestW.w;
+        xSnap = { anchor: snapped.x + snapped.width, kind: 'size', label: '等宽' };
+      } else if (snapWest && rect.x + rect.width - bestW.w >= 0) {
+        snapped.x = rect.x + rect.width - bestW.w;
+        snapped.width = bestW.w;
+        xSnap = { anchor: snapped.x, kind: 'size', label: '等宽' };
+      }
+    }
   }
   if (ySnap && snapNorth) {
     var bottom = rect.y + rect.height;
@@ -1627,11 +1892,31 @@ function hdpSnapFreeformResizeRect(rect, peers, width, enabled, threshold, edge,
   } else if (ySnap && snapSouth) {
     if (ySnap.anchor - rect.y >= 96) snapped.height = ySnap.anchor - rect.y;
     else ySnap = null;
+  } else if (!ySnap && (snapNorth || snapSouth) && peers.length && gapThreshold > 0) {
+    var bestH = null;
+    peers.forEach(function(peer) {
+      var d = Math.abs(rect.height - peer.height);
+      if (d <= gapThreshold && peer.height >= 96 && (!bestH || d < bestH.d)) bestH = { h: peer.height, d: d };
+    });
+    if (bestH) {
+      if (snapSouth) {
+        snapped.height = bestH.h;
+        ySnap = { anchor: snapped.y + snapped.height, kind: 'size', label: '等高' };
+      } else if (snapNorth && rect.y + rect.height - bestH.h >= 0) {
+        snapped.y = rect.y + rect.height - bestH.h;
+        snapped.height = bestH.h;
+        ySnap = { anchor: snapped.y, kind: 'size', label: '等高' };
+      }
+    }
   }
   return {
     rect: hdpSanitizeFreeformRect(snapped, width),
     guideX: xSnap ? xSnap.anchor : null,
-    guideY: ySnap ? ySnap.anchor : null
+    guideY: ySnap ? ySnap.anchor : null,
+    guideXKind: xSnap ? xSnap.kind : '',
+    guideYKind: ySnap ? ySnap.kind : '',
+    guideXLabel: xSnap ? xSnap.label : '',
+    guideYLabel: ySnap ? ySnap.label : ''
   };
 }
 
@@ -1655,16 +1940,31 @@ function hdpResizeFreeformRect(startRect, deltaX, deltaY, edge, width) {
   return hdpSanitizeFreeformRect(rect, width);
 }
 
-function hdpShowSnapGuides(home, guideX, guideY) {
+function hdpShowSnapGuides(home, guideX, guideY, meta) {
   var x = home.querySelector('.hdp-snap-guide--x');
   var y = home.querySelector('.hdp-snap-guide--y');
+  meta = meta || {};
   if (x) {
     x.setAttribute('data-visible', guideX == null ? 'false' : 'true');
-    if (guideX != null) x.style.left = Math.round(guideX) + 'px';
+    if (guideX != null) {
+      x.style.left = Math.round(guideX) + 'px';
+      if (meta.xKind) x.setAttribute('data-snap-kind', meta.xKind); else x.removeAttribute('data-snap-kind');
+      if (meta.xLabel) x.setAttribute('data-snap-label', meta.xLabel); else x.removeAttribute('data-snap-label');
+    } else {
+      x.removeAttribute('data-snap-kind');
+      x.removeAttribute('data-snap-label');
+    }
   }
   if (y) {
     y.setAttribute('data-visible', guideY == null ? 'false' : 'true');
-    if (guideY != null) y.style.top = Math.round(guideY) + 'px';
+    if (guideY != null) {
+      y.style.top = Math.round(guideY) + 'px';
+      if (meta.yKind) y.setAttribute('data-snap-kind', meta.yKind); else y.removeAttribute('data-snap-kind');
+      if (meta.yLabel) y.setAttribute('data-snap-label', meta.yLabel); else y.removeAttribute('data-snap-label');
+    } else {
+      y.removeAttribute('data-snap-kind');
+      y.removeAttribute('data-snap-label');
+    }
   }
 }
 
@@ -1694,23 +1994,56 @@ function hdpSelectCardSlot(slotId, root) {
   if (root) hdpSyncCardGeometryEditor(root);
 }
 
+function hdpGetSlotFriendlyLabel(slotId) {
+  var id = String(slotId || '');
+  for (var i = 0; i < HDP_HOME_CARD_SLOTS.length; i++) {
+    if (HDP_HOME_CARD_SLOTS[i].id === id) return HDP_HOME_CARD_SLOTS[i].label;
+  }
+  var draft = hdpGetCardEditDraft();
+  var slot = draft && draft.cards && draft.cards.slots && draft.cards.slots[id];
+  if (slot && slot.title) return String(slot.title);
+  var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
+  var states = hass && hass.states || {};
+  if (id.indexOf('home.favorites.') === 0) {
+    var favEntity = id.slice('home.favorites.'.length);
+    return (states[favEntity] && states[favEntity].attributes && states[favEntity].attributes.friendly_name) || ('收藏：' + favEntity);
+  }
+  if (id.indexOf('home.people.') === 0) {
+    var pEntity = id.slice('home.people.'.length);
+    return (states[pEntity] && states[pEntity].attributes && states[pEntity].attributes.friendly_name) || pEntity;
+  }
+  if (id.indexOf('entity.') === 0) {
+    var eId = id.slice('entity.'.length);
+    return (states[eId] && states[eId].attributes && states[eId].attributes.friendly_name) || eId;
+  }
+  if (id.indexOf('area.') === 0) return '区域卡片';
+  if (id.indexOf('devices.') === 0) return '设备列表卡片';
+  return id;
+}
+
 function hdpSyncCardGeometryEditor(root) {
   if (!root || !root.querySelector) return;
-  var editor = root.querySelector('[data-card-geometry-editor]');
+  var home = hdpGetActiveCanvas(root);
+  var scope = hdpGetActiveToolbarScope(root, home);
+  var editor = scope && scope.querySelector ? scope.querySelector('[data-card-geometry-editor]') : null;
+  if (!editor) editor = root.querySelector('[data-card-geometry-editor]');
   if (!editor) return;
-  var home = root.querySelector('.hdp-home-content');
   var wrapper = hdpSelectedCardSlotId && hdpGetSlotWrapper(hdpSelectedCardSlotId);
   var visible = Boolean(
     hdpSelectedCardSlotId && wrapper && home && wrapper.parentNode === home &&
     root.classList.contains('hdp-root--card-edit') &&
-    home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()
+    home.getAttribute && home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()
   );
   editor.hidden = !visible;
   editor.setAttribute('aria-hidden', visible ? 'false' : 'true');
   if (!visible) return;
   var rect = hdpRectFromWrapper(wrapper, home);
   var label = editor.querySelector('[data-card-geometry-label]');
-  if (label) label.textContent = hdpSelectedCardSlotId + ' · ' + (hdpGetFreeformBreakpoint() === 'tablet' ? '平板' : '桌面');
+  if (label) {
+    var friendly = hdpGetSlotFriendlyLabel(hdpSelectedCardSlotId);
+    var displaySlot = friendly && friendly !== hdpSelectedCardSlotId ? (friendly + ' (' + hdpSelectedCardSlotId + ')') : hdpSelectedCardSlotId;
+    label.textContent = displaySlot + ' · ' + (hdpGetFreeformBreakpoint() === 'tablet' ? '平板' : '桌面');
+  }
   ['x', 'y', 'width', 'height'].forEach(function(field) {
     var input = editor.querySelector('[data-card-geometry-field="' + field + '"]');
     if (input && document.activeElement !== input) input.value = String(rect[field]);
@@ -1733,10 +2066,13 @@ window.hdpSetCardSnapDistance = function(value) {
 
 window.hdpUpdateSelectedCardGeometry = function() {
   var root = hdpCardRoot();
-  var home = root && root.querySelector('.hdp-home-content');
-  var editor = root && root.querySelector('[data-card-geometry-editor]');
+  var home = hdpGetActiveCanvas(root);
+  var scope = hdpGetActiveToolbarScope(root, home);
+  var editor = (scope && scope.querySelector && scope.querySelector('[data-card-geometry-editor]'))
+    || (root && root.querySelector('[data-card-geometry-editor]'));
   var wrapper = hdpSelectedCardSlotId && hdpGetSlotWrapper(hdpSelectedCardSlotId);
   if (!root || !home || !editor || !wrapper || wrapper.parentNode !== home || hdpIsMobileViewport()) return;
+  var viewId = hdpGetCanvasViewId(home);
   var width = home.clientWidth || home.getBoundingClientRect().width || 1200;
   var current = hdpRectFromWrapper(wrapper, home);
   var candidate = { x: current.x, y: current.y, width: current.width, height: current.height };
@@ -1754,7 +2090,7 @@ window.hdpUpdateSelectedCardGeometry = function() {
   var peers = hdpGetPeerRects(home, wrapper);
   var resolved = hdpResolveFreeformDrop(candidate, peers, width, 12, layout.collision_push);
   var breakpoint = hdpGetFreeformBreakpoint();
-  hdpRecordFreeformCanvasWidth(breakpoint, width);
+  hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);
   var finalRect = hdpSetFreeformRect(hdpSelectedCardSlotId, wrapper, resolved, breakpoint, false, width);
   if (layout.collision_push) hdpPushCollidingPeers(home, wrapper, finalRect, breakpoint, width, 12);
   hdpSyncFreeformMobileOrder(home);
@@ -1786,7 +2122,7 @@ function hdpResolveFreeformDrop(rect, peers, width, gap, pushPeers) {
 }
 
 function hdpPushCollidingPeers(home, activeWrapper, activeRect, breakpoint, width, gap) {
-  var wrappers = hdpGetHomeSlotWrappers();
+  var wrappers = hdpGetCanvasSlotWrappers(home);
   var rects = wrappers.map(function(wrapper) {
     return { wrapper: wrapper, rect: wrapper === activeWrapper ? activeRect : hdpRectFromWrapper(wrapper, home) };
   });
@@ -1811,23 +2147,45 @@ function hdpPushCollidingPeers(home, activeWrapper, activeRect, breakpoint, widt
 
 function hdpSyncCardLayoutToolbar(root) {
   var layout = hdpEnsureCardLayout();
-  var freeform = root.querySelector('[data-action="toggle-freeform-layout"]');
-  var snap = root.querySelector('[data-action="toggle-card-snap"]');
-  var collisionPush = root.querySelector('[data-action="toggle-card-collision-push"]');
-  var snapDistance = root.querySelector('[data-card-layout-input="snap-distance"]');
+  var canvas = hdpGetActiveCanvas(root);
+  var viewLayout = hdpEnsureViewLayout(hdpGetCanvasViewId(canvas));
+  var scope = hdpGetActiveToolbarScope(root, canvas);
+  var bars = root.querySelectorAll ? root.querySelectorAll('.hdp-card-edit-bar') : [];
+  for (var bi = 0; bi < bars.length; bi++) {
+    var barCanvas = bars[bi].parentNode && bars[bi].parentNode.querySelector
+      ? bars[bi].parentNode.querySelector('.hdp-home-content, .hdp-area-content[data-hdp-canvas]')
+      : canvas;
+    var barMode = hdpEnsureViewLayout(hdpGetCanvasViewId(barCanvas || canvas)).mode === 'freeform' ? 'freeform' : 'grid';
+    bars[bi].setAttribute('data-canvas-mode', barMode);
+  }
+  var freeform = (scope && scope.querySelector && scope.querySelector('[data-action="toggle-freeform-layout"]'))
+    || (root.querySelector && root.querySelector('[data-action="toggle-freeform-layout"]'));
   if (freeform) {
-    freeform.setAttribute('aria-pressed', layout.mode === 'freeform' ? 'true' : 'false');
-    freeform.textContent = layout.mode === 'freeform' ? '自由布局：开' : '自由布局';
+    freeform.setAttribute('aria-pressed', viewLayout.mode === 'freeform' ? 'true' : 'false');
+    freeform.textContent = viewLayout.mode === 'freeform' ? '自由布局：开' : '自由布局';
   }
-  if (snap) {
-    snap.setAttribute('aria-pressed', layout.snap_enabled ? 'true' : 'false');
-    snap.textContent = layout.snap_enabled ? '磁吸：开' : '磁吸：关';
+  var hiddenCount = hdpGetHiddenHomeSlots((hdpGetCardEditDraft().cards || {}).slots || {}).length;
+  var hiddenBtns = root.querySelectorAll ? root.querySelectorAll('[data-action="manage-hidden-cards"]') : [];
+  for (var hi = 0; hi < hiddenBtns.length; hi++) {
+    hiddenBtns[hi].textContent = hiddenCount > 0 ? '管理隐藏 (' + hiddenCount + ')' : '管理隐藏';
   }
-  if (collisionPush) {
-    collisionPush.setAttribute('aria-pressed', layout.collision_push ? 'true' : 'false');
-    collisionPush.textContent = layout.collision_push ? '推开卡片：开' : '推开卡片：关';
+  var snaps = root.querySelectorAll ? root.querySelectorAll('[data-action="toggle-card-snap"]') : [];
+  if (!snaps.length && root.querySelector) { var s1 = root.querySelector('[data-action="toggle-card-snap"]'); if (s1) snaps = [s1]; }
+  for (var si = 0; si < snaps.length; si++) {
+    snaps[si].setAttribute('aria-pressed', layout.snap_enabled ? 'true' : 'false');
+    snaps[si].textContent = layout.snap_enabled ? '磁吸：开' : '磁吸：关';
   }
-  if (snapDistance && document.activeElement !== snapDistance) snapDistance.value = String(layout.snap_distance);
+  var pushes = root.querySelectorAll ? root.querySelectorAll('[data-action="toggle-card-collision-push"]') : [];
+  if (!pushes.length && root.querySelector) { var p1 = root.querySelector('[data-action="toggle-card-collision-push"]'); if (p1) pushes = [p1]; }
+  for (var pi = 0; pi < pushes.length; pi++) {
+    pushes[pi].setAttribute('aria-pressed', layout.collision_push ? 'true' : 'false');
+    pushes[pi].textContent = layout.collision_push ? '推开卡片：开' : '推开卡片：关';
+  }
+  var distances = root.querySelectorAll ? root.querySelectorAll('[data-card-layout-input="snap-distance"]') : [];
+  if (!distances.length && root.querySelector) { var d1 = root.querySelector('[data-card-layout-input="snap-distance"]'); if (d1) distances = [d1]; }
+  for (var di = 0; di < distances.length; di++) {
+    if (document.activeElement !== distances[di]) distances[di].value = String(layout.snap_distance);
+  }
   if (root.querySelectorAll) {
     var activeVp = hdpPreviewViewport === 'auto' ? (window.innerWidth <= 639 ? 'mobile' : window.innerWidth <= 1023 ? 'tablet' : 'desktop') : hdpPreviewViewport;
     var vpButtons = root.querySelectorAll('[data-action="preview-viewport"]');
@@ -1842,9 +2200,10 @@ function hdpSyncCardLayoutToolbar(root) {
 
 window.hdpToggleFreeformLayout = function() {
   var root = hdpCardRoot();
-  var home = root && root.querySelector('.hdp-home-content');
+  var home = hdpGetActiveCanvas(root);
   if (!root || !home || hdpIsMobileViewport()) return;
-  var layout = hdpEnsureCardLayout();
+  var viewId = hdpGetCanvasViewId(home);
+  var layout = hdpEnsureViewLayout(viewId);
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   if (layout.mode === 'freeform') {
     layout.mode = 'grid';
@@ -1909,16 +2268,17 @@ function hdpAlignFreeformRectsToGrid(items, width, gap) {
 
 window.hdpAlignCardsToGrid = function() {
   var root = hdpCardRoot();
-  var home = root && root.querySelector('.hdp-home-content');
-  if (!home || hdpEnsureCardLayout().mode !== 'freeform') return;
+  var home = hdpGetActiveCanvas(root);
+  var viewId = hdpGetCanvasViewId(home);
+  if (!home || hdpIsMobileViewport() || hdpEnsureViewLayout(viewId).mode !== 'freeform') return;
   var breakpoint = hdpGetFreeformBreakpoint();
   var width = home.clientWidth || home.getBoundingClientRect().width || 1200;
-  var items = hdpGetHomeSlotWrappers().map(function(wrapper) {
+  var items = hdpGetCanvasSlotWrappers(home).map(function(wrapper) {
     return { wrapper: wrapper, slotId: hdpGetWrapperSlotId(wrapper), rect: hdpRectFromWrapper(wrapper, home) };
   });
   var aligned = hdpAlignFreeformRectsToGrid(items, width, 12);
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
-  hdpRecordFreeformCanvasWidth(breakpoint, width);
+  hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, aligned[item.slotId], breakpoint, false, width);
   });
@@ -1929,17 +2289,19 @@ window.hdpAlignCardsToGrid = function() {
 
 window.hdpAutoArrangeCards = function() {
   var root = hdpCardRoot();
-  var home = root && root.querySelector('.hdp-home-content');
+  var home = hdpGetActiveCanvas(root);
   if (!home || hdpIsMobileViewport()) return;
-  if (hdpEnsureCardLayout().mode !== 'freeform') hdpMigrateHomeToFreeform(home);
+  var viewId = hdpGetCanvasViewId(home);
+  var arrangeHistory = hdpSnapshotCardLayout();
+  if (hdpEnsureViewLayout(viewId).mode !== 'freeform') hdpMigrateHomeToFreeform(home);
   var width = home.clientWidth || home.getBoundingClientRect().width;
   var breakpoint = hdpGetFreeformBreakpoint();
-  var items = hdpGetHomeSlotWrappers().map(function(wrapper) {
+  var items = hdpGetCanvasSlotWrappers(home).map(function(wrapper) {
     return { wrapper: wrapper, slotId: hdpGetWrapperSlotId(wrapper), rect: hdpRectFromWrapper(wrapper, home) };
   });
   var packed = hdpPackFreeformItems(items, width, width);
-  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
-  hdpRecordFreeformCanvasWidth(breakpoint, width);
+  hdpPushCardLayoutHistory(arrangeHistory);
+  hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);
   items.forEach(function(item) {
     hdpSetFreeformRect(item.slotId, item.wrapper, packed[item.slotId], breakpoint, false, width);
   });
@@ -1960,7 +2322,7 @@ function hdpInitCardSlotDragging(root) {
       wrapper.classList.remove('hdp-bento--dragging');
       wrapper.classList.remove('hdp-bento--drag-over');
     });
-    var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot]');
+    var cards = hdpCardQueryAll('.hdp-home-content [data-card-slot], .hdp-area-content [data-card-slot]');
     for (var i = 0; i < cards.length; i++) {
       var wrapper = hdpGetSlotWrapperFromElement(cards[i]);
       if (wrapper) {
@@ -2022,32 +2384,49 @@ function hdpInitCardSlotDragging(root) {
   var pointerFreeform = null;
   root.addEventListener('pointerdown', function(e) {
     if (!root.classList.contains('hdp-root--card-edit')) return;
-    var selectedWrapper = hdpFindSlotWrapperFromTarget(e.target);
+    if (e && e.button != null && e.button !== 0) return;
+    var rawTarget = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || (e && e.target);
+    var selectedWrapper = hdpFindSlotWrapperFromTarget(rawTarget);
     if (selectedWrapper) {
       hdpSelectCardSlot(hdpGetWrapperSlotId(selectedWrapper), root);
+    } else if (rawTarget && rawTarget.closest &&
+               rawTarget.closest('.hdp-home-content, .hdp-area-content[data-hdp-canvas]') &&
+               !rawTarget.closest('.hdp-card-edit-bar, .hdp-home-edit-bar')) {
+      hdpSelectCardSlot(null, root);
     }
     var handle = hdpClosestCardEditControl(e);
-    if (!handle) return;
-    var action = handle.getAttribute('data-card-edit-action');
+    var action = handle ? handle.getAttribute('data-card-edit-action') : null;
+    var isBodyFreeformDrag = false;
+    if (!handle && selectedWrapper) {
+      var inPanelOrInput = rawTarget && rawTarget.closest && rawTarget.closest('.hdp-slot-edit-panel, .hdp-slot-resize-handle, input, textarea, select, option');
+      var parentCanvas = selectedWrapper.parentNode;
+      if (!inPanelOrInput && hdpIsCanvasContainer(parentCanvas) &&
+          parentCanvas.getAttribute && parentCanvas.getAttribute('data-hdp-layout-mode') === 'freeform' &&
+          !hdpIsMobileViewport()) {
+        isBodyFreeformDrag = true;
+        action = 'drag';
+      }
+    }
     if (action !== 'drag' && action !== 'resize') return;
-    var wrapper = hdpFindSlotWrapperFromTarget(handle);
+    var wrapper = handle ? hdpFindSlotWrapperFromTarget(handle) : selectedWrapper;
     if (!wrapper) return;
     var freeformHome = null;
-    if (wrapper.parentNode && wrapper.parentNode.classList &&
-        wrapper.parentNode.classList.contains('hdp-home-content') &&
-        wrapper.parentNode.getAttribute('data-hdp-layout-mode') === 'freeform') {
+    if (hdpIsCanvasContainer(wrapper.parentNode) &&
+        wrapper.parentNode.getAttribute && wrapper.parentNode.getAttribute('data-hdp-layout-mode') === 'freeform') {
       freeformHome = wrapper.parentNode;
     }
     if (freeformHome && !hdpIsMobileViewport()) {
-      var freeformSlotId = handle.getAttribute('data-slot-id') || hdpGetWrapperSlotId(wrapper);
+      var freeformSlotId = (handle && handle.getAttribute('data-slot-id')) || hdpGetWrapperSlotId(wrapper);
       var freeformRect = hdpRectFromWrapper(wrapper, freeformHome);
+      var captureTarget = handle || wrapper;
       pointerFreeform = {
         action: action,
-        edge: handle.getAttribute('data-resize-edge') || 'se',
+        edge: (handle && handle.getAttribute('data-resize-edge')) || 'se',
         slotId: freeformSlotId,
         wrapper: wrapper,
-        handle: handle,
+        handle: captureTarget,
         home: freeformHome,
+        viewId: hdpGetCanvasViewId(freeformHome),
         breakpoint: hdpGetFreeformBreakpoint(),
         startX: e.clientX,
         startY: e.clientY,
@@ -2057,42 +2436,49 @@ function hdpInitCardSlotDragging(root) {
         width: freeformHome.clientWidth || freeformHome.getBoundingClientRect().width,
         height: freeformHome.clientHeight || freeformHome.getBoundingClientRect().height || 320,
         historySnapshot: hdpSnapshotCardLayout(),
+        threshold: isBodyFreeformDrag ? 4 : 0,
+        started: !isBodyFreeformDrag,
         moved: false
       };
-      if (action === 'resize') wrapper.classList.add('hdp-bento--resizing');
-      else wrapper.classList.add('hdp-bento--dragging');
-      if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
-      e.preventDefault();
-      e.stopPropagation();
+      if (pointerFreeform.started) {
+        if (action === 'resize') wrapper.classList.add('hdp-bento--resizing');
+        else wrapper.classList.add('hdp-bento--dragging');
+        if (captureTarget && captureTarget.setPointerCapture && e.pointerId != null) {
+          try { captureTarget.setPointerCapture(e.pointerId); } catch(err) {}
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      }
       return;
     }
+    if (!handle) return;
     if (action === 'resize') {
       var slotId = handle.getAttribute('data-slot-id');
-      var home = wrapper.parentNode && wrapper.parentNode.classList && wrapper.parentNode.classList.contains('hdp-home-content')
-        ? wrapper.parentNode
-        : null;
+      var home = hdpIsCanvasContainer(wrapper.parentNode) ? wrapper.parentNode : null;
       if (!slotId || !home || !wrapper.getBoundingClientRect || !home.getBoundingClientRect) return;
       var wrapperRect = wrapper.getBoundingClientRect();
       var homeRect = home.getBoundingClientRect();
       var styles = typeof getComputedStyle === 'function' ? getComputedStyle(home) : null;
       var gap = styles ? parseFloat(styles.columnGap || styles.gap || '0') : 0;
       if (isNaN(gap)) gap = 0;
+      var maxCols = home.classList && home.classList.contains('hdp-area-content') ? 2 : 4;
       var rowHeight = styles ? parseFloat(styles.getPropertyValue('--hdp-density-row-height') || '120') : 120;
       if (isNaN(rowHeight) || rowHeight < 1) rowHeight = 120;
       var slot = hdpEnsureCardSlot(slotId);
       var initialColumns = parseInt(slot.grid_columns, 10);
       var initialRows = parseInt(slot.grid_rows, 10);
-      if (isNaN(initialColumns)) initialColumns = Math.max(1, Math.min(4, Math.round((wrapperRect.width + gap) / ((homeRect.width - gap * 3) / 4 + gap))));
+      if (isNaN(initialColumns)) initialColumns = Math.max(1, Math.min(maxCols, Math.round((wrapperRect.width + gap) / ((homeRect.width - gap * (maxCols - 1)) / maxCols + gap))));
       if (isNaN(initialRows)) initialRows = Math.max(1, Math.min(6, Math.round((wrapperRect.height + gap) / (rowHeight + gap))));
       pointerResize = {
         slotId: slotId,
         wrapper: wrapper,
         handle: handle,
+        maxCols: maxCols,
         startX: e.clientX,
         startY: e.clientY,
         startWidth: wrapperRect.width,
         startHeight: wrapperRect.height,
-        columnWidth: Math.max(1, (homeRect.width - gap * 3) / 4),
+        columnWidth: Math.max(1, (homeRect.width - gap * (maxCols - 1)) / maxCols),
         rowHeight: rowHeight,
         gap: gap,
         columns: initialColumns,
@@ -2100,7 +2486,9 @@ function hdpInitCardSlotDragging(root) {
         live: false
       };
       wrapper.classList.add('hdp-bento--resizing');
-      if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
+      if (handle.setPointerCapture && e.pointerId != null) {
+        try { handle.setPointerCapture(e.pointerId); } catch(err) {}
+      }
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -2111,7 +2499,9 @@ function hdpInitCardSlotDragging(root) {
     pointerMoved = false;
     pointerDragHistory = hdpSnapshotCardLayout();
     wrapper.classList.add('hdp-bento--dragging');
-    if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
+    if (handle.setPointerCapture && e.pointerId != null) {
+      try { handle.setPointerCapture(e.pointerId); } catch(err) {}
+    }
     e.preventDefault();
   });
   root.addEventListener('pointermove', function(e) {
@@ -2119,29 +2509,60 @@ function hdpInitCardSlotDragging(root) {
       var freeform = pointerFreeform;
       var deltaX = e.clientX - freeform.startX;
       var deltaY = e.clientY - freeform.startY;
+      if (!freeform.started) {
+        if (Math.sqrt(deltaX * deltaX + deltaY * deltaY) < freeform.threshold) return;
+        freeform.started = true;
+        freeform.wrapper.classList.add('hdp-bento--dragging');
+        if (freeform.handle && freeform.handle.setPointerCapture && e.pointerId != null) {
+          try { freeform.handle.setPointerCapture(e.pointerId); } catch(err) {}
+        }
+      }
       var layout = hdpEnsureCardLayout();
+      var bypassSnap = Boolean(e && e.altKey);
+      var lockAxis = Boolean(e && e.shiftKey && freeform.action === 'drag');
+      var effDX = deltaX;
+      var effDY = deltaY;
+      if (lockAxis) {
+        if (Math.abs(deltaX) >= Math.abs(deltaY)) effDY = 0;
+        else effDX = 0;
+      }
       var candidate;
       if (freeform.action === 'resize') {
-        candidate = hdpResizeFreeformRect(freeform.startRect, deltaX, deltaY, freeform.edge, freeform.width);
+        candidate = hdpResizeFreeformRect(freeform.startRect, effDX, effDY, freeform.edge, freeform.width);
       } else {
         candidate = {
-          x: Math.max(0, Math.min(freeform.width - freeform.startRect.width, freeform.startRect.x + deltaX)),
-          y: Math.max(0, freeform.startRect.y + deltaY),
+          x: Math.max(0, Math.min(freeform.width - freeform.startRect.width, freeform.startRect.x + effDX)),
+          y: Math.max(0, freeform.startRect.y + effDY),
           width: freeform.startRect.width,
           height: freeform.startRect.height
         };
       }
+      var snapActive = layout.snap_enabled && !bypassSnap;
       var snapped;
       if (freeform.action === 'resize') {
-        snapped = hdpSnapFreeformResizeRect(candidate, freeform.peers, freeform.width, layout.snap_enabled, layout.snap_distance, freeform.edge, freeform.height);
+        snapped = hdpSnapFreeformResizeRect(candidate, freeform.peers, freeform.width, snapActive, layout.snap_distance, freeform.edge, freeform.height);
       } else {
-        snapped = hdpSnapFreeformRect(candidate, freeform.peers, freeform.width, layout.snap_enabled, layout.snap_distance, freeform.height);
+        snapped = hdpSnapFreeformRect(candidate, freeform.peers, freeform.width, snapActive, layout.snap_distance, freeform.height);
       }
       freeform.currentRect = snapped.rect;
-      freeform.moved = freeform.moved || Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1;
+      freeform.moved = freeform.moved || Math.abs(effDX) > 1 || Math.abs(effDY) > 1;
       hdpSetFreeformRect(freeform.slotId, freeform.wrapper, snapped.rect, freeform.breakpoint, false, freeform.width);
       hdpSyncCardGeometryEditor(root);
-      hdpShowSnapGuides(freeform.home, snapped.guideX, snapped.guideY);
+      hdpShowSnapGuides(freeform.home, snapped.guideX, snapped.guideY, {
+        xKind: snapped.guideXKind,
+        yKind: snapped.guideYKind,
+        xLabel: snapped.guideXLabel,
+        yLabel: snapped.guideYLabel
+      });
+      var hudMeta = [];
+      if (bypassSnap) hudMeta.push('自由微调');
+      if (lockAxis) hudMeta.push('锁轴');
+      if (snapped.guideXLabel === '等宽' || snapped.guideYLabel === '等高') {
+        if (snapped.guideXLabel === '等宽') hudMeta.push('等宽');
+        if (snapped.guideYLabel === '等高') hudMeta.push('等高');
+      }
+      var hudText = snapped.rect.x + ', ' + snapped.rect.y + ' · ' + snapped.rect.width + '×' + snapped.rect.height + (hudMeta.length ? ' · ' + hudMeta.join(' · ') : '');
+      hdpUpdateFreeformHUD(freeform.wrapper, hudText);
       hdpUpdateFreeformCanvasHeight(freeform.home);
       e.preventDefault();
       return;
@@ -2151,7 +2572,8 @@ function hdpInitCardSlotDragging(root) {
       if (!resize.live && (e.clientX !== resize.startX || e.clientY !== resize.startY)) {
         resize.live = true;
       }
-      var columns = Math.max(1, Math.min(4, Math.round((resize.startWidth + (e.clientX - resize.startX) + resize.gap) / (resize.columnWidth + resize.gap))));
+      var maxCols = resize.maxCols || 4;
+      var columns = Math.max(1, Math.min(maxCols, Math.round((resize.startWidth + (e.clientX - resize.startX) + resize.gap) / (resize.columnWidth + resize.gap))));
       var rows = Math.max(1, Math.min(6, Math.round((resize.startHeight + (e.clientY - resize.startY) + resize.gap) / (resize.rowHeight + resize.gap))));
       resize.columns = columns;
       resize.rows = rows;
@@ -2160,11 +2582,15 @@ function hdpInitCardSlotDragging(root) {
       resize.wrapper.style.setProperty('--hdp-bento-tablet-column-span', Math.min(columns, 2));
       resize.wrapper.style.setProperty('--hdp-bento-row-span', rows);
       if (resize.handle) resize.handle.textContent = columns + '×' + rows;
+      hdpUpdateFreeformHUD(resize.wrapper, columns + '列 × ' + rows + '行');
       e.preventDefault();
       return;
     }
-    if (!pointerDragging || !document.elementFromPoint) return;
-    var hovered = document.elementFromPoint(e.clientX, e.clientY);
+    if (!pointerDragging) return;
+    var rootNode = root && typeof root.getRootNode === 'function' ? root.getRootNode() : null;
+    var hovered = (rootNode && typeof rootNode.elementFromPoint === 'function' ? rootNode.elementFromPoint(e.clientX, e.clientY) : null)
+      || (document.elementFromPoint ? document.elementFromPoint(e.clientX, e.clientY) : null);
+    if (!hovered) return;
     var target = hdpFindSlotWrapperFromTarget(hovered);
     if (!target || target === pointerDragging || target.parentNode !== pointerDragging.parentNode) return;
     var rect = target.getBoundingClientRect();
@@ -2177,8 +2603,13 @@ function hdpInitCardSlotDragging(root) {
   function finishPointerDrag(e) {
     if (pointerFreeform) {
       var freeform = pointerFreeform;
-      if (freeform.handle && freeform.handle.releasePointerCapture) {
+      if (freeform.handle && freeform.handle.releasePointerCapture && e && e.pointerId != null) {
         try { freeform.handle.releasePointerCapture(e.pointerId); } catch(err) {}
+      }
+      hdpHideFreeformHUD(freeform.wrapper);
+      if (!freeform.started) {
+        pointerFreeform = null;
+        return;
       }
       var layout = hdpEnsureCardLayout();
       var resolvedRect = freeform.moved
@@ -2200,7 +2631,7 @@ function hdpInitCardSlotDragging(root) {
       hdpShowSnapGuides(freeform.home, null, null);
       hdpUpdateFreeformCanvasHeight(freeform.home);
       if (freeform.moved) {
-        hdpRecordFreeformCanvasWidth(freeform.breakpoint, freeform.width);
+        hdpRecordFreeformCanvasWidth(freeform.breakpoint, freeform.width, freeform.viewId);
         hdpSyncFreeformMobileOrder(freeform.home);
         hdpPushCardLayoutHistory(freeform.historySnapshot);
         hdpMarkCardDraftDirty();
@@ -2211,9 +2642,10 @@ function hdpInitCardSlotDragging(root) {
     }
     if (pointerResize) {
       var resize = pointerResize;
-      if (resize.handle && resize.handle.releasePointerCapture) {
+      if (resize.handle && resize.handle.releasePointerCapture && e && e.pointerId != null) {
         try { resize.handle.releasePointerCapture(e.pointerId); } catch(err) {}
       }
+      hdpHideFreeformHUD(resize.wrapper);
       resize.wrapper.classList.remove('hdp-bento--resizing');
       if (resize.live) window.hdpSetCardSlotGridSpan(resize.slotId, resize.columns, resize.rows);
       pointerResize = null;
@@ -2247,14 +2679,13 @@ function hdpInitCardSlotDragging(root) {
     if (!wrapper) return;
     var slotId = handle.getAttribute('data-slot-id') || hdpGetWrapperSlotId(wrapper);
     if (!slotId) return;
-    var home = wrapper.parentNode && wrapper.parentNode.classList && wrapper.parentNode.classList.contains('hdp-home-content')
-      ? wrapper.parentNode
-      : null;
+    var home = hdpIsCanvasContainer(wrapper.parentNode) ? wrapper.parentNode : null;
     var step = e.shiftKey ? 10 : 1;
     var deltaX = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     var deltaY = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
 
-    if (home && home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()) {
+    if (home && home.getAttribute && home.getAttribute('data-hdp-layout-mode') === 'freeform' && !hdpIsMobileViewport()) {
+      var viewId = hdpGetCanvasViewId(home);
       var width = home.clientWidth || home.getBoundingClientRect().width || 1200;
       var height = home.clientHeight || home.getBoundingClientRect().height || 320;
       var current = hdpRectFromWrapper(wrapper, home);
@@ -2276,11 +2707,16 @@ function hdpInitCardSlotDragging(root) {
         : hdpSnapFreeformRect(candidate, peers, width, layout.snap_enabled, layout.snap_distance, height);
       var resolved = hdpResolveFreeformDrop(snapped.rect, peers, width, 12, layout.collision_push);
       var breakpoint = hdpGetFreeformBreakpoint();
-      hdpRecordFreeformCanvasWidth(breakpoint, width);
+      hdpRecordFreeformCanvasWidth(breakpoint, width, viewId);
       var finalRect = hdpSetFreeformRect(slotId, wrapper, resolved, breakpoint, false, width);
       if (layout.collision_push) hdpPushCollidingPeers(home, wrapper, finalRect, breakpoint, width, 12);
       hdpSyncFreeformMobileOrder(home);
-      hdpShowSnapGuides(home, snapped.guideX, snapped.guideY);
+      hdpShowSnapGuides(home, snapped.guideX, snapped.guideY, {
+        xKind: snapped.guideXKind,
+        yKind: snapped.guideYKind,
+        xLabel: snapped.guideXLabel,
+        yLabel: snapped.guideYLabel
+      });
       clearTimeout(home.__hdpKeyboardGuideTimer);
       home.__hdpKeyboardGuideTimer = setTimeout(function() { hdpShowSnapGuides(home, null, null); }, 500);
       hdpUpdateFreeformCanvasHeight(home);
@@ -2309,7 +2745,7 @@ function hdpInitCardSlotDragging(root) {
     var action = handle.getAttribute('data-card-edit-action');
     if (action !== 'drag' && action !== 'resize') return;
     var wrapper = hdpFindSlotWrapperFromTarget(handle);
-    if (wrapper && wrapper.parentNode && wrapper.parentNode.classList && wrapper.parentNode.classList.contains('hdp-home-content')) {
+    if (wrapper && hdpIsCanvasContainer(wrapper.parentNode)) {
       hdpSelectCardSlot(hdpGetWrapperSlotId(wrapper), root);
     }
   });
@@ -2380,8 +2816,10 @@ window.hdpHideCardSlot = function(slotId) {
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   hdpEnsureCardSlot(slotId).enabled = false;
   hdpMarkCardDraftDirty();
-  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
+  var card = hdpGetSlotElement(slotId);
   if (card) card.classList.add('hdp-card-slot--draft-hidden');
+  var root = hdpCardRoot();
+  if (root) hdpSyncCardLayoutToolbar(root);
   if (typeof hdpShowToast === 'function') hdpShowToast('卡片已隐藏，保存后生效', 'info');
 };
 
@@ -2389,15 +2827,17 @@ window.hdpResetCardSlot = function(slotId) {
   hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
   var draft = hdpGetCardEditDraft();
   if (draft.cards && draft.cards.slots) delete draft.cards.slots[slotId];
-  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
+  var card = hdpGetSlotElement(slotId);
   if (String(slotId).indexOf('home.custom.') === 0) {
     var wrapper = hdpGetSlotWrapperFromElement(card);
     if (wrapper && wrapper.remove) wrapper.remove();
     hdpPersistHomeSlotDomOrder(false);
-  } else if (card) {
-    card.classList.remove('hdp-card-slot--draft-hidden');
+  } else {
+    hdpSyncSlotElementFromDraft(slotId, undefined);
   }
   hdpMarkCardDraftDirty();
+  var root = hdpCardRoot();
+  if (root) hdpSyncCardLayoutToolbar(root);
   if (typeof hdpShowToast === 'function') hdpShowToast(
     String(slotId).indexOf('home.custom.') === 0 ? '已从草稿删除卡片' : '已恢复默认，保存后生效',
     'info'
@@ -2408,16 +2848,16 @@ window.hdpRestoreHiddenCardSlot = function(slotId) {
   var draft = hdpGetCardEditDraft();
   var slots = draft.cards && draft.cards.slots;
   var slot = slots && slots[slotId];
-  if (String(slotId).indexOf('home.custom.') === 0 && slot) {
-    hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
-    delete slot.enabled;
-    var card = hdpGetSlotElement(slotId);
-    if (card) card.classList.remove('hdp-card-slot--draft-hidden');
-    hdpMarkCardDraftDirty();
-    if (typeof hdpShowToast === 'function') hdpShowToast('已恢复卡片，保存后生效', 'info');
-    return;
-  }
-  window.hdpResetCardSlot(slotId);
+  if (!slot) return;
+  hdpPushCardLayoutHistory(hdpSnapshotCardLayout());
+  delete slot.enabled;
+  if (Object.keys(slot).length === 0) delete slots[slotId];
+  var card = hdpGetSlotElement(slotId);
+  if (card) card.classList.remove('hdp-card-slot--draft-hidden');
+  hdpMarkCardDraftDirty();
+  var root = hdpCardRoot();
+  if (root) hdpSyncCardLayoutToolbar(root);
+  if (typeof hdpShowToast === 'function') hdpShowToast('已恢复显示卡片，保存后生效', 'info');
 };
 
 function hdpDismissCardSlotModal(modal) {
@@ -2427,7 +2867,7 @@ function hdpDismissCardSlotModal(modal) {
 }
 
 function hdpDismissExistingCardSlotModals() {
-  ['hdp-hidden-slots-modal', 'hdp-slot-editor-modal', 'hdp-add-card-modal'].forEach(function(id) {
+  ['hdp-hidden-slots-modal', 'hdp-bg-card-modal', 'hdp-slot-editor-modal', 'hdp-add-card-modal'].forEach(function(id) {
     hdpDismissCardSlotModal(document.getElementById(id));
   });
 }
@@ -2465,10 +2905,33 @@ function hdpBindCardSlotModal(modal, focusTarget, cleanup) {
   return close;
 }
 
+function hdpEnsureCardSlotModalStyles() {
+  if (typeof document === 'undefined' || !document.head || !document.createElement) return;
+  if (document.getElementById && document.getElementById('hdp-card-slot-modal-style')) return;
+  var style = document.createElement('style');
+  style.id = 'hdp-card-slot-modal-style';
+  style.textContent =
+    '.hdp-slot-editor-modal .hdp-slot-editor-title{font:inherit;font-size:16px;font-weight:800;color:var(--hdp-text,#1f2937)}' +
+    '.hdp-slot-editor-modal .hdp-slot-editor-error{min-height:18px;font-size:12px;font-weight:700;color:var(--hdp-danger,#ef4444)}' +
+    '.hdp-slot-editor-modal .hdp-slot-editor-error[data-state="ok"]{color:var(--hdp-success,#16a34a)}' +
+    '.hdp-slot-editor-modal .hdp-hidden-slot-list{display:grid;gap:8px;max-height:55vh;overflow:auto}' +
+    '.hdp-slot-editor-modal .hdp-hidden-slot-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--hdp-border,rgba(127,127,127,.24));border-radius:10px;background:var(--hdp-surface-card,var(--hdp-card-bg,#fff));color:var(--hdp-text,#1f2937)}' +
+    '.hdp-slot-editor-modal .hdp-hidden-slot-row button{appearance:none;min-height:34px;padding:6px 12px;border:1px solid var(--hdp-border,rgba(127,127,127,.24));border-radius:8px;background:var(--hdp-control-bg,var(--hdp-card-bg,#fff));color:var(--hdp-text,#1f2937);font:inherit;font-size:12px;font-weight:700;cursor:pointer}' +
+    '.hdp-slot-editor-modal .hdp-hidden-slot-row button:hover{border-color:var(--hdp-primary,#4f6ef7);color:var(--hdp-primary,#4f6ef7)}' +
+    '.hdp-slot-editor-modal .hdp-bg-check-row{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--hdp-text,#1f2937);cursor:pointer}' +
+    '.hdp-slot-editor-modal .hdp-size-presets{display:flex;flex-wrap:wrap;gap:6px}' +
+    '.hdp-slot-editor-modal .hdp-size-preset-btn{appearance:none;min-height:30px;padding:4px 10px;border:1px solid var(--hdp-border,rgba(127,127,127,.24));border-radius:999px;background:var(--hdp-control-bg,var(--hdp-card-bg,#fff));color:var(--hdp-text-secondary,#64748b);font:inherit;font-size:12px;font-weight:600;cursor:pointer}' +
+    '.hdp-slot-editor-modal .hdp-size-preset-btn[data-active="true"],.hdp-slot-editor-modal .hdp-size-preset-btn:hover{border-color:var(--hdp-primary,#4f6ef7);background:var(--hdp-primary-light,rgba(79,110,247,.12));color:var(--hdp-primary,#4f6ef7)}' +
+    '.hdp-slot-editor-modal .hdp-bg-preview{position:relative;height:110px;border-radius:12px;border:1px dashed var(--hdp-border,rgba(127,127,127,.28));background:var(--hdp-surface-muted,rgba(127,127,127,.08));overflow:hidden;display:grid;place-items:center;color:var(--hdp-text-secondary,#64748b);font-size:12px}' +
+    '.hdp-slot-editor-modal .hdp-bg-preview img{width:100%;height:100%;object-fit:cover;display:block}';
+  document.head.appendChild(style);
+}
+
 // The dashboard card can be rendered inside a scoped html-card-pro tree while
 // these dialogs are appended to document.body. Inline layout guards keep the
 // modal usable in both rendering modes.
 function hdpPrepareCardSlotModal(modal) {
+  hdpEnsureCardSlotModalStyles();
   if (!modal || !modal.style) return;
   modal.style.cssText += ';position:fixed!important;inset:0!important;z-index:2147483000!important;display:grid!important;place-items:center!important;box-sizing:border-box!important;overflow:auto!important;padding:18px!important;background:var(--hdp-overlay-bg,rgba(8,12,22,.46))!important;';
   var dialog = modal.querySelector && modal.querySelector('.hdp-slot-editor-dialog');
@@ -2527,13 +2990,23 @@ function hdpNextCustomHomeSlotId() {
   return 'home.custom.' + suffix;
 }
 
+var HDP_DOMAIN_ZH_LABELS = {
+  light: '灯光', switch: '开关', climate: '空调', cover: '窗帘', fan: '风扇',
+  media_player: '媒体播放', sensor: '传感器', binary_sensor: '状态传感器',
+  lock: '门锁', vacuum: '扫地机', camera: '摄像头', scene: '场景',
+  script: '脚本', automation: '自动化', humidifier: '加湿器', alarm_control_panel: '安防面板',
+  input_boolean: '虚拟开关', input_number: '数值控制', number: '数值控制', select: '选择器', weather: '天气'
+};
+
 function hdpBuildAddCardDomains() {
   var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
   var states = hass && hass.states || {};
   var domains = {};
   Object.keys(states).forEach(function(entityId) { domains[String(entityId).split('.')[0]] = true; });
   return Object.keys(domains).sort().map(function(domain) {
-    return '<option value="' + hdpEscapeSlotText(domain) + '">' + hdpEscapeSlotText(domain) + '</option>';
+    var zh = HDP_DOMAIN_ZH_LABELS[domain];
+    var label = zh ? (zh + ' (' + domain + ')') : domain;
+    return '<option value="' + hdpEscapeSlotText(domain) + '">' + hdpEscapeSlotText(label) + '</option>';
   }).join('');
 }
 
@@ -2649,13 +3122,19 @@ window.hdpOpenAddCard = function() {
   var entities = hdpBuildAddCardEntities();
   modal.innerHTML =
     '<div class="hdp-slot-editor-dialog hdp-add-card-dialog" role="dialog" aria-modal="true">' +
-      '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">新增或替换卡片</div><button type="button" data-action="close">×</button></div>' +
-      '<label class="hdp-add-card-field">卡片类型<select id="hdp-add-card-kind" name="hdp_add_card_kind"><option value="custom">独立自定义卡片</option><option value="domain">设备类别卡片</option><option value="entity">单个设备卡片</option></select></label>' +
-      '<label class="hdp-add-card-field">标题（可选）<input id="hdp-add-card-title" name="hdp_add_card_title" placeholder="使用默认名称" maxlength="80" /></label>' +
-      '<label class="hdp-add-card-field" id="hdp-add-card-domain-field">设备类别<select id="hdp-add-card-domain" name="hdp_add_card_domain">' + domains + '</select></label>' +
-      '<label class="hdp-add-card-field" id="hdp-add-card-entity-field" hidden>设备<input id="hdp-add-card-entity" name="hdp_add_card_entity" list="hdp-add-card-entities" placeholder="搜索或输入实体 ID" /><datalist id="hdp-add-card-entities">' + entities + '</datalist></label>' +
+      '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">新增卡片</div><button type="button" data-action="close" aria-label="关闭">×</button></div>' +
+      '<label class="hdp-add-card-field">卡片类型<select id="hdp-add-card-kind" name="hdp_add_card_kind"><option value="entity">单个设备卡片（推荐）</option><option value="domain">设备类别卡片</option><option value="custom">独立自定义卡片 (HTML/YAML)</option></select></label>' +
+      '<label class="hdp-add-card-field">标题（可选）<input id="hdp-add-card-title" name="hdp_add_card_title" placeholder="留空自动使用设备或类别名" maxlength="80" /></label>' +
+      '<label class="hdp-add-card-field" id="hdp-add-card-domain-field" hidden>设备类别<select id="hdp-add-card-domain" name="hdp_add_card_domain">' + domains + '</select></label>' +
+      '<label class="hdp-add-card-field" id="hdp-add-card-entity-field">设备<input id="hdp-add-card-entity" name="hdp_add_card_entity" list="hdp-add-card-entities" placeholder="搜索设备名称或输入实体 ID" /><datalist id="hdp-add-card-entities">' + entities + '</datalist></label>' +
+      '<div class="hdp-add-card-field">快捷尺寸<div class="hdp-size-presets" role="group" aria-label="快捷尺寸">' +
+        '<button type="button" class="hdp-size-preset-btn" data-size-preset="1,1">小 1×1</button>' +
+        '<button type="button" class="hdp-size-preset-btn" data-size-preset="2,1">中 2×1</button>' +
+        '<button type="button" class="hdp-size-preset-btn" data-size-preset="2,2" data-active="true">大 2×2</button>' +
+        '<button type="button" class="hdp-size-preset-btn" data-size-preset="4,1">通栏 4×1</button>' +
+      '</div></div>' +
       '<div class="hdp-add-card-grid"><label class="hdp-add-card-field">宽度（1-4）<input id="hdp-add-card-columns" name="hdp_add_card_columns" type="number" min="1" max="4" value="2" /></label><label class="hdp-add-card-field">高度（1-6）<input id="hdp-add-card-rows" name="hdp_add_card_rows" type="number" min="1" max="6" value="2" /></label></div>' +
-      '<div class="hdp-add-card-help" id="hdp-add-card-help">创建一张独立的 HTML Pro Card，可自由设置大小、位置、背景图和 YAML。</div>' +
+      '<div class="hdp-add-card-help" id="hdp-add-card-help">在首页新增一个指定设备的控制卡片，自动使用该设备的专用控件。</div>' +
       '<div class="hdp-slot-editor-actions"><button type="button" data-action="close">取消</button><button type="button" class="hdp-primary" data-action="create">创建卡片</button></div>' +
     '</div>';
   hdpPrepareCardSlotModal(modal);
@@ -2664,6 +3143,17 @@ window.hdpOpenAddCard = function() {
   var domainField = modal.querySelector('#hdp-add-card-domain-field');
   var entityField = modal.querySelector('#hdp-add-card-entity-field');
   var help = modal.querySelector('#hdp-add-card-help');
+  var colsInput = modal.querySelector('#hdp-add-card-columns');
+  var rowsInput = modal.querySelector('#hdp-add-card-rows');
+  var presetBtns = modal.querySelectorAll ? modal.querySelectorAll('[data-size-preset]') : [];
+  var syncPresetActive = function() {
+    var pair = String(colsInput ? colsInput.value : '') + ',' + String(rowsInput ? rowsInput.value : '');
+    for (var p = 0; p < presetBtns.length; p++) {
+      presetBtns[p].setAttribute('data-active', presetBtns[p].getAttribute('data-size-preset') === pair ? 'true' : 'false');
+    }
+  };
+  if (colsInput) colsInput.addEventListener('input', syncPresetActive);
+  if (rowsInput) rowsInput.addEventListener('input', syncPresetActive);
   var updateFields = function() {
     var value = kind.value;
     domainField.hidden = value !== 'domain';
@@ -2680,6 +3170,15 @@ window.hdpOpenAddCard = function() {
   updateFields();
   var close = hdpBindCardSlotModal(modal, kind);
   modal.addEventListener('click', function(e) {
+    var raw = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
+    var presetBtn = raw && raw.closest && raw.closest('[data-size-preset]');
+    if (presetBtn && modal.contains(presetBtn)) {
+      var parts = String(presetBtn.getAttribute('data-size-preset') || '').split(',');
+      if (colsInput && parts[0]) colsInput.value = parts[0];
+      if (rowsInput && parts[1]) rowsInput.value = parts[1];
+      syncPresetActive();
+      return;
+    }
     var control = hdpClosestCardSlotModalAction(e, modal);
     var action = control && control.getAttribute('data-action');
     var eventPath = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -2742,29 +3241,50 @@ window.hdpOpenHiddenCardSlots = function() {
   modal.id = 'hdp-hidden-slots-modal';
   modal.className = 'hdp-slot-editor-modal';
   if (typeof hdpApplyThemeVarsToOverlay === 'function') hdpApplyThemeVarsToOverlay(modal);
+  var emptyRowHtml = '<div class="hdp-hidden-slot-row"><span>当前没有隐藏的卡片</span><button type="button" data-action="close">关闭</button></div>';
   var rows = hidden.length
     ? hidden.map(function(item) {
-        return '<div class="hdp-hidden-slot-row"><span>' + hdpEscapeSlotText(item.label) + '</span><button type="button" data-slot="' + hdpEscapeSlotText(item.id) + '">恢复默认</button></div>';
+        return '<div class="hdp-hidden-slot-row"><span>' + hdpEscapeSlotText(item.label) + '</span><button type="button" data-slot="' + hdpEscapeSlotText(item.id) + '">恢复显示</button></div>';
       }).join('')
-    : '<div class="hdp-hidden-slot-row"><span>没有隐藏的首页卡片</span><button type="button" data-action="close">关闭</button></div>';
+    : emptyRowHtml;
   modal.innerHTML =
     '<div class="hdp-slot-editor-dialog" role="dialog" aria-modal="true">' +
-      '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">隐藏卡片管理</div><button type="button" data-action="close">×</button></div>' +
+      '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">隐藏卡片管理</div><button type="button" data-action="close" aria-label="关闭">×</button></div>' +
       '<div class="hdp-hidden-slot-list">' + rows + '</div>' +
+      (hidden.length > 0 ? '<div class="hdp-slot-editor-actions"><span></span><button type="button" class="hdp-primary" data-action="restore-all">全部恢复 (' + hidden.length + ')</button></div>' : '') +
     '</div>';
   hdpPrepareCardSlotModal(modal);
   document.body.appendChild(modal);
   var close = hdpBindCardSlotModal(modal, modal.querySelector('[data-action="close"]'));
   modal.addEventListener('click', function(e) {
     var target = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
-    if (target === modal || (target && target.getAttribute && target.getAttribute('data-action') === 'close')) {
+    var action = target && target.getAttribute && target.getAttribute('data-action');
+    if (target === modal || action === 'close') {
+      close();
+      return;
+    }
+    if (action === 'restore-all') {
+      hidden.forEach(function(item) { window.hdpRestoreHiddenCardSlot(item.id); });
+      var root = hdpCardRoot();
+      if (root) hdpSyncCardLayoutToolbar(root);
+      if (typeof hdpShowToast === 'function') hdpShowToast('已恢复全部隐藏卡片', 'success');
       close();
       return;
     }
     var slotId = target && target.getAttribute && target.getAttribute('data-slot');
     if (!slotId) return;
     window.hdpRestoreHiddenCardSlot(slotId);
-    target.closest('.hdp-hidden-slot-row').remove();
+    var row = target.closest('.hdp-hidden-slot-row');
+    if (row) row.remove();
+    var list = modal.querySelector('.hdp-hidden-slot-list');
+    var remaining = list && list.querySelectorAll ? list.querySelectorAll('[data-slot]').length : 0;
+    if (list && remaining === 0) {
+      list.innerHTML = emptyRowHtml;
+      var restoreAll = modal.querySelector('[data-action="restore-all"]');
+      if (restoreAll && restoreAll.parentNode) restoreAll.parentNode.remove();
+    }
+    var root = hdpCardRoot();
+    if (root) hdpSyncCardLayoutToolbar(root);
   });
 };
 
@@ -2780,7 +3300,7 @@ function hdpCommitCardSlotBackground(slotId, rawUrl, themeFromImage) {
   slot.background_image_url = safeUrl;
   slot.theme_from_image = Boolean(slot.background_image_url) && Boolean(themeFromImage);
   hdpMarkCardDraftDirty();
-  var card = hdpCardQuery('[data-card-slot="' + slotId + '"]');
+  var card = hdpGetSlotElement(slotId);
   hdpApplySlotBackgroundDOM(card, slot);
   return true;
 }
@@ -2811,6 +3331,7 @@ window.hdpEditCardSlotBackground = function(slotId) {
     '<div class="hdp-slot-editor-dialog hdp-add-card-dialog" role="dialog" aria-modal="true" aria-label="设置卡片背景">' +
       '<div class="hdp-slot-editor-head"><div class="hdp-slot-editor-title">设置卡片背景</div><button type="button" data-action="close" aria-label="关闭">×</button></div>' +
       '<label class="hdp-add-card-field">背景图片地址（留空清除）<input id="hdp-bg-card-url" type="text" placeholder="/local/hass-dashboard-pro/bg.jpg 或 https://..." /></label>' +
+      '<div class="hdp-bg-preview" id="hdp-bg-card-preview"><span>输入图片地址后在此实时预览</span></div>' +
       '<label class="hdp-bg-check-row"><input id="hdp-bg-card-theme" type="checkbox" />根据图片自动调整该卡片强调色</label>' +
       '<div class="hdp-slot-editor-error" id="hdp-bg-card-error"></div>' +
       '<div class="hdp-slot-editor-actions"><button type="button" data-action="clear">清除背景</button><span></span><button type="button" data-action="close">取消</button><button type="button" class="hdp-primary" data-action="apply">应用</button></div>' +
@@ -2820,7 +3341,36 @@ window.hdpEditCardSlotBackground = function(slotId) {
   var urlInput = modal.querySelector('#hdp-bg-card-url');
   var themeInput = modal.querySelector('#hdp-bg-card-theme');
   var errorEl = modal.querySelector('#hdp-bg-card-error');
-  if (urlInput) urlInput.value = current;
+  var previewEl = modal.querySelector('#hdp-bg-card-preview');
+  var updateBgPreview = function(rawVal) {
+    if (!previewEl) return;
+    var trimmed = String(rawVal || '').trim();
+    if (!trimmed) {
+      previewEl.innerHTML = '<span>输入图片地址后在此实时预览</span>';
+      if (errorEl) errorEl.textContent = '';
+      return;
+    }
+    var safe = hdpSafeSlotImageUrl(trimmed);
+    if (!safe) {
+      previewEl.innerHTML = '<span>地址格式不支持预览</span>';
+      if (errorEl) errorEl.textContent = '背景图片地址无效，请使用 HTTP(S)、/local/ 或相对路径';
+      return;
+    }
+    if (errorEl) errorEl.textContent = '';
+    previewEl.innerHTML = '';
+    var img = document.createElement('img');
+    img.alt = '背景预览';
+    img.onerror = function() {
+      if (previewEl) previewEl.innerHTML = '<span>图片加载失败，请检查路径是否正确</span>';
+    };
+    img.src = safe;
+    previewEl.appendChild(img);
+  };
+  if (urlInput) {
+    urlInput.value = current;
+    urlInput.addEventListener('input', function() { updateBgPreview(urlInput.value); });
+    updateBgPreview(current);
+  }
   if (themeInput) themeInput.checked = currentTheme;
   var close = hdpBindCardSlotModal(modal, urlInput);
   modal.addEventListener('click', function(e) {
@@ -2858,18 +3408,27 @@ function hdpOpenSlotEditor(slotId, yaml) {
   modal.id = 'hdp-slot-editor-modal';
   modal.className = 'hdp-slot-editor-modal';
   if (typeof hdpApplyThemeVarsToOverlay === 'function') hdpApplyThemeVarsToOverlay(modal);
+  var friendlyTitle = hdpGetSlotFriendlyLabel(slotId);
+  var titleLabel = friendlyTitle && friendlyTitle !== slotId ? (friendlyTitle + ' (' + slotId + ')') : slotId;
+  var hass = typeof hdpFindHass === 'function' ? hdpFindHass() : null;
+  var states = hass && hass.states || {};
+  var entityInsertOptions = Object.keys(states).sort().slice(0, 200).map(function(eId) {
+    var fn = String(states[eId] && states[eId].attributes && states[eId].attributes.friendly_name || eId);
+    return '<option value="' + hdpEscapeSlotText(eId) + '">' + hdpEscapeSlotText(fn + ' (' + eId + ')') + '</option>';
+  }).join('');
   modal.innerHTML =
     '<style>' + hdpSlotEditorOverlayCSS() + '</style>' +
     '<div class="hdp-slot-editor-dialog" role="dialog" aria-modal="true">' +
-      '<div class="hdp-slot-editor-head"><div><div class="hdp-slot-editor-title">编辑卡片槽位：' + hdpEscapeSlotText(slotId) + '</div><div class="hdp-slot-editor-error" id="hdp-slot-editor-error"></div></div><button type="button" data-action="close">×</button></div>' +
+      '<div class="hdp-slot-editor-head"><div><div class="hdp-slot-editor-title">编辑卡片：' + hdpEscapeSlotText(titleLabel) + '</div><div class="hdp-slot-editor-error" id="hdp-slot-editor-error"></div></div><button type="button" data-action="close" aria-label="关闭">×</button></div>' +
       '<div class="hdp-slot-template-bar" aria-label="卡片模板">' +
         '<button type="button" data-template="entity-control">控制卡</button>' +
         '<button type="button" data-template="metric-soft">数据卡</button>' +
         '<button type="button" data-template="status-list">状态列表</button>' +
         '<button type="button" data-template="blank">空白</button>' +
+        (entityInsertOptions ? '<select id="hdp-slot-insert-entity" aria-label="插入实体 ID" style="min-height:36px;padding:6px 10px;border:1px solid var(--hdp-border);border-radius:999px;background:var(--hdp-control-bg,var(--hdp-card-bg));color:var(--hdp-text);font:inherit;font-size:12px;max-width:240px;"><option value="">+ 插入实体 ID…</option>' + entityInsertOptions + '</select>' : '') +
       '</div>' +
       '<div class="hdp-slot-editor-body"><textarea id="hdp-slot-yaml" name="hdp_slot_yaml" spellcheck="false"></textarea><div class="hdp-slot-editor-preview" id="hdp-slot-preview"></div></div>' +
-      '<div class="hdp-slot-editor-actions"><button type="button" data-action="clear">清除自定义</button><span></span><button type="button" data-action="preview">预览</button><button type="button" class="hdp-primary" data-action="save">保存到草稿</button></div>' +
+      '<div class="hdp-slot-editor-actions"><button type="button" data-action="clear">清除自定义</button><span style="font-size:12px;color:var(--hdp-text-secondary);">Tab 缩进 · Ctrl/⌘+S 暂存</span><button type="button" data-action="preview">预览</button><button type="button" class="hdp-primary" data-action="save">保存到草稿</button></div>' +
     '</div>';
   hdpPrepareCardSlotModal(modal);
   document.body.appendChild(modal);
@@ -2888,6 +3447,36 @@ function hdpOpenSlotEditor(slotId, yaml) {
     }, 180);
   };
   textarea.addEventListener('input', schedulePreview);
+  if (typeof textarea.addEventListener === 'function') {
+    textarea.addEventListener('keydown', function(e) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        var s = textarea.selectionStart || 0;
+        var end = textarea.selectionEnd || 0;
+        textarea.value = textarea.value.slice(0, s) + '  ' + textarea.value.slice(end);
+        textarea.selectionStart = textarea.selectionEnd = s + 2;
+        schedulePreview();
+      } else if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 's') {
+        e.preventDefault();
+        var saveBtn = modal.querySelector('[data-action="save"]');
+        if (saveBtn && !saveBtn.disabled && saveBtn.click) saveBtn.click();
+      }
+    });
+  }
+  var insertSelect = modal.querySelector('#hdp-slot-insert-entity');
+  if (insertSelect && typeof insertSelect.addEventListener === 'function') {
+    insertSelect.addEventListener('change', function() {
+      var val = insertSelect.value;
+      if (!val) return;
+      var s = textarea.selectionStart != null ? textarea.selectionStart : textarea.value.length;
+      var end = textarea.selectionEnd != null ? textarea.selectionEnd : s;
+      textarea.value = textarea.value.slice(0, s) + val + textarea.value.slice(end);
+      textarea.selectionStart = textarea.selectionEnd = s + val.length;
+      insertSelect.value = '';
+      textarea.focus();
+      schedulePreview();
+    });
+  }
   modal.addEventListener('click', function(e) {
     var target = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
     var action = target && target.getAttribute && target.getAttribute('data-action');
@@ -3014,7 +3603,7 @@ function hdpParseSafeHtmlProYaml(yaml) {
   var contentIndent = -1;
   var folded = false;
   for (var i = fieldStart; i < fieldEnd; i++) {
-    var match = lines[i].match(/^(\\s*)content:\\s*([|>])\\s*(?:#.*)?$/);
+    var match = lines[i].match(/^(\\s*)content:\\s*([|>])[+-]?\\s*(?:#.*)?$/);
     if (!match || match[1].length !== fieldIndent) continue;
     contentLine = i;
     contentIndent = match[1].length;
@@ -3295,6 +3884,7 @@ function hdpSafeSlotImageUrl(value) {
   var text = String(value || '').trim();
   if (!text) return '';
   var normalized = text.replace(/[\\r\\n)"'\\\\]/g, '');
+  if (/(^|\\/)\\.\\.(\\/|$)/.test(normalized)) return '';
   if (/^data:/i.test(normalized) && !/^data:image\\//i.test(normalized)) return '';
   if (/^[a-z][a-z0-9+.-]*:/i.test(normalized) && !/^(https?:|data:image\\/)/i.test(normalized)) return '';
   return normalized;
@@ -3380,20 +3970,62 @@ window.hdpSaveCardEdits = function() {
 };
 
 window.hdpCancelCardEdits = function() {
-  if (typeof window.hdpCancelSettings === 'function') {
-    window.hdpCancelSettings();
-  } else {
-    window.hdpCardEditDraft = undefined;
+  var doCancel = function() {
+    if (typeof window.hdpCancelSettings === 'function') {
+      window.hdpCancelSettings();
+    } else {
+      window.hdpCardEditDraft = undefined;
+    }
+    location.reload();
+  };
+  var root = hdpCardRoot();
+  var isDirty = Boolean(
+    (root && root.getAttribute && root.getAttribute('data-card-dirty') === 'true') ||
+    (hdpCardLayoutHistory && hdpCardLayoutHistory.undo && hdpCardLayoutHistory.undo.length > 0) ||
+    window.hdpSettingsDirty
+  );
+  if (root && !isDirty) {
+    if (typeof window.hdpToggleCardEditMode === 'function') window.hdpToggleCardEditMode(false);
+    return;
   }
-  location.reload();
+  if (isDirty && typeof window.hdpOpenDialog === 'function') {
+    window.hdpOpenDialog({
+      title: '放弃未保存的布局修改？',
+      message: '当前卡片布局有未保存的改动，取消后将恢复为上次保存的状态。',
+      confirmText: '放弃修改',
+      cancelText: '继续编辑',
+      danger: true,
+      onConfirm: doCancel
+    });
+    return;
+  }
+  doCancel();
+};
+
+window.hdpRefreshFreeformHome = function(preferredView) {
+  if (typeof document.getElementById !== 'function') return;
+  var root = hdpCardRoot();
+  var canvas = hdpGetActiveCanvas(root, preferredView);
+  if (!hdpIsHomeViewVisible(canvas)) return;
+  if (hdpIsMobileViewport()) {
+    hdpActiveFreeformBreakpoint = null;
+    canvas.style.removeProperty('--hdp-freeform-canvas-height');
+    canvas.style.removeProperty('--hdp-freeform-tablet-canvas-height');
+    if (root) hdpSyncCardLayoutToolbar(root);
+    return;
+  }
+  if (hdpEnsureViewLayout(hdpGetCanvasViewId(canvas)).mode === 'freeform') {
+    hdpActivateFreeformLayout(canvas);
+  }
+  if (root) hdpSyncCardLayoutToolbar(root);
 };
 
 function hdpInitCardSlotRuntime() {
   hdpApplyCardSlotImageThemes();
   if (typeof document.getElementById !== 'function') return;
   var root = hdpCardRoot();
-  var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
-  if (home) hdpActivateFreeformLayout(home);
+  var canvas = hdpGetActiveCanvas(root);
+  if (hdpIsHomeViewVisible(canvas)) hdpActivateFreeformLayout(canvas);
   if (root) hdpSyncCardLayoutToolbar(root);
 }
 
@@ -3407,22 +4039,175 @@ if (window.addEventListener) {
   window.addEventListener('resize', function() {
     clearTimeout(hdpFreeformResizeTimer);
     hdpFreeformResizeTimer = setTimeout(function() {
-      if (typeof document.getElementById !== 'function') return;
-      var root = hdpCardRoot();
-      var home = root && root.querySelector ? root.querySelector('.hdp-home-content') : null;
-      if (!hdpIsHomeViewVisible(home)) return;
-      if (hdpIsMobileViewport()) {
-        hdpActiveFreeformBreakpoint = null;
-        home.style.removeProperty('--hdp-freeform-canvas-height');
-        home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
-        return;
-      }
-      if (hdpEnsureCardLayout().mode === 'freeform') {
-        hdpActivateFreeformLayout(home);
-      }
+      window.hdpRefreshFreeformHome();
     }, 80);
   });
 }
 hdpInitCardSlotEditorActions();
+`;
+}
+
+/**
+ * Lightweight read-only runtime for non-admin users (when card editing UI is hidden).
+ * Preserves freeform responsive scaling and card image accent sampling without
+ * exposing any editing controls or mutation handlers.
+ */
+export function generateCardSlotRuntimeJS(): string {
+  return `
+(function() {
+  function hdpCardRoot(hint) {
+    if (typeof window.hdpGetRoot === 'function') {
+      var r = window.hdpGetRoot(hint);
+      if (r) return r;
+    }
+    return typeof document !== 'undefined' && document.getElementById ? document.getElementById('hdp-root') : null;
+  }
+
+  function hdpCardQueryAll(selector) {
+    var root = hdpCardRoot();
+    if (root && root.querySelectorAll) {
+      var found = root.querySelectorAll(selector);
+      if (found && found.length) return found;
+    }
+    return typeof document !== 'undefined' && document.querySelectorAll ? document.querySelectorAll(selector) : [];
+  }
+
+  function hdpSafeSlotImageUrl(value) {
+    var text = String(value || '').trim();
+    if (!text) return '';
+    var normalized = text.replace(/[\\r\\n)"'\\\\]/g, '');
+    if (/(^|\\/)\\.\\.(\\/|$)/.test(normalized)) return '';
+    if (/^data:/i.test(normalized) && !/^data:image\\//i.test(normalized)) return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(normalized) && !/^(https?:|data:image\\/)/i.test(normalized)) return '';
+    return normalized;
+  }
+
+  function hdpApplyCardSlotImageThemes() {
+    var cards = Array.prototype.slice.call(hdpCardQueryAll('.hdp-card-slot--theme-image'));
+    cards.forEach(function(card) {
+      var raw = card.style.getPropertyValue('--hdp-slot-bg-image') || '';
+      var url = hdpSafeSlotImageUrl(raw.replace(/^url\\((.*)\\)$/i, '$1').replace(/^["']|["']$/g, '').trim());
+      if (!url || card.getAttribute('data-theme-sampled') === url) return;
+      card.setAttribute('data-theme-sampled', url);
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function() {
+        if (card.getAttribute('data-theme-sampled') !== url) return;
+        try {
+          var canvas = document.createElement('canvas');
+          var size = 48;
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, size, size);
+          var data = ctx.getImageData(0, 0, size, size).data;
+          var r = 0, g = 0, b = 0, count = 0;
+          for (var i = 0; i < data.length; i += 16) {
+            if (data[i + 3] < 32) continue;
+            var pr = data[i], pg = data[i + 1], pb = data[i + 2];
+            if (Math.max(pr, pg, pb) < 36 || Math.min(pr, pg, pb) > 236) continue;
+            r += pr; g += pg; b += pb; count += 1;
+          }
+          if (!count) return;
+          r = Math.round(r / count); g = Math.round(g / count); b = Math.round(b / count);
+          var primary = 'rgb(' + r + ' ' + g + ' ' + b + ')';
+          var primaryLight = 'rgba(' + r + ',' + g + ',' + b + ',0.16)';
+          card.style.setProperty('--hdp-slot-primary', primary);
+          card.style.setProperty('--hdp-slot-primary-light', primaryLight);
+          card.style.setProperty('--hdp-primary', primary);
+          card.style.setProperty('--hdp-primary-light', primaryLight);
+          card.classList.add('hdp-card-slot--theme-ready');
+        } catch(e) {
+          if (card.getAttribute('data-theme-sampled') === url) card.removeAttribute('data-theme-sampled');
+        }
+      };
+      img.onerror = function() {
+        if (card.getAttribute('data-theme-sampled') === url) card.removeAttribute('data-theme-sampled');
+      };
+      img.src = url;
+    });
+  }
+
+  function hdpIsHomeViewVisible(home) {
+    if (!home) return false;
+    var view = home.closest ? home.closest('.hdp-view') : null;
+    if (view && view.style && view.style.display === 'none') return false;
+    var width = home.clientWidth || (home.getBoundingClientRect ? home.getBoundingClientRect().width : 0);
+    return !view || width > 0;
+  }
+
+  function hdpScaleReadOnlyFreeform(preferredView) {
+    var root = hdpCardRoot();
+    var scope = preferredView && preferredView.querySelectorAll ? preferredView : root;
+    if (!scope || !scope.querySelectorAll) return;
+    var canvases = Array.prototype.slice.call(scope.querySelectorAll('[data-hdp-layout-mode="freeform"]'));
+    canvases.forEach(function(home) {
+      if (!hdpIsHomeViewVisible(home)) return;
+      if (window.innerWidth <= 639) {
+        home.style.removeProperty('--hdp-freeform-canvas-height');
+        home.style.removeProperty('--hdp-freeform-tablet-canvas-height');
+        return;
+      }
+      var bp = window.innerWidth <= 1023 ? 'tablet' : 'desktop';
+      var authoredAttr = bp === 'tablet' ? 'data-hdp-authored-tablet-width' : 'data-hdp-authored-width';
+      var authoredWidth = Number(home.getAttribute(authoredAttr) || 0);
+      var currentWidth = Math.max(150, Math.round(home.clientWidth || (home.getBoundingClientRect ? home.getBoundingClientRect().width : 0) || 1200));
+      var prefix = bp === 'tablet' ? '--hdp-ff-tablet-' : '--hdp-ff-';
+      var wrappers = Array.prototype.slice.call(home.children || []).filter(function(child) {
+        return child.classList && child.classList.contains('hdp-bento');
+      });
+      var bottom = 0;
+      wrappers.forEach(function(wrapper) {
+        if (!wrapper._hdpBaseFreeform) wrapper._hdpBaseFreeform = {};
+        if (!wrapper._hdpBaseFreeform[bp]) {
+          var bx = parseFloat(wrapper.style.getPropertyValue(prefix + 'x'));
+          var by = parseFloat(wrapper.style.getPropertyValue(prefix + 'y'));
+          var bw = parseFloat(wrapper.style.getPropertyValue(prefix + 'width'));
+          var bh = parseFloat(wrapper.style.getPropertyValue(prefix + 'height'));
+          if (isFinite(bx) && isFinite(by) && isFinite(bw) && isFinite(bh)) {
+            wrapper._hdpBaseFreeform[bp] = { x: bx, y: by, width: bw, height: bh };
+          }
+        }
+        var base = wrapper._hdpBaseFreeform[bp];
+        if (!base) return;
+        var scale = authoredWidth >= 320 && currentWidth < authoredWidth - 24 ? (currentWidth / authoredWidth) : 1;
+        var w = Math.max(150, Math.min(currentWidth, Math.round(base.width * scale)));
+        var x = Math.max(0, Math.min(currentWidth - w, Math.round(base.x * scale)));
+        var y = Math.max(0, Math.round(base.y));
+        var h = Math.max(96, Math.round(base.height));
+        wrapper.style.setProperty(prefix + 'x', x + 'px');
+        wrapper.style.setProperty(prefix + 'y', y + 'px');
+        wrapper.style.setProperty(prefix + 'width', w + 'px');
+        wrapper.style.setProperty(prefix + 'height', h + 'px');
+        bottom = Math.max(bottom, y + h);
+      });
+      if (bottom > 0) {
+        var prop = bp === 'tablet' ? '--hdp-freeform-tablet-canvas-height' : '--hdp-freeform-canvas-height';
+        home.style.setProperty(prop, Math.max(320, Math.ceil(bottom + 12)) + 'px');
+      }
+    });
+  }
+
+  window.hdpRefreshFreeformHome = hdpScaleReadOnlyFreeform;
+
+  function initReadOnlyRuntime() {
+    hdpApplyCardSlotImageThemes();
+    hdpScaleReadOnlyFreeform();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initReadOnlyRuntime);
+  } else {
+    initReadOnlyRuntime();
+  }
+  if (window.addEventListener) {
+    var timer = null;
+    window.addEventListener('resize', function() {
+      clearTimeout(timer);
+      timer = setTimeout(hdpScaleReadOnlyFreeform, 80);
+    });
+  }
+})();
 `;
 }

@@ -21,12 +21,13 @@ import { buildNavigationScript } from './navigation';
 import { generateServiceScript } from '../services/hass-websocket';
 import { generateStorageJS } from '../services/storage';
 import { generateBlueprintJS } from '../blueprints/blueprint-storage';
+import { generateBlueprintRuntimeJS } from '../blueprints/blueprint-page';
 import { buildImportModalHTML, generateBlueprintModalJS } from '../blueprints/blueprint-gallery';
 import { buildThemeStudioHTML, generateThemeStudioJS } from '../templates/theme-studio';
 import { escapeAttribute, escapeHTML, escapeInlineStyleValue, escapeURLAttribute } from '../utils/html';
 import { safeBlueprintViewId } from '../utils/dom-id';
 import { getConfiguredHiddenAreas, getDashboardFilters } from '../utils/dashboard-model';
-import { generateCardSlotEditorJS, getCardSlotCSS } from '../utils/card-slots';
+import { generateCardSlotEditorJS, generateCardSlotRuntimeJS, getCardSlotCSS } from '../utils/card-slots';
 import { getEffectiveHDPConfig } from '../utils/effective-config';
 import { getDomainCardCSS } from '../templates/entity-cards';
 import { dedupeStyleBlocks } from '../utils/style-dedupe';
@@ -47,10 +48,20 @@ export interface LayoutCardOptions {
   initialView?: string;
 }
 
-function getInitialFreeformCanvasHeight(config: StrategyConfig, breakpoint: 'desktop' | 'tablet'): number {
-  const slots = Object.values(config.hdp_config?.cards?.slots || {});
-  const bottom = slots.reduce((maximum, slot) => {
-    if (slot.enabled === false) return maximum;
+function isSlotInView(slotId: string, viewId: string): boolean {
+  if (viewId === 'home') {
+    return !slotId.startsWith('area.') && !slotId.startsWith('devices.') && !slotId.startsWith('device.');
+  }
+  if (viewId === 'devices') {
+    return slotId === 'devices.chips' || slotId.startsWith('device.');
+  }
+  return slotId.startsWith(`area.${viewId}.`);
+}
+
+function getInitialFreeformCanvasHeight(config: StrategyConfig, breakpoint: 'desktop' | 'tablet', viewId = 'home'): number {
+  const entries = Object.entries(config.hdp_config?.cards?.slots || {});
+  const bottom = entries.reduce((maximum, [slotId, slot]) => {
+    if (!isSlotInView(slotId, viewId) || slot.enabled === false) return maximum;
     const rect = slot.freeform?.[breakpoint];
     if (!rect) return maximum;
     const y = Number.isFinite(Number(rect.y)) ? Math.max(0, Number(rect.y)) : 0;
@@ -58,6 +69,19 @@ function getInitialFreeformCanvasHeight(config: StrategyConfig, breakpoint: 'des
     return Math.max(maximum, y + height);
   }, 0);
   return Math.max(320, Math.ceil(bottom + 12));
+}
+
+function buildViewCanvasAttributes(config: StrategyConfig, viewId: string): string {
+  const layout = config.hdp_config?.cards?.layout;
+  const viewLayout = viewId === 'home' ? layout : layout?.views?.[viewId];
+  const mode = viewLayout?.mode === 'freeform' ? 'freeform' : 'grid';
+  const authoredWidth = Number(viewLayout?.canvas_width) || 0;
+  const authoredTabletWidth = Number(viewLayout?.tablet_canvas_width) || 0;
+  const freeformAttrs = mode === 'freeform'
+    ? `${authoredWidth >= 320 ? ` data-hdp-authored-width="${Math.round(authoredWidth)}"` : ''}${authoredTabletWidth >= 320 ? ` data-hdp-authored-tablet-width="${Math.round(authoredTabletWidth)}"` : ''} style="--hdp-freeform-canvas-height:${getInitialFreeformCanvasHeight(config, 'desktop', viewId)}px;--hdp-freeform-tablet-canvas-height:${getInitialFreeformCanvasHeight(config, 'tablet', viewId)}px;"`
+    : '';
+  const canvasAttr = viewId === 'home' ? '' : ` data-hdp-canvas="${escapeAttribute(viewId)}"`;
+  return ` data-hdp-layout-mode="${escapeAttribute(mode)}"${canvasAttr}${freeformAttrs}`;
 }
 
 /**
@@ -77,20 +101,17 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
   const runtimeFilters = escapeAttribute(JSON.stringify(getDashboardFilters(config)));
   const showSettings = shouldShowSettings(hass, config);
   const settingsScript = showSettings ? settingsJS || '' : '';
-  const cardSlotEditorScript = showSettings ? generateCardSlotEditorJS() : '';
-  const cardLayoutMode = config.hdp_config?.cards?.layout?.mode || 'grid';
-  const homeCanvasStyle = cardLayoutMode === 'freeform'
-    ? ` style="--hdp-freeform-canvas-height:${getInitialFreeformCanvasHeight(config, 'desktop')}px;--hdp-freeform-tablet-canvas-height:${getInitialFreeformCanvasHeight(config, 'tablet')}px;"`
-    : '';
-  const buildCardEditBar = (label: string, includeHiddenManagement = false, allowAddCard = false) => showSettings
-    ? `<div class="${includeHiddenManagement ? 'hdp-home-edit-bar hdp-card-edit-bar' : 'hdp-card-edit-bar'}" data-editing="false">
+  const cardSlotEditorScript = showSettings ? generateCardSlotEditorJS() : generateCardSlotRuntimeJS();
+  const snapGuidesHTML = '<div class="hdp-snap-guide hdp-snap-guide--x" aria-hidden="true"></div><div class="hdp-snap-guide hdp-snap-guide--y" aria-hidden="true"></div>';
+  const buildCardEditBar = (label: string, includeHiddenManagement = false, allowAddCard = false, includeFreeformTools = allowAddCard) => showSettings
+    ? `<div class="${allowAddCard ? 'hdp-home-edit-bar hdp-card-edit-bar' : 'hdp-card-edit-bar'}" data-editing="false">
       <button type="button" data-action="enter-card-edit">${escapeHTML(label)}</button>
       ${allowAddCard ? '<button type="button" data-action="add-card">新增卡片</button>' : ''}
       ${includeHiddenManagement ? '<button type="button" data-action="manage-hidden-cards">管理隐藏</button>' : ''}
-      ${allowAddCard ? '<button type="button" data-action="toggle-freeform-layout" aria-pressed="false">自由布局</button><button type="button" data-action="toggle-card-snap" aria-pressed="true">磁吸：开</button><button type="button" data-action="toggle-card-collision-push" aria-pressed="true">推开卡片：开</button><button type="button" data-action="align-card-grid">对齐网格</button><button type="button" data-action="auto-arrange-cards">自动整理</button>' : ''}
-      ${allowAddCard ? '<button type="button" class="hdp-card-history-button" title="撤销布局" aria-label="撤销布局" aria-keyshortcuts="Control+Z Meta+Z" data-action="undo-card-layout" disabled>↶</button><button type="button" class="hdp-card-history-button" title="重做布局" aria-label="重做布局" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" data-action="redo-card-layout" disabled>↷</button>' : ''}
-      ${allowAddCard ? '<div class="hdp-viewport-switcher" role="group" aria-label="视口预览"><button type="button" data-action="preview-viewport" data-viewport="desktop" aria-pressed="true">桌面</button><button type="button" data-action="preview-viewport" data-viewport="tablet" aria-pressed="false">平板</button><button type="button" data-action="preview-viewport" data-viewport="mobile" aria-pressed="false">手机</button></div>' : ''}
-      ${allowAddCard ? `<label class="hdp-card-layout-input" title="设置磁吸距离"><span>吸附</span><input type="number" min="0" max="40" step="1" value="10" inputmode="numeric" aria-label="吸附距离（像素）" data-card-layout-input="snap-distance"><span>px</span></label>
+      ${includeFreeformTools ? '<button type="button" data-action="toggle-freeform-layout" aria-pressed="false">自由布局</button><button type="button" data-action="toggle-card-snap" aria-pressed="true">磁吸：开</button><button type="button" data-action="toggle-card-collision-push" aria-pressed="true">推开卡片：开</button><button type="button" data-action="align-card-grid">对齐网格</button><button type="button" data-action="auto-arrange-cards">自动整理</button>' : ''}
+      ${includeFreeformTools ? '<button type="button" class="hdp-card-history-button" title="撤销布局" aria-label="撤销布局" aria-keyshortcuts="Control+Z Meta+Z" data-action="undo-card-layout" disabled>↶</button><button type="button" class="hdp-card-history-button" title="重做布局" aria-label="重做布局" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" data-action="redo-card-layout" disabled>↷</button>' : ''}
+      ${includeFreeformTools ? '<div class="hdp-viewport-switcher" role="group" aria-label="视口预览"><button type="button" data-action="preview-viewport" data-viewport="desktop" aria-pressed="true">桌面</button><button type="button" data-action="preview-viewport" data-viewport="tablet" aria-pressed="false">平板</button><button type="button" data-action="preview-viewport" data-viewport="mobile" aria-pressed="false">手机</button></div>' : ''}
+      ${includeFreeformTools ? `<label class="hdp-card-layout-input" title="设置磁吸距离"><span>吸附</span><input type="number" min="0" max="40" step="1" value="10" inputmode="numeric" aria-label="吸附距离（像素）" data-card-layout-input="snap-distance"><span>px</span></label>
       <div class="hdp-card-geometry-editor" data-card-geometry-editor hidden>
         <span class="hdp-card-geometry-label" data-card-geometry-label>未选择卡片</span>
         <label><span>X</span><input type="number" min="0" step="1" inputmode="numeric" aria-label="卡片 X 坐标" data-card-geometry-field="x"></label>
@@ -100,13 +121,15 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
       </div>` : ''}
       <button type="button" class="hdp-primary" data-action="save-card-edits">保存并应用</button>
       <button type="button" data-action="cancel-card-edits">取消</button>
+      <span class="hdp-card-edit-hint" aria-hidden="true">拖动调位置 · 拖边角调大小 · 方向键微调 · Alt 暂关磁吸 · Shift 锁轴 · Ctrl+Z 撤销</span>
       <span class="hdp-card-layout-status" aria-live="polite" aria-atomic="true"></span>
     </div>`
     : '';
-  const homeEditBarHTML = buildCardEditBar('编辑首页', true, true);
-  const pageEditBarHTML = buildCardEditBar('编辑此页', true);
+  const homeEditBarHTML = buildCardEditBar('编辑首页', true, true, true);
+  const pageEditBarHTML = buildCardEditBar('编辑此页', true, false, true);
   const themeStudioHTML = showSettings ? buildThemeStudioHTML(tokens, hass, config) : '';
   const themeStudioJS = showSettings ? generateThemeStudioJS() : '';
+  const blueprintRuntimeJS = blueprintPages.length > 0 ? generateBlueprintRuntimeJS() : '';
   const blueprintAdminHTML = showSettings ? buildImportModalHTML() : '';
   const blueprintAdminJS = showSettings
     ? `${generateBlueprintJS()}\n${generateBlueprintModalJS()}`
@@ -155,16 +178,18 @@ export function buildLayoutCard(opts: LayoutCardOptions): LovelaceCardConfig {
         <span class="hdp-area-title">${escapeHTML(a.area_name)}</span>
       </div>
       ${pageEditBarHTML}
-      <div class="hdp-area-content">${dedupedArea.html}</div>
+      <div class="hdp-area-content"${buildViewCanvasAttributes(config, a.area_id)}>${dedupedArea.html}${snapGuidesHTML}</div>
     </div>`;
   }).join('');
 
-  // Build blueprint view sections
-  const blueprintSections = (opts.blueprintHTML || []).map(bp =>
-    `<div class="hdp-view" data-view="${escapeAttribute(safeBlueprintViewId(bp.id))}" style="display:none">
-      <div class="hdp-area-content">${bp.html}</div>
-    </div>`
-  ).join('');
+  // Build blueprint view sections (deduplicating styles into the shell head)
+  const blueprintSections = (opts.blueprintHTML || []).map(bp => {
+    const dedupedBp = dedupeStyleBlocks(bp.html, seenViewStyles);
+    liftedViewCSS.push(...dedupedBp.liftedCSS);
+    return `<div class="hdp-view" data-view="${escapeAttribute(safeBlueprintViewId(bp.id))}" style="display:none">
+      <div class="hdp-area-content">${dedupedBp.html}</div>
+    </div>`;
+  }).join('');
 
   // Assemble full content
   const content = `
@@ -179,6 +204,10 @@ ${generateDesignTokenCSS(tokens)}
     overflow: hidden;
     background: var(--hdp-bg);
     font: inherit;
+    font-family: var(--hdp-font, inherit);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     color: var(--hdp-text);
     position: relative;
   }
@@ -232,11 +261,25 @@ ${generateDesignTokenCSS(tokens)}
     flex: 1;
     min-width: 0;
     max-height: var(--hdp-available-height, 100dvh);
-    padding: var(--hdp-content-padding, 20px);
+    padding: clamp(20px, 2.4vw, 34px) clamp(20px, 3vw, 40px);
     overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent) transparent;
+  }
+  .hdp-main::-webkit-scrollbar { width: 6px; height: 6px; }
+  .hdp-main::-webkit-scrollbar-track { background: transparent; }
+  .hdp-main::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent);
+  }
+  .hdp-main::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--hdp-text-muted) 52%, transparent);
   }
   .hdp-view {
-    animation: hdpFadeIn 0.2s ease;
+    max-width: 1480px;
+    margin: 0 auto;
+    animation: hdpFadeIn 0.22s var(--hdp-motion-easing, ease);
   }
   .hdp-card-edit-bar {
     display: flex;
@@ -244,8 +287,59 @@ ${generateDesignTokenCSS(tokens)}
     justify-content: flex-end;
     align-items: center;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
     min-width: 0;
+  }
+  .hdp-card-edit-bar[data-editing="false"] [data-action="enter-card-edit"] {
+    min-height: 34px;
+    padding: 6px 14px;
+    border-radius: var(--hdp-radius-pill, 999px);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hdp-text-secondary);
+    background: color-mix(in srgb, var(--hdp-card-bg) 72%, transparent);
+    border: 1px solid var(--hdp-border);
+    box-shadow: none;
+  }
+  .hdp-card-edit-bar[data-editing="false"] [data-action="enter-card-edit"]:hover {
+    color: var(--hdp-primary);
+    border-color: color-mix(in srgb, var(--hdp-primary) 40%, var(--hdp-border));
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+  }
+  .hdp-card-edit-bar[data-editing="true"] {
+    position: sticky;
+    top: 8px;
+    z-index: 45;
+    justify-content: flex-start;
+    padding: 10px 14px;
+    border-radius: var(--hdp-radius-lg, 16px);
+    background: color-mix(in srgb, var(--hdp-card-bg) 88%, transparent);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid color-mix(in srgb, var(--hdp-primary) 24%, var(--hdp-border));
+    box-shadow: var(--hdp-shadow-elevated);
+  }
+  .hdp-card-edit-bar[data-editing="true"] [data-action="save-card-edits"] {
+    margin-left: auto;
+  }
+  .hdp-card-edit-bar button[aria-pressed="true"] {
+    background: var(--hdp-primary-light);
+    border-color: color-mix(in srgb, var(--hdp-primary) 42%, var(--hdp-border));
+    color: var(--hdp-primary);
+  }
+  .hdp-card-edit-hint {
+    flex: 1 0 100%;
+    font-size: 11px;
+    color: var(--hdp-text-muted);
+    letter-spacing: 0.01em;
+    padding-top: 2px;
+  }
+  .hdp-card-edit-bar[data-editing="false"] .hdp-card-edit-hint,
+  .hdp-card-edit-bar[data-canvas-mode="grid"] [data-action="toggle-card-snap"],
+  .hdp-card-edit-bar[data-canvas-mode="grid"] [data-action="toggle-card-collision-push"],
+  .hdp-card-edit-bar[data-canvas-mode="grid"] [data-action="align-card-grid"],
+  .hdp-card-edit-bar[data-canvas-mode="grid"] .hdp-card-layout-input {
+    display: none;
   }
   .hdp-card-layout-status {
     position: absolute;
@@ -281,12 +375,20 @@ ${generateDesignTokenCSS(tokens)}
     width: 58px;
     height: 28px;
     min-width: 0;
-    padding: 3px 5px;
+    padding: 3px 6px;
     border: 1px solid var(--hdp-border);
     border-radius: 6px;
     background: var(--hdp-card-bg);
     color: var(--hdp-text);
     font: inherit;
+    font-variant-numeric: tabular-nums;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .hdp-card-layout-input input:focus-visible,
+  .hdp-card-geometry-editor input:focus-visible {
+    outline: none;
+    border-color: var(--hdp-primary);
+    box-shadow: 0 0 0 3px var(--hdp-primary-glow);
   }
   .hdp-card-geometry-editor label { gap: 3px; }
   .hdp-card-geometry-label {
@@ -297,13 +399,13 @@ ${generateDesignTokenCSS(tokens)}
     white-space: nowrap;
   }
   .hdp-card-geometry-editor[hidden] { display: none; }
-  .hdp-home-edit-bar .hdp-card-history-button {
+  .hdp-card-edit-bar .hdp-card-history-button {
     width: 38px;
     min-width: 38px;
     padding: 0;
     font-size: 18px;
   }
-  .hdp-home-edit-bar button:disabled {
+  .hdp-card-edit-bar button:disabled {
     cursor: not-allowed;
     opacity: 0.42;
     transform: none;
@@ -331,6 +433,7 @@ ${generateDesignTokenCSS(tokens)}
     background: var(--hdp-primary);
     color: var(--hdp-text-inverse, #fff);
   }
+  .hdp-card-edit-bar[data-editing="false"] [data-action="add-card"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="save-card-edits"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="cancel-card-edits"],
   .hdp-card-edit-bar[data-editing="false"] [data-action="manage-hidden-cards"],
@@ -350,16 +453,16 @@ ${generateDesignTokenCSS(tokens)}
     display: none;
   }
   @media (max-width: 639px) {
-    .hdp-home-edit-bar [data-action="toggle-freeform-layout"],
-    .hdp-home-edit-bar [data-action="toggle-card-snap"],
-    .hdp-home-edit-bar [data-action="toggle-card-collision-push"],
-    .hdp-home-edit-bar [data-action="align-card-grid"],
-    .hdp-home-edit-bar [data-action="auto-arrange-cards"],
-    .hdp-home-edit-bar [data-action="undo-card-layout"],
-    .hdp-home-edit-bar [data-action="redo-card-layout"],
-    .hdp-home-edit-bar .hdp-viewport-switcher,
-    .hdp-home-edit-bar .hdp-card-layout-input,
-    .hdp-home-edit-bar .hdp-card-geometry-editor {
+    .hdp-card-edit-bar [data-action="toggle-freeform-layout"],
+    .hdp-card-edit-bar [data-action="toggle-card-snap"],
+    .hdp-card-edit-bar [data-action="toggle-card-collision-push"],
+    .hdp-card-edit-bar [data-action="align-card-grid"],
+    .hdp-card-edit-bar [data-action="auto-arrange-cards"],
+    .hdp-card-edit-bar [data-action="undo-card-layout"],
+    .hdp-card-edit-bar [data-action="redo-card-layout"],
+    .hdp-card-edit-bar .hdp-viewport-switcher,
+    .hdp-card-edit-bar .hdp-card-layout-input,
+    .hdp-card-edit-bar .hdp-card-geometry-editor {
       display: none;
     }
   }
@@ -371,15 +474,24 @@ ${generateDesignTokenCSS(tokens)}
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--hdp-border);
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--hdp-divider, var(--hdp-border));
   }
   .hdp-area-title {
     font: inherit;
-    font-size: 20px;
+    font-size: 24px;
     font-weight: 700;
+    letter-spacing: -0.025em;
     color: var(--hdp-text);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hdp-root,
+    .hdp-root * {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   ${generateBentoCSS()}
   ${sharedDomainCardCSS}
@@ -391,14 +503,14 @@ ${generateDesignTokenCSS(tokens)}
   <main class="hdp-main">
     <div class="hdp-view" data-view="home">
       ${homeEditBarHTML}
-      <div class="hdp-home-content" data-hdp-layout-mode="${escapeAttribute(cardLayoutMode)}"${homeCanvasStyle}>${dedupedHome.html}<div class="hdp-snap-guide hdp-snap-guide--x" aria-hidden="true"></div><div class="hdp-snap-guide hdp-snap-guide--y" aria-hidden="true"></div></div>
+      <div class="hdp-home-content"${buildViewCanvasAttributes(config, 'home')}>${dedupedHome.html}${snapGuidesHTML}</div>
     </div>
     <div class="hdp-view" data-view="devices" style="display:none">
       <div class="hdp-area-header-bar">
         <span class="hdp-area-title">全部设备</span>
       </div>
       ${pageEditBarHTML}
-      <div class="hdp-area-content">${dedupedDevices.html}</div>
+      <div class="hdp-area-content"${buildViewCanvasAttributes(config, 'devices')}>${dedupedDevices.html}${snapGuidesHTML}</div>
     </div>
     ${areaViewSections}
     ${blueprintSections}
@@ -411,12 +523,16 @@ ${generateDesignTokenCSS(tokens)}
 <script>
 ${generateServiceScript()}
 ${generateStorageJS()}
+${blueprintRuntimeJS}
 ${blueprintAdminJS}
 ${devicesJS || ''}
 ${settingsScript}
 ${cardSlotEditorScript}
 ${themeStudioJS}
 ${buildNavigationScript(opts.initialView || 'home')}
+if (typeof window.hdpMountScene3D === 'function') {
+  window.hdpMountScene3D(typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : undefined);
+}
 </script>`;
 
   return {

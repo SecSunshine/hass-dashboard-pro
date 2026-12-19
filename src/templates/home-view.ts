@@ -45,14 +45,16 @@ import { buildDomainCard, getDomainCardCSS } from './entity-cards';
 import { getEntityIconSVG } from '../utils/domain-icons';
 import { getDomainLabel } from '../utils/i18n';
 import { dedupeInlineStyles } from '../utils/style-dedupe';
+import { buildScene3DCard } from './scene-3d-card';
 
-const DEFAULT_HOME_SECTION_ORDER: HomeSectionKey[] = ['status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
+const DEFAULT_HOME_SECTION_ORDER: HomeSectionKey[] = ['scene_3d', 'status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'];
 
-type HomeCardId = 'home_welcome' | 'home_status_badges' | 'home_people' | 'home_environment' | 'home_power' | 'home_favorites' | 'home_summary';
+type HomeCardId = 'home_welcome' | 'home_scene_3d' | 'home_status_badges' | 'home_people' | 'home_environment' | 'home_power' | 'home_favorites' | 'home_summary';
 type HomeCardSizeMap = Record<HomeCardId, 'sm' | 'md' | 'lg' | 'wide' | 'tall'>;
 
 const DEFAULT_HOME_CARD_SIZES: HomeCardSizeMap = {
   home_welcome: 'lg',
+  home_scene_3d: 'wide',
   home_status_badges: 'wide',
   home_people: 'md',
   home_environment: 'lg',
@@ -70,6 +72,11 @@ export function buildHomeView(hass: Hass, config: StrategyConfig, tokens?: Resol
   for (const section of getOrderedHomeSections(config)) {
     if (!isHomeSectionVisible(config, section)) continue;
     switch (section) {
+      case 'scene_3d':
+        if (getEffectiveHDPConfig(config)?.home?.scene_3d?.enabled !== false) {
+          cards.push(buildScene3DCard(hass, config, tokens));
+        }
+        break;
       case 'status_badges': {
         const domains = getStatusDomains(hass, config);
         if (domains.length > 0) cards.push(buildStatusBadges(domains, tokens, config));
@@ -125,6 +132,20 @@ export function buildHomeHTML(hass: Hass, config: StrategyConfig, tokens?: Resol
     const defaultOrder = index + 1;
     if (!isHomeSectionVisible(config, section)) continue;
     switch (section) {
+      case 'scene_3d': {
+        if (getEffectiveHDPConfig(config)?.home?.scene_3d?.enabled !== false) {
+          const sceneCard = resolveSlottedCard(
+            config,
+            'home.scene_3d',
+            extractCardHTML(buildScene3DCard(hass, config, tokens)),
+            resolveCardSize('home_scene_3d', DEFAULT_HOME_CARD_SIZES.home_scene_3d, cs),
+            defaultOrder,
+          );
+          if (!sceneCard.gridSpan && !cs?.home_scene_3d) sceneCard.gridSpan = { columns: 4, rows: 3 };
+          sections.push(sceneCard);
+        }
+        break;
+      }
       case 'status_badges': {
         const domains = getStatusDomains(hass, config);
         if (domains.length > 0) {
@@ -195,7 +216,7 @@ export function buildHomeHTML(hass: Hass, config: StrategyConfig, tokens?: Resol
           resolveCardSize('home_summary', DEFAULT_HOME_CARD_SIZES.home_summary, cs),
           defaultOrder,
           );
-          if (!summary.gridSpan) summary.gridSpan = { columns: 2, rows: 3 };
+          if (!summary.gridSpan && !cs?.home_summary) summary.gridSpan = { columns: 2, rows: 3 };
           sections.push(summary);
         }
         break;
@@ -310,10 +331,11 @@ function buildAddedEntityInfo(hass: Hass, entityId: string): EntityInfo | null {
 function buildAddedEntityCard(entity: EntityInfo, hass: Hass, tokens?: ResolvedTokens): string {
   const specialized = buildDomainCard(entity, hass.states[entity.entity_id], tokens?.card_style);
   if (specialized) return specialized;
-  const action = ['light', 'switch', 'input_boolean'].includes(entity.domain) ? 'toggle' : 'more-info';
+  const action = isToggleableDomain(entity.domain) ? 'toggle' : 'more-info';
+  const active = ['on', 'open', 'playing', 'unlocked', 'cleaning', 'active'].includes(entity.state);
   const state = entity.unit ? `${entity.state} ${entity.unit}` : entity.state;
   return `<button type="button" class="hdp-added-entity-row" data-entity="${escapeAttribute(entity.entity_id)}" data-action="${action}">
-    <ha-state-icon data-entity="${escapeAttribute(entity.entity_id)}"></ha-state-icon>
+    <span class="hdp-added-entity-ico">${getEntityIconSVG(entity.domain, active)}</span>
     <span><strong>${escapeHTML(entity.name)}</strong><small>${escapeHTML(state)}</small></span>
   </button>`;
 }
@@ -327,7 +349,7 @@ function getAddedHomeCardStyles(): string {
     .hdp-added-card{height:100%;min-height:0;display:flex;flex-direction:column;gap:12px;padding:var(--hdp-card-padding);border:1px solid var(--hdp-border);border-radius:var(--hdp-radius);background:var(--hdp-surface-card,var(--hdp-card-bg));box-shadow:var(--hdp-shadow-card);color:var(--hdp-text)}
     .hdp-added-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}.hdp-added-card-head strong{font-size:15px}.hdp-added-card-head span{padding:3px 8px;border-radius:999px;background:var(--hdp-primary-light);color:var(--hdp-primary);font-size:12px;font-weight:800}
     .hdp-added-card-grid{min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.hdp-added-card-entity{min-height:0;overflow:auto}.hdp-added-card-entity>.hdp-card{height:100%}
-    .hdp-added-entity-row{appearance:none;width:100%;min-width:0;min-height:64px;display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--hdp-border);border-radius:var(--hdp-radius-sm);background:var(--hdp-control-bg,var(--hdp-card-bg));color:var(--hdp-text);font:inherit;text-align:left;cursor:pointer}.hdp-added-entity-row:hover{border-color:var(--hdp-primary);background:var(--hdp-control-bg-hover,var(--hdp-primary-light))}.hdp-added-entity-row ha-state-icon{flex:0 0 auto;color:var(--hdp-primary)}.hdp-added-entity-row span{min-width:0;display:grid;gap:2px}.hdp-added-entity-row strong,.hdp-added-entity-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hdp-added-entity-row small{color:var(--hdp-text-secondary)}
+    .hdp-added-entity-row{appearance:none;width:100%;min-width:0;min-height:64px;display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--hdp-border);border-radius:var(--hdp-radius-sm);background:var(--hdp-control-bg,var(--hdp-card-bg));color:var(--hdp-text);font:inherit;text-align:left;cursor:pointer}.hdp-added-entity-row:hover{border-color:var(--hdp-primary);background:var(--hdp-control-bg-hover,var(--hdp-primary-light))}.hdp-added-entity-row ha-state-icon,.hdp-added-entity-ico{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;color:var(--hdp-primary)}.hdp-added-entity-ico svg{width:20px;height:20px}.hdp-added-entity-row span{min-width:0;display:grid;gap:2px}.hdp-added-entity-row strong,.hdp-added-entity-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hdp-added-entity-row small{color:var(--hdp-text-secondary)}
     .hdp-added-card-empty,.hdp-custom-card-placeholder{height:100%;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:18px;border:1px dashed var(--hdp-border);border-radius:var(--hdp-radius);background:var(--hdp-surface-muted,var(--hdp-card-bg));color:var(--hdp-text-secondary);text-align:center}.hdp-custom-card-placeholder strong{color:var(--hdp-text)}
   </style>`;
 }
@@ -404,20 +426,48 @@ function getDateString(): string {
   return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
 }
 
-// 鈹€鈹€鈹€ 1. Welcome Card 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+function getTimeString(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+function countPersistentNotifications(hass: Hass): number {
+  let count = 0;
+  for (const id of Object.keys(hass.states || {})) {
+    if (id.startsWith('persistent_notification.')) count++;
+  }
+  return count;
+}
+
+// ─── 1. Welcome Card ────────────────────────────────────────────────────────
 
 function buildWelcomeCard(hass: Hass, config: StrategyConfig, tokens?: ResolvedTokens): LovelaceCardConfig {
   const header = getHeaderConfig(config);
   const greeting = getGreeting();
   const userName = hass.user?.name || '';
   const dateStr = header.showTime ? getDateString() : '';
+  const timeStr = header.showTime ? getTimeString() : '';
   const weather = header.showWeather ? getWeather(hass, header.weatherEntity) : null;
   const alarm = header.showNotifications ? getAlarmStatus(hass, header.alarmEntity, config) : null;
+  const notifCount = header.showNotifications ? countPersistentNotifications(hass) : 0;
   const alarmDisplay = alarm ? escapeHTML(alarm.display) : '';
 
-  const dateHTML = dateStr ? `<span class="hw-date">${dateStr}</span>` : '';
+  const dateHTML = dateStr
+    ? `<span class="hw-date">${dateStr}</span><span class="hw-clock" data-hdp-live-clock="true">${timeStr}</span>`
+    : '';
+  const notifHTML = notifCount > 0
+    ? `<span class="hw-notif" data-hdp-notif-badge="true" title="Home Assistant 通知">${notifCount} 条通知</span>`
+    : '';
+  const weatherEntityId = weather?.entity_id || header.weatherEntity;
+  const alarmEntityId = alarm?.entity_id || header.alarmEntity;
+  const weatherAttrs = weatherEntityId
+    ? ` data-entity="${escapeAttribute(weatherEntityId)}" data-action="more-info" role="button" tabindex="0"`
+    : '';
+  const alarmAttrs = alarmEntityId
+    ? ` data-entity="${escapeAttribute(alarmEntityId)}" data-action="more-info" role="button" tabindex="0"`
+    : '';
   const weatherHTML = weather?.has_data
-    ? `<div class="hw-weather">
+    ? `<div class="hw-weather"${weatherAttrs}>
         <span class="hw-w-icon">${weather.icon_svg}</span>
         <span class="hw-w-temp">${escapeHTML(weather.temp)}</span>
         <span class="hw-w-cond">${escapeHTML(weather.condition_display)}</span>
@@ -425,7 +475,7 @@ function buildWelcomeCard(hass: Hass, config: StrategyConfig, tokens?: ResolvedT
     : '';
 
   const alarmHTML = alarm?.has_alarm
-    ? `<div class="hw-alarm hw-alarm--${alarm.badge_class}">
+    ? `<div class="hw-alarm hw-alarm--${alarm.badge_class}"${alarmAttrs}>
         <span class="hw-a-dot"></span>
         <span class="hw-a-text">${alarmDisplay}</span>
       </div>`
@@ -433,7 +483,7 @@ function buildWelcomeCard(hass: Hass, config: StrategyConfig, tokens?: ResolvedT
   const metaSlots: SlottedCard[] = [];
   if (weatherHTML) {
     metaSlots.push(resolveSlottedCard(config, 'home.welcome.weather', weatherHTML, 'sm', 0, {
-      entity: header.weatherEntity,
+      entity: weatherEntityId,
       name: weather?.condition_display,
       state: weather?.temp,
       domain: 'weather',
@@ -441,11 +491,14 @@ function buildWelcomeCard(hass: Hass, config: StrategyConfig, tokens?: ResolvedT
   }
   if (alarmHTML) {
     metaSlots.push(resolveSlottedCard(config, 'home.welcome.alarm', alarmHTML, 'sm', 1, {
-      entity: header.alarmEntity,
+      entity: alarmEntityId,
       name: alarm?.display,
       state: alarm?.display,
       domain: 'alarm_control_panel',
     }));
+  }
+  if (notifHTML) {
+    metaSlots.push(resolveSlottedCard(config, 'home.welcome.notifications', notifHTML, 'sm', 2));
   }
   const metaHTML = sortSlottedCards(metaSlots).map(slot => slot.html).join('');
 
@@ -459,60 +512,85 @@ ${generateDesignTokenCSS(tokens)}
   .hw {
     background: var(--hdp-gradient-primary);
     border-radius: var(--hdp-radius-lg);
-    padding: 24px;
+    padding: 26px 28px;
     height: 100%;
     min-height: 0;
     box-sizing: border-box;
     position: relative;
     overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 14px 36px -12px color-mix(in srgb, var(--hdp-primary) 42%, transparent), inset 0 1px 0 rgba(255,255,255,0.22);
   }
   .hw::before {
     content: '';
     position: absolute;
-    top: 0; right: 0;
-    width: 45%; height: 100%;
-    background: linear-gradient(135deg, transparent 0%, rgba(255,255,255,0.05) 100%);
+    inset: 0;
+    background:
+      radial-gradient(64% 90% at 92% 10%, rgba(255,255,255,0.22) 0%, transparent 62%),
+      radial-gradient(45% 65% at 8% 100%, rgba(0,0,0,0.14) 0%, transparent 70%);
     pointer-events: none;
   }
   .hw::after {
     content: '';
     position: absolute;
-    bottom: -20px; right: -20px;
-    width: 120px; height: 120px;
+    bottom: -44px; right: -28px;
+    width: 190px; height: 190px;
     border-radius: 50%;
-    background: rgba(255,255,255,0.04);
+    background: radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 72%);
     pointer-events: none;
   }
-  .hw-body { position: relative; z-index: 1; }
+  .hw-body { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100%; justify-content: space-between; }
   .hw-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 6px;
+    gap: 10px;
+    margin-bottom: 10px;
   }
   .hw-date {
     font: inherit;
     font-size: 12px;
-    font-weight: 500;
-    color: rgba(255,255,255,0.55);
-    letter-spacing: 0.3px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.78);
+    letter-spacing: 0.04em;
+  }
+  .hw-clock {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.92);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .hw-notif {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(245, 158, 11, 0.24);
+    border: 1px solid rgba(255,255,255,0.24);
+    border-radius: var(--hdp-radius-pill);
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hdp-text-inverse, #fff);
   }
   .hw-greeting {
     font: inherit;
-    font-size: 24px;
+    font-size: clamp(24px, 2.2vw, 30px);
     font-weight: 700;
+    letter-spacing: -0.025em;
     color: var(--hdp-text-inverse, var(--primary-background-color, Canvas));
-    margin-bottom: 16px;
-    line-height: 1.2;
+    margin-bottom: 18px;
+    line-height: 1.18;
   }
   .hw-greeting-name {
     font-weight: 400;
-    font-size: 18px;
-    opacity: 0.85;
+    font-size: clamp(17px, 1.5vw, 20px);
+    opacity: 0.88;
   }
   .hw-meta {
     display: flex;
-    gap: 16px;
+    gap: 10px;
     align-items: center;
     flex-wrap: wrap;
   }
@@ -528,13 +606,30 @@ ${generateDesignTokenCSS(tokens)}
     flex: 1 1 100%;
   }
   .hw-weather {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
-    background: rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.2);
     border-radius: var(--hdp-radius-pill);
-    padding: 6px 14px;
-    backdrop-filter: blur(4px);
+    padding: 7px 14px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: background 0.18s ease, transform 0.18s ease;
+  }
+  .hw-weather[data-action],
+  .hw-alarm[data-action] {
+    cursor: pointer;
+  }
+  .hw-weather[data-action]:hover,
+  .hw-alarm[data-action]:hover {
+    background: rgba(255,255,255,0.22);
+    transform: translateY(-1px);
+  }
+  .hw-weather[data-action]:focus-visible,
+  .hw-alarm[data-action]:focus-visible {
+    outline: 2px solid rgba(255,255,255,0.85);
+    outline-offset: 2px;
   }
   .hw-w-icon {
     width: 18px; height: 18px;
@@ -546,22 +641,27 @@ ${generateDesignTokenCSS(tokens)}
     font: inherit;
     font-size: 15px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-inverse, var(--primary-background-color, Canvas));
   }
   .hw-w-cond {
     font: inherit;
     font-size: 12px;
-    color: rgba(255,255,255,0.7);
+    color: rgba(255,255,255,0.82);
   }
   .hw-alarm {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 14px;
+    padding: 7px 14px;
     border-radius: var(--hdp-radius-pill);
+    border: 1px solid rgba(255,255,255,0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     font: inherit;
     font-size: 12px;
     font-weight: 600;
+    transition: background 0.18s ease, transform 0.18s ease;
   }
   .hw-a-dot {
     width: 7px; height: 7px;
@@ -598,17 +698,24 @@ ${generateDesignTokenCSS(tokens)}
 // 鈹€鈹€鈹€ 2. Status Domain Badges 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 function buildStatusBadges(domains: DomainStatus[], tokens?: ResolvedTokens, config?: StrategyConfig): LovelaceCardConfig {
-  const badges = domains.map((d, index) => {
-    const countText = d.active > 0 ? `<span class="sd-cnt">${d.active}</span>` : '';
-    const badgeHTML = `<button type="button" class="sd-badge sd-badge--${d.color_class}" data-domain="${escapeAttribute(d.domain)}" data-action="show-device-domain">
-      <span class="sd-icon">${d.icon_svg}</span>
-      <span class="sd-label">${d.label}</span>
-      ${countText}
-    </button>`;
-    return config
-      ? resolveSlottedCard(config, `home.status_badges.${d.domain}`, badgeHTML, 'sm', index).html
-      : badgeHTML;
-  });
+  const badges = config
+    ? sortSlottedCards(domains.map((d, index) => {
+      const countText = d.active > 0 ? `<span class="sd-cnt">${d.active}</span>` : '';
+      const badgeHTML = `<button type="button" class="sd-badge sd-badge--${d.color_class}" data-domain="${escapeAttribute(d.domain)}" data-action="show-device-domain">
+        <span class="sd-icon">${d.icon_svg}</span>
+        <span class="sd-label">${d.label}</span>
+        ${countText}
+      </button>`;
+      return resolveSlottedCard(config, `home.status_badges.${d.domain}`, badgeHTML, 'sm', index);
+    })).map(slot => slot.html)
+    : domains.map((d) => {
+      const countText = d.active > 0 ? `<span class="sd-cnt">${d.active}</span>` : '';
+      return `<button type="button" class="sd-badge sd-badge--${d.color_class}" data-domain="${escapeAttribute(d.domain)}" data-action="show-device-domain">
+        <span class="sd-icon">${d.icon_svg}</span>
+        <span class="sd-label">${d.label}</span>
+        ${countText}
+      </button>`;
+    });
 
   return {
     type: 'custom:html-pro-card',
@@ -639,55 +746,63 @@ ${generateDesignTokenCSS(tokens)}
   .sd-badge {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-height: 44px;
-    padding: 8px 14px;
+    padding: 6px 14px 6px 8px;
     border-radius: var(--hdp-radius-pill);
     background: var(--hdp-surface-card, var(--hdp-card-bg));
     border: 1px solid var(--hdp-border);
-    transition: all 0.2s ease;
+    box-shadow: var(--hdp-shadow-card);
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     cursor: pointer;
     appearance: none;
     font: inherit;
   }
   .sd-badge:hover {
-    transform: translateY(-1px);
-    box-shadow: var(--hdp-shadow-card);
-    border-color: var(--hdp-primary);
+    transform: translateY(-1.5px);
+    box-shadow: var(--hdp-shadow-elevated);
+    border-color: color-mix(in srgb, var(--hdp-primary) 55%, var(--hdp-border));
     background: var(--hdp-surface-raised, var(--hdp-card-bg));
+  }
+  .sd-badge:active {
+    transform: scale(0.97);
   }
   .sd-badge:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
   }
   .sd-icon {
-    width: 14px; height: 14px;
-    display: flex; align-items: center;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--hdp-surface-muted, var(--hdp-divider));
+    flex-shrink: 0;
   }
   .sd-icon svg { width: 14px; height: 14px; }
   .sd-label {
     font: inherit;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--hdp-text);
   }
   .sd-cnt {
     font: inherit;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-inverse, var(--primary-background-color, Canvas));
     background: var(--hdp-primary);
-    border-radius: 8px;
-    padding: 1px 6px;
-    min-width: 16px;
+    border-radius: 999px;
+    padding: 1px 7px;
+    min-width: 18px;
     text-align: center;
-    line-height: 14px;
+    line-height: 16px;
   }
-  .sd-badge--warning .sd-icon { color: var(--hdp-warning); }
-  .sd-badge--info .sd-icon { color: var(--hdp-info); }
-  .sd-badge--success .sd-icon { color: var(--hdp-success); }
-  .sd-badge--danger .sd-icon { color: var(--hdp-danger); }
-  .sd-badge--accent .sd-icon { color: var(--hdp-accent); }
+  .sd-badge--warning .sd-icon { color: var(--hdp-warning); background: var(--hdp-warning-light); }
+  .sd-badge--info .sd-icon { color: var(--hdp-info); background: var(--hdp-info-light); }
+  .sd-badge--success .sd-icon { color: var(--hdp-success); background: var(--hdp-success-light); }
+  .sd-badge--danger .sd-icon { color: var(--hdp-danger); background: var(--hdp-danger-light); }
+  .sd-badge--accent .sd-icon { color: var(--hdp-accent); background: var(--hdp-primary-light); }
 </style>
 <div class="sd-wrap">${badges.join('')}</div>`,
   };
@@ -732,6 +847,14 @@ function buildPeopleCard(persons: PersonInfo[], tokens?: ResolvedTokens, config?
     content: /* html */ `
 ${generateDesignTokenCSS(tokens)}
 <style>
+  [data-card-slot="home.people"] {
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    border: 1px solid var(--hdp-border);
+    border-radius: var(--hdp-radius);
+    box-shadow: var(--hdp-shadow-card);
+    padding: 18px 20px;
+    box-sizing: border-box;
+  }
   .pp-hdr {
     display: flex;
     align-items: center;
@@ -742,15 +865,17 @@ ${generateDesignTokenCSS(tokens)}
     font: inherit;
     font-size: 15px;
     font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--hdp-text);
   }
   .pp-count {
     font: inherit;
     font-size: 11px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-success);
     background: var(--hdp-success-light);
-    padding: 2px 10px;
+    padding: 3px 10px;
     border-radius: var(--hdp-radius-pill);
   }
   .pp-grid {
@@ -792,12 +917,15 @@ ${generateDesignTokenCSS(tokens)}
   .pp-item:hover .pp-avatar { box-shadow: 0 0 0 2px var(--hdp-primary); }
   .pp-item:focus-visible { outline: 2px solid var(--hdp-primary); outline-offset: 3px; border-radius: var(--hdp-radius-sm); }
   .pp-avatar {
-    width: 44px; height: 44px;
+    width: 48px; height: 48px;
     border-radius: 50%;
     background-size: cover;
     background-position: center;
     background-color: var(--hdp-divider);
+    border: 2px solid var(--hdp-border);
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
   }
+  .pp-item:hover .pp-avatar { transform: scale(1.04); }
   .pp-avatar--fallback {
     display: flex;
     align-items: center;
@@ -881,8 +1009,12 @@ function buildEnvironmentCard(hass: Hass, config: StrategyConfig, tokens?: Resol
     const secIcon = alarm.has_alarm
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+    const secEntityId = alarm.entity_id || header.alarmEntity;
+    const secActionAttrs = secEntityId
+      ? ` data-entity="${escapeAttribute(secEntityId)}" data-action="more-info" role="button" tabindex="0"`
+      : '';
 
-    items.push(resolveSlottedCard(config, 'home.environment.security', `<div class="env-item ${skinCls}">
+    items.push(resolveSlottedCard(config, 'home.environment.security', `<div class="env-item ${skinCls}"${secActionAttrs}>
       <div class="env-icon env-icon--sec">
         ${secIcon}
       </div>
@@ -973,13 +1105,21 @@ ${generateDesignTokenCSS(tokens)}
     transition: all 0.2s ease;
     cursor: default;
   }
-  button.env-item { cursor: pointer; }
-  button.env-item:hover {
+  button.env-item,
+  .env-item[data-action] { cursor: pointer; }
+  button.env-item:hover,
+  .env-item[data-action]:hover {
     background: var(--hdp-surface-raised, var(--hdp-card-bg));
     transform: translateY(-2px);
     box-shadow: var(--hdp-shadow-elevated);
+    border-color: color-mix(in srgb, var(--hdp-primary) 42%, var(--hdp-border));
   }
-  button.env-item:focus-visible {
+  button.env-item:active,
+  .env-item[data-action]:active {
+    transform: scale(0.985);
+  }
+  button.env-item:focus-visible,
+  .env-item[data-action]:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
   }
@@ -1001,8 +1141,10 @@ ${generateDesignTokenCSS(tokens)}
   }
   .env-val {
     font: inherit;
-    font-size: 19px;
+    font-size: 21px;
     font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text);
     line-height: 1.2;
     overflow: hidden;
@@ -1085,19 +1227,24 @@ ${generateDesignTokenCSS(tokens)}
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 12px;
+    padding: 18px 20px;
     box-sizing: border-box;
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    border: 1px solid var(--hdp-border);
+    border-radius: var(--hdp-radius);
+    box-shadow: var(--hdp-shadow-card);
   }
   .pw-hdr {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 10px;
+    margin-bottom: 14px;
   }
   .pw-title {
     font: inherit;
     font-size: 15px;
     font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--hdp-text);
   }
   .pw-total {
@@ -1115,8 +1262,10 @@ ${generateDesignTokenCSS(tokens)}
   .pw-total-icon svg { width: 15px; height: 15px; }
   .pw-total-val {
     font: inherit;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text);
   }
   .pw-room {
@@ -1171,6 +1320,7 @@ ${generateDesignTokenCSS(tokens)}
     font: inherit;
     font-size: 12px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-secondary);
     flex: 0 0 auto;
     max-width: 46%;
@@ -1178,24 +1328,25 @@ ${generateDesignTokenCSS(tokens)}
     white-space: nowrap;
   }
   .pw-bar {
-    height: 6px;
-    border-radius: 3px;
+    height: 7px;
+    border-radius: 999px;
     background: var(--hdp-divider);
     overflow: hidden;
   }
   .pw-bar-fill {
     height: 100%;
-    border-radius: 3px;
+    border-radius: 999px;
     background: var(--hdp-gradient-primary);
-    transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
     min-width: 2px;
   }
   .pw-room-pct {
     font: inherit;
     font-size: 10px;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-muted);
     text-align: right;
-    margin-top: 2px;
+    margin-top: 3px;
   }
   .pw-empty {
     padding: 12px 14px;
@@ -1405,43 +1556,43 @@ function buildSummaryCard(hass: Hass, tokens?: ResolvedTokens, config?: Strategy
   }
 
   if (isInfoCardVisible('entities')) {
-    addSummaryItem('entities', `<div class="sum-item ${skinCls}" data-info-card="entities">
+    addSummaryItem('entities', `<button type="button" class="sum-item ${skinCls}" data-info-card="entities" data-action="show-view" data-view="devices">
     <div class="sum-icon">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="3"/></svg>
     </div>
     <div class="sum-val">${summaries.total_entities}</div>
     <div class="sum-lbl">实体</div>
-  </div>`, 2);
+  </button>`, 2);
   }
 
   if (isInfoCardVisible('devices')) {
-    addSummaryItem('devices', `<div class="sum-item ${skinCls}" data-info-card="devices">
+    addSummaryItem('devices', `<button type="button" class="sum-item ${skinCls}" data-info-card="devices" data-action="show-view" data-view="devices">
       <div class="sum-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
       </div>
       <div class="sum-val">${summaries.total_devices}</div>
       <div class="sum-lbl">设备</div>
-    </div>`, 3);
+    </button>`, 3);
   }
 
   if (isInfoCardVisible('areas')) {
-    addSummaryItem('areas', `<div class="sum-item ${skinCls}" data-info-card="areas">
+    addSummaryItem('areas', `<button type="button" class="sum-item ${skinCls}" data-info-card="areas" data-action="focus-areas">
       <div class="sum-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 17l9 4 9-4"/></svg>
       </div>
       <div class="sum-val">${summaries.total_areas}</div>
       <div class="sum-lbl">区域</div>
-    </div>`, 4);
+    </button>`, 4);
   }
 
   if (isInfoCardVisible('active')) {
-    addSummaryItem('active', `<div class="sum-item ${skinCls}" data-info-card="active">
+    addSummaryItem('active', `<button type="button" class="sum-item ${skinCls}" data-info-card="active" data-action="show-devices-active">
       <div class="sum-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h8l-1 8 11-13h-8l1-7z"/></svg>
       </div>
       <div class="sum-val">${summaries.active_entities}</div>
       <div class="sum-lbl">运行中</div>
-    </div>`, 5);
+    </button>`, 5);
   }
 
   if (summaries.automations_count > 0 && isInfoCardVisible('automations')) {
@@ -1518,13 +1669,17 @@ ${generateDesignTokenCSS(tokens)}
     text-align: center;
     transition: all 0.2s ease;
   }
-  .sum-item:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--hdp-shadow-card);
-    background: var(--hdp-surface-raised, var(--hdp-card-bg));
-  }
   button.sum-item {
     cursor: pointer;
+  }
+  button.sum-item:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--hdp-shadow-elevated);
+    border-color: color-mix(in srgb, var(--hdp-primary) 42%, var(--hdp-border));
+    background: var(--hdp-surface-raised, var(--hdp-card-bg));
+  }
+  button.sum-item:active {
+    transform: scale(0.98);
   }
   button.sum-item:focus-visible {
     outline: 2px solid var(--hdp-primary);
@@ -1538,8 +1693,10 @@ ${generateDesignTokenCSS(tokens)}
   .sum-icon svg { width: 19px; height: 19px; }
   .sum-val {
     font: inherit;
-    font-size: 19px;
+    font-size: 22px;
     font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text);
     line-height: 1;
   }

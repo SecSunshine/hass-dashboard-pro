@@ -231,7 +231,7 @@ export function generatePalette(seedHex: string, mode: 'light' | 'dark'): Genera
     const text_primary = hslToHex(h, Math.min(seedS * 0.15, 10), 95);
     const text_secondary = hslToHex(h, Math.min(seedS * 0.12, 10), 65);
     const text_muted = hslToHex(h, Math.min(seedS * 0.1, 8), 48);
-    const border = hslToRgba(h, seedS, seedL, 0.08);
+    const border = hslToRgba(h, Math.min(seedS * 0.35, 28), 76, 0.12);
 
     // Semantic colors: brighter for dark mode
     const success = hslToHex(142, Math.max(seedS * 0.7, 50), 55);
@@ -239,12 +239,12 @@ export function generatePalette(seedHex: string, mode: 'light' | 'dark'): Genera
     const danger = hslToHex(0, Math.max(seedS * 0.8, 60), 58);
     const info = hslToHex(210, Math.max(seedS * 0.7, 55), 58);
 
-    const primary_light = hslToRgba(h, seedS, seedL, 0.15);
+    const primary_light = hslToRgba(h, seedS, seedL, 0.16);
     const gradient_primary = `linear-gradient(135deg, ${primary} 0%, ${hslToHex((h + 30) % 360, seedS, seedL)} 100%)`;
 
     // Dark mode shadows: deeper
-    const shadow_card = `rgba(0, 0, 0, 0.2)`;
-    const shadow_elevated = `rgba(0, 0, 0, 0.3)`;
+    const shadow_card = `rgba(0, 0, 0, 0.34)`;
+    const shadow_elevated = `rgba(0, 0, 0, 0.44)`;
 
     return {
       primary,
@@ -620,12 +620,12 @@ window.HDP_Palette = {
         text_primary: this.hslToHex(h, Math.min(seedS*0.15,10), 95),
         text_secondary: this.hslToHex(h, Math.min(seedS*0.12,10), 65),
         text_muted: this.hslToHex(h, Math.min(seedS*0.1,8), 48),
-        border: this.hslToRgba(h, seedS, seedL, 0.08),
+        border: this.hslToRgba(h, Math.min(seedS*0.35, 28), 76, 0.12),
         success: this.hslToHex(142, Math.max(seedS*0.7,50), 55),
         warning: this.hslToHex(38, Math.max(seedS*0.8,60), 58),
         danger: this.hslToHex(0, Math.max(seedS*0.8,60), 58),
         info: this.hslToHex(210, Math.max(seedS*0.7,55), 58),
-        primary_light: this.hslToRgba(h, seedS, seedL, 0.15),
+        primary_light: this.hslToRgba(h, seedS, seedL, 0.16),
         gradient_primary: 'linear-gradient(135deg,' + primary + ' 0%,' + this.hslToHex((h+30)%360, seedS, seedL) + ' 100%)'
       };
     }
@@ -673,13 +673,8 @@ window.HDP_Palette = {
   },
 
   applyPaletteToCSS: function(palette) {
-    var root = document.documentElement;
     var styleId = 'hdp-palette-override';
-    var existing = document.getElementById(styleId);
-    if (existing) existing.remove();
-    var style = document.createElement('style');
-    style.id = styleId;
-    style.textContent = ':root, :host {' +
+    var cssText = ':root, :host, #hdp-root {' +
       '--hdp-primary:' + palette.primary + ';' +
       '--hdp-accent:' + palette.accent + ';' +
       '--hdp-bg:' + palette.page_bg + ';' +
@@ -697,7 +692,23 @@ window.HDP_Palette = {
       (palette.card_style ? '--hdp-card-skin:' + palette.card_style + ';' : '') +
       (palette.border_radius ? '--hdp-radius:' + palette.border_radius + 'px;' : '') +
     '}';
-    document.head.appendChild(style);
+    var existing = document.getElementById(styleId);
+    if (existing) existing.remove();
+    var style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = cssText;
+    if (document.head && document.head.appendChild) document.head.appendChild(style);
+    // Also mirror into Shadow Root so overrides beat :host tokens inside html-pro-card
+    var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+    var rootNode = hdpRoot && hdpRoot.getRootNode ? hdpRoot.getRootNode() : null;
+    if (rootNode && rootNode !== document && rootNode.appendChild) {
+      var shadowPrev = rootNode.getElementById ? rootNode.getElementById(styleId) : (rootNode.querySelector ? rootNode.querySelector('#' + styleId) : null);
+      if (shadowPrev && shadowPrev.remove) shadowPrev.remove();
+      var shadowStyle = document.createElement('style');
+      shadowStyle.id = styleId;
+      shadowStyle.textContent = cssText;
+      rootNode.appendChild(shadowStyle);
+    }
   },
 
   savePalette: function(palette) {
@@ -759,7 +770,8 @@ window.HDP_Palette.startAutoMoodTimer = function() {
   var lastPeriod = null;
   function checkAndSwitch() {
     try {
-      var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
+      var raw = localStorage.getItem('hdp_visual_config');
+      var cfg = raw ? JSON.parse(raw) : (window.hdpInitialSettingsConfig && window.hdpInitialSettingsConfig.visual) || {};
       if (!cfg.auto_mood) return;
       var period = window.HDP_Palette.getTimePeriod();
       if (period === lastPeriod) return;  // no change

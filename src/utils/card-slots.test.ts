@@ -2065,4 +2065,70 @@ window.testClearCardSlotImageTheme = hdpClearCardSlotImageTheme;`,
     expect(wB.style.order).toBe(0);
     expect(wA.style.order).toBe(1);
   });
+
+  it('supports 12px gap snapping on drag and equal-width/equal-height snapping on resize', () => {
+    const windowStub: Record<string, any> = {};
+    new Function(
+      'window',
+      'document',
+      'localStorage',
+      'Image',
+      'prompt',
+      'confirm',
+      'location',
+      'setTimeout',
+      'clearTimeout',
+      `${generateCardSlotEditorJS()}
+window.testSnapFreeformRect = hdpSnapFreeformRect;
+window.testSnapFreeformResizeRect = hdpSnapFreeformResizeRect;`,
+    )(
+      windowStub,
+      { readyState: 'loading', addEventListener: () => {} },
+      { getItem: () => null, setItem: () => {} },
+      function ImageStub() {},
+      () => null,
+      () => false,
+      { reload: () => {} },
+      setTimeout,
+      clearTimeout,
+    );
+
+    const peer = { x: 0, y: 0, width: 300, height: 180 };
+    // Drag near peer.right + 12 (312): direct edge 300 is 15px away (>10), gap anchor 312 is 3px away (<=8)
+    const gapDrag = windowStub.testSnapFreeformRect(
+      { x: 315, y: 196, width: 220, height: 140 },
+      [peer],
+      1200,
+      true,
+      10,
+      800,
+    );
+    expect(gapDrag).toMatchObject({
+      rect: { x: 312, y: 192, width: 220, height: 140 },
+      guideX: 312,
+      guideY: 192,
+      guideXKind: 'gap',
+      guideYKind: 'gap',
+      guideXLabel: '12px',
+      guideYLabel: '12px',
+    });
+
+    // Resize width near peer.width (300) and height near peer.height (180) far from peer coordinates
+    const sizeResize = windowStub.testSnapFreeformResizeRect(
+      { x: 400, y: 260, width: 296, height: 184 },
+      [peer],
+      1200,
+      true,
+      10,
+      'se',
+      800,
+    );
+    expect(sizeResize).toMatchObject({
+      rect: { x: 400, y: 260, width: 300, height: 180 },
+      guideXKind: 'size',
+      guideYKind: 'size',
+      guideXLabel: '等宽',
+      guideYLabel: '等高',
+    });
+  });
 });

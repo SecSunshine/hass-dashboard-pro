@@ -156,4 +156,31 @@ describe('entity mapper', () => {
       html: 'data-entity="sensor.new_temp" data-other="sensor.old_temp_extra"',
     });
   });
+
+  it('ignores non-HA dotted strings, skips hidden_device_types, and remaps entity-keyed card slots', () => {
+    const payload = {
+      dashboard: { background_image_url: '/local/bg.jpg', site: 'example.com' },
+      devices: { hidden_device_types: ['sensor.temperature', 'binary_sensor.motion'] },
+      cards: {
+        slots: {
+          'home.welcome': { size: 'wide' },
+          'entity.light.old_kitchen_ceiling': { size: 'lg' },
+          'home.favorites.sensor.living_temp': { order: 0 },
+        },
+      },
+    };
+
+    const extracted = extractEntityIds(payload);
+    expect(extracted).toEqual(['light.old_kitchen_ceiling', 'sensor.living_temp']);
+
+    const mapped = applyEntityMapping(payload, {
+      'light.old_kitchen_ceiling': 'light.kitchen_ceiling',
+      'sensor.living_temp': 'sensor.living_temperature',
+      'sensor.temperature': 'sensor.living_temperature',
+    });
+    expect(mapped.devices.hidden_device_types).toEqual(['sensor.temperature', 'binary_sensor.motion']);
+    expect(mapped.cards.slots).toHaveProperty('entity.light.kitchen_ceiling');
+    expect(mapped.cards.slots).toHaveProperty('home.favorites.sensor.living_temperature');
+    expect(mapped.cards.slots).not.toHaveProperty('entity.light.old_kitchen_ceiling');
+  });
 });

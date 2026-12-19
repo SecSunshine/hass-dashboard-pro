@@ -102,19 +102,49 @@ export function resolveTokens(config: StrategyConfig, hass?: Hass): ResolvedToke
   //     This generates a full palette from a seed color and sets it as the
   //     base color layer. Explicit YAML/localStorage overrides below still
   //     take precedence for individual fields.
+  let dynamicPaletteApplied = false;
   if (storedVisual) {
     let palette: MoodPaletteResult | null = null;
+    const explicitThemeMode = (storedVisual as Record<string, unknown>).theme_mode;
 
     // Phase 6: Auto mood switching — time-based mood takes priority
     if (storedVisual.auto_mood) {
-      const autoDark = storedVisual.auto_dark !== false;
+      const autoDark = explicitThemeMode === 'dark'
+        ? false
+        : explicitThemeMode === 'light'
+          ? false
+          : storedVisual.auto_dark !== false;
       palette = generateFromTimeMood(storedVisual.time_moods, autoDark);
+      if (palette && explicitThemeMode === 'dark') {
+        palette = generateFromSeed(palette.seed || palette.primary, 'dark');
+      } else if (palette && explicitThemeMode === 'light') {
+        palette = generateFromSeed(palette.seed || palette.primary, 'light');
+      }
+      dynamicPaletteApplied = Boolean(palette);
     } else if (storedVisual.mood_preset && storedVisual.mood_preset !== 'custom') {
-      const autoDark = storedVisual.auto_dark !== false; // default true
+      const autoDark = explicitThemeMode === 'dark' || explicitThemeMode === 'light'
+        ? false
+        : storedVisual.auto_dark !== false; // default true
       palette = generateFromMood(storedVisual.mood_preset, autoDark);
+      if (palette && (explicitThemeMode === 'dark' || explicitThemeMode === 'light')) {
+        const repal = generateFromSeed(palette.seed || palette.primary, explicitThemeMode);
+        palette = {
+          ...repal,
+          card_style: palette.card_style,
+          border_radius: palette.border_radius,
+          mood_id: palette.mood_id,
+          mood_name: palette.mood_name,
+        };
+      }
+      dynamicPaletteApplied = Boolean(palette) && (storedVisual.auto_dark !== false || explicitThemeMode === 'dark' || explicitThemeMode === 'light');
     } else if (storedVisual.seed_color) {
-      const mode = storedVisual.auto_dark !== false ? 'auto' : 'light';
+      const mode: 'light' | 'dark' | 'auto' = explicitThemeMode === 'dark'
+        ? 'dark'
+        : explicitThemeMode === 'light'
+          ? 'light'
+          : (storedVisual.auto_dark !== false ? 'auto' : 'light');
       palette = generateFromSeed(storedVisual.seed_color, mode);
+      dynamicPaletteApplied = Boolean(palette) && (mode === 'auto' || mode === 'dark');
     }
 
     if (palette) {
@@ -170,13 +200,18 @@ export function resolveTokens(config: StrategyConfig, hass?: Hass): ResolvedToke
   if (visual?.card_style) result.card_style = visual.card_style;
 
   // 3. Apply persisted + localStorage overrides (Settings page)
+  // When dynamic auto_mood / auto_dark / seed palette was generated in Step 1b,
+  // avoid letting stale frozen surface colors overwrite the freshly resolved palette.
   if (storedVisual) {
-    if (storedVisual.page_bg) result.page_bg = storedVisual.page_bg;
-    if (storedVisual.card_bg) result.card_bg = storedVisual.card_bg;
-    if (storedVisual.primary) result.primary = storedVisual.primary;
-    if (storedVisual.text_primary) result.text_primary = storedVisual.text_primary;
-    if (storedVisual.text_secondary) result.text_secondary = storedVisual.text_secondary;
-    if (storedVisual.border) result.border = storedVisual.border;
+    if (!dynamicPaletteApplied) {
+      if (storedVisual.page_bg) result.page_bg = storedVisual.page_bg;
+      if (storedVisual.card_bg) result.card_bg = storedVisual.card_bg;
+      if (storedVisual.primary) result.primary = storedVisual.primary;
+      if ((storedVisual as Record<string, unknown>).accent) result.accent = String((storedVisual as Record<string, unknown>).accent);
+      if (storedVisual.text_primary) result.text_primary = storedVisual.text_primary;
+      if (storedVisual.text_secondary) result.text_secondary = storedVisual.text_secondary;
+      if (storedVisual.border) result.border = storedVisual.border;
+    }
     if (storedVisual.border_radius !== undefined) result.border_radius = storedVisual.border_radius;
     if (storedVisual.card_padding !== undefined) result.card_padding = storedVisual.card_padding;
     if (storedVisual.card_gap !== undefined) result.card_gap = storedVisual.card_gap as number;
@@ -223,19 +258,19 @@ function normalizePersistedVisualConfig(config: StrategyConfig): StoredVisualCon
     ? visual.colors as Record<string, unknown>
     : {};
 
-  for (const key of ['page_bg', 'card_bg', 'primary', 'text_primary', 'text_secondary', 'border']) {
-    const value = colors[key] ?? visual[key];
-    if (typeof value === 'string') normalized[key] = value;
+  for (const key of ['page_bg', 'card_bg', 'primary', 'accent', 'text_primary', 'text_secondary', 'border']) {
+    const value = visual[key] ?? colors[key];
+    if (typeof value === 'string') (normalized as Record<string, unknown>)[key] = value;
   }
 
-  for (const key of ['font_family', 'seed_color', 'mood_preset', 'theme']) {
+  if (typeof visual.theme_id === 'string') normalized.theme = visual.theme_id;
+
+  for (const key of ['font_family', 'seed_color', 'mood_preset', 'theme', 'theme_mode']) {
     const value = visual[key];
-    if (typeof value === 'string') normalized[key] = value;
+    if (typeof value === 'string') (normalized as Record<string, unknown>)[key] = value;
   }
 
   if (typeof visual.card_style === 'string') normalized.card_style = sanitizeCardSkin(visual.card_style);
-
-  if (typeof visual.theme_id === 'string') normalized.theme = visual.theme_id;
 
   for (const key of ['border_radius', 'card_padding', 'card_gap']) {
     const value = visual[key];

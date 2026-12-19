@@ -48,7 +48,7 @@ export class HassDashboardProStrategy {
     views.push({
       title: effectiveConfig.hdp_config?.dashboard?.name || effectiveConfig.title || '首页',
       path: 'home',
-      icon: 'mdi:home',
+      icon: effectiveConfig.hdp_config?.dashboard?.icon || 'mdi:home',
       badges: [],
       cards: [],
       panel: true,

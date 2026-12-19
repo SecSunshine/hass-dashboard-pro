@@ -23,6 +23,15 @@ function mergeAuthoritativeLocalConfig(
       slots: { ...(localConfig.cards.slots || {}) },
     };
   }
+  if (localConfig.visual && typeof localConfig.visual === 'object' && !Array.isArray(localConfig.visual)) {
+    merged.visual = { ...(localConfig.visual as any) };
+  }
+  if (localConfig.dashboard && typeof localConfig.dashboard === 'object' && !Array.isArray(localConfig.dashboard)) {
+    merged.dashboard = { ...(localConfig.dashboard as any) };
+  }
+  if (localConfig.home && typeof localConfig.home === 'object' && !Array.isArray(localConfig.home)) {
+    merged.home = { ...(localConfig.home as any) };
+  }
   if (strategyConfig.permissions) merged.permissions = strategyConfig.permissions;
   return merged;
 }
@@ -44,10 +53,16 @@ export function getEffectiveHDPConfig(config: StrategyConfig): Partial<HDPConfig
     if (!localDashboard || typeof localDashboard !== 'object') return strategyConfig;
     const dashboard = { ...(strategyConfig.dashboard || {}) };
     if ('avatar_url' in localDashboard) dashboard.avatar_url = localDashboard.avatar_url;
+    else if (hasExplicitClearedImage(localConfig)) delete dashboard.avatar_url;
     if ('background_image_url' in localDashboard) dashboard.background_image_url = localDashboard.background_image_url;
+    else if (hasExplicitClearedImage(localConfig)) delete dashboard.background_image_url;
     return { ...strategyConfig, dashboard } as Partial<HDPConfig>;
   }
   return mergeAuthoritativeLocalConfig(strategyConfig, localConfig);
+}
+
+function hasExplicitClearedImage(localConfig: Partial<HDPConfig>): boolean {
+  return Boolean(localConfig.dashboard && typeof localConfig.dashboard === 'object' && 'name' in localConfig.dashboard);
 }
 
 function hasRecentLocalOverride(): boolean {

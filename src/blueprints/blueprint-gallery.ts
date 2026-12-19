@@ -22,7 +22,12 @@ import { escapeAttribute, escapeHTML } from '../utils/html';
 export function buildBlueprintGalleryHTML(pages: BlueprintInstance[]): string {
   const pagesHTML = pages.length > 0
     ? pages.map(p => buildBlueprintItemHTML(p)).join('')
-    : '<div class="bp-empty-list">暂无蓝图页面，点击上方按钮导入</div>';
+    : `<div class="bp-empty-list">暂无蓝图页面，点击上方按钮导入</div>
+      <div class="bp-empty-guide">
+        <span>1. 点击「模板库」或「在线库」一键安装现成页面</span>
+        <span>2. 点击「复刻」粘贴好友的 HDP1. 分享码并自动适配实体</span>
+        <span>3. 点击「粘贴导入」使用自定义 YAML 蓝图</span>
+      </div>`;
 
   return `
 <style>
@@ -171,10 +176,51 @@ export function buildBlueprintGalleryHTML(pages: BlueprintInstance[]): string {
   .bp-item-btn svg { width: 16px; height: 16px; }
   .bp-empty-list {
     text-align: center;
-    padding: 30px 20px;
+    padding: 24px 20px 10px;
     color: var(--hdp-text-muted);
     font: inherit;
     font-size: 13px;
+  }
+  .bp-empty-guide {
+    display: grid;
+    gap: 6px;
+    padding: 12px 16px;
+    border-radius: var(--hdp-radius);
+    border: 1px dashed var(--hdp-border);
+    background: var(--hdp-surface-muted, var(--hdp-divider));
+    color: var(--hdp-text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .bp-yaml-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .bp-yaml-sample-btn {
+    appearance: none;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-control-bg, var(--hdp-card-bg));
+    color: var(--hdp-primary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bp-yaml-sample-btn:hover {
+    border-color: var(--hdp-primary);
+    background: var(--hdp-primary-light);
+  }
+  .bp-yaml-summary {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--hdp-text-secondary);
+    min-height: 18px;
   }
   .bp-version {
     font-size: 10px;
@@ -218,15 +264,15 @@ export function buildBlueprintGalleryHTML(pages: BlueprintInstance[]): string {
   <div class="bp-gallery-hdr">
     <span class="bp-gallery-title">蓝图页面</span>
     <div class="bp-gallery-actions">
-      <button class="bp-btn" data-action="import-built-in-template">
+      <button class="bp-btn" title="安装内置精选蓝图页面" data-action="import-built-in-template">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
         模板库
       </button>
-      <button class="bp-btn" data-action="import-online-template">在线库</button>
-      <button class="bp-btn" data-action="import-screenshot-draft">截图复刻</button>
-      <button class="bp-btn" data-action="export-share-code">分享</button>
-      <button class="bp-btn" data-action="import-share-code">复刻</button>
-      <button class="bp-btn" data-action="show-import-report">报告</button>
+      <button class="bp-btn" title="从在线社区模板库浏览并导入" data-action="import-online-template">在线库</button>
+      <button class="bp-btn" title="根据布局截图快速生成草稿页面" data-action="import-screenshot-draft">截图复刻</button>
+      <button class="bp-btn" title="生成 HDP1. 整站分享码用于备份或分享给好友" data-action="export-share-code">分享</button>
+      <button class="bp-btn" title="粘贴 HDP1. 分享码一键复刻并自动适配本机实体" data-action="import-share-code">复刻</button>
+      <button class="bp-btn" title="查看上次复刻导入的实体自动匹配详情" data-action="show-import-report">报告</button>
       <button class="bp-btn" data-action="show-import-modal" data-import-mode="url">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         URL 导入
@@ -257,6 +303,9 @@ function buildBlueprintItemHTML(page: BlueprintInstance): string {
       </div>
     </div>
     <div class="bp-item-actions">
+      <button class="bp-item-btn" title="打开页面" data-action="show-view" data-view="bp-${escapeAttribute(page.id)}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+      </button>
       <button class="bp-item-btn" title="编辑输入" data-action="edit-blueprint" data-blueprint-id="${escapeAttribute(page.id)}">
         <svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
       </button>
@@ -444,8 +493,12 @@ export function buildImportModalHTML(): string {
     <!-- Paste Import -->
     <div id="bp-import-paste" style="display:none">
       <div class="bp-modal-field">
-        <label class="bp-modal-label">粘贴蓝图 YAML</label>
+        <div class="bp-yaml-toolbar">
+          <label class="bp-modal-label">粘贴蓝图 YAML</label>
+          <button type="button" class="bp-yaml-sample-btn" data-action="fill-blueprint-sample">填入示例模板</button>
+        </div>
         <textarea class="bp-modal-textarea" id="bp-yaml-input" placeholder="meta:&#10;  name: My Page&#10;  version: 1.0.0&#10;  inputs: ..."></textarea>
+        <div class="bp-yaml-summary" id="bp-yaml-summary"></div>
       </div>
     </div>
 
@@ -765,8 +818,19 @@ export function generateBlueprintModalJS(): string {
           message: '发现新版本 ' + result.remoteVersion + '（当前 ' + result.localVersion + '），是否更新？',
           confirmText: '立即更新'
         }, function() {
-          // Update YAML but preserve inputs
+          // Update YAML while preserving existing inputs and seeding new defaults
+          var updatedMeta = typeof hdpBlueprintParseMeta === 'function' ? hdpBlueprintParseMeta(result.remoteYaml) : null;
           page.blueprint_yaml = result.remoteYaml;
+          if (updatedMeta && updatedMeta.name) page.name = updatedMeta.name;
+          if (!page.inputs || typeof page.inputs !== 'object' || Array.isArray(page.inputs)) page.inputs = {};
+          if (updatedMeta && updatedMeta.inputs) {
+            for (var inputKey in updatedMeta.inputs) {
+              if (Object.prototype.hasOwnProperty.call(updatedMeta.inputs, inputKey) && page.inputs[inputKey] === undefined) {
+                var defVal = updatedMeta.inputs[inputKey]['default'];
+                page.inputs[inputKey] = defVal !== undefined ? defVal : '';
+              }
+            }
+          }
           page.card = hdpBlueprintResolveCard(page);
           var allPages = hdpBlueprintLoad();
           for (var i = 0; i < allPages.length; i++) {
@@ -805,7 +869,40 @@ export function generateBlueprintModalJS(): string {
 
   if (!window.hdpBlueprintActionHandlerReady) {
     window.hdpBlueprintActionHandlerReady = true;
+    document.addEventListener('input', function(e) {
+      var raw = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || (e && e.target);
+      if (!raw || raw.id !== 'bp-yaml-input') return;
+      var sumEl = hdpModalElement('bp-yaml-summary');
+      if (!sumEl) return;
+      var val = String(raw.value || '').trim();
+      if (!val) { sumEl.textContent = ''; return; }
+      if (typeof hdpBlueprintParseMeta === 'function') {
+        try {
+          var m = hdpBlueprintParseMeta(val);
+          var cnt = m && m.inputs ? Object.keys(m.inputs).length : 0;
+          sumEl.textContent = m && m.name
+            ? '已识别蓝图：' + m.name + '（' + cnt + ' 个可配置输入）'
+            : '请确认 YAML 包含 meta.name 与 card 定义';
+        } catch (err) {
+          sumEl.textContent = 'YAML 解析中...';
+        }
+      }
+    }, true);
+    document.addEventListener('keydown', function(e) {
+      if (e.key !== 'Escape') return;
+      var modal = hdpModalElement('bp-import-modal');
+      if (modal && modal.classList && modal.classList.contains('bp-modal-overlay--active')) {
+        window.hdpCloseImportModal();
+        if (e.preventDefault) e.preventDefault();
+      }
+    });
     document.addEventListener('click', function(e) {
+      var modal = hdpModalElement('bp-import-modal');
+      var rawTarget = (e && typeof e.composedPath === 'function' && e.composedPath()[0]) || (e && e.target);
+      if (modal && rawTarget === modal && modal.classList && modal.classList.contains('bp-modal-overlay--active')) {
+        window.hdpCloseImportModal();
+        return;
+      }
       var control = hdpClosestBlueprintAction(e);
       if (!control) return;
       var action = control.getAttribute('data-action') || '';
@@ -823,6 +920,39 @@ export function generateBlueprintModalJS(): string {
       else if (action === 'remove-blueprint' && pageId) window.hdpRemoveBlueprint(pageId);
       else if (action === 'close-blueprint-modal') window.hdpCloseImportModal();
       else if (action === 'confirm-blueprint-import') window.hdpConfirmImport();
+      else if (action === 'fill-blueprint-sample') {
+        var yamlArea = hdpModalElement('bp-yaml-input');
+        if (yamlArea) {
+          yamlArea.value = [
+            'meta:',
+            '  name: 快捷状态面板',
+            '  version: 1.0.0',
+            '  icon: mdi:view-dashboard',
+            '  inputs:',
+            '    target_light:',
+            '      name: 灯光实体',
+            '      type: entity-picker',
+            '      domain: light',
+            '      default: light.living_room',
+            'card:',
+            '  type: custom:html-pro-card',
+            '  content: |',
+            '    <div style="padding:20px;border-radius:var(--hdp-radius);background:var(--hdp-card-bg);border:1px solid var(--hdp-border);">',
+            '      <h3 style="margin:0 0 8px;">快捷状态面板</h3>',
+            '      <button type="button" data-entity="$target_light$" data-action="toggle" style="padding:10px 16px;border-radius:10px;border:0;background:var(--hdp-primary);color:#fff;cursor:pointer;">切换灯光</button>',
+            '    </div>'
+          ].join('\\n');
+          if (typeof hdpBlueprintParseMeta === 'function') {
+            var metaPreview = hdpBlueprintParseMeta(yamlArea.value);
+            var sumEl = hdpModalElement('bp-yaml-summary');
+            if (sumEl && metaPreview) {
+              var inputCnt = metaPreview.inputs ? Object.keys(metaPreview.inputs).length : 0;
+              sumEl.textContent = '已识别蓝图：' + (metaPreview.name || '未命名') + '（' + inputCnt + ' 个可配置输入）';
+            }
+          }
+          yamlArea.focus();
+        }
+      }
       else handled = false;
       if (handled) {
         e.preventDefault();

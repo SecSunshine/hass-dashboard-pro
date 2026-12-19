@@ -411,6 +411,7 @@ export interface HDPConfig {
     hidden_sections: string[];
     hidden_info_cards: string[];
     favorite_entities?: string[];
+    scene_3d?: Scene3DConfig;
   };
   header: {
     show_time: boolean;
@@ -495,6 +496,13 @@ export interface CardLayoutConfig {
   snap_enabled?: boolean;
   snap_distance?: number;
   collision_push?: boolean;
+  canvas_width?: number;
+  tablet_canvas_width?: number;
+  views?: Record<string, CardViewLayoutConfig>;
+}
+
+export interface CardViewLayoutConfig {
+  mode?: 'grid' | 'freeform';
   canvas_width?: number;
   tablet_canvas_width?: number;
 }
@@ -585,9 +593,45 @@ export interface ThemeDefinition {
   gradient_primary?: string;
 }
 
+// ─── v5.2: Interactive 3D Home Scene Types ────────────────────────────────
+
+export type Scene3DStyle = 'architectural' | 'nordic_warm' | 'midnight_glass' | 'blueprint_cad';
+export type Scene3DRoomType = 'living' | 'bedroom' | 'study' | 'kitchen' | 'bathroom' | 'balcony' | 'hallway';
+export type Scene3DWallSide = 'north' | 'south' | 'east' | 'west';
+export type Scene3DCameraPreset = 'iso' | 'top' | 'low';
+
+export interface Scene3DRoomLayout {
+  area_id: string;
+  label?: string;
+  room_type?: Scene3DRoomType;
+  floor?: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  windows?: Scene3DWallSide[];
+  light_entities?: string[];
+  cover_entities?: string[];
+  climate_entities?: string[];
+  fan_entities?: string[];
+}
+
+export interface Scene3DConfig {
+  enabled?: boolean;
+  style?: Scene3DStyle;
+  north_angle?: number;
+  camera_preset?: Scene3DCameraPreset;
+  show_labels?: boolean;
+  show_time_scrubber?: boolean;
+  rooms?: Scene3DRoomLayout[];
+  /** Reserved extension slot for future external .glb architectural models. */
+  custom_model_url?: string;
+}
+
 // ─── v4.0: Home Section Keys ──────────────────────────────────────────────
 
 export type HomeSectionKey =
+  | 'scene_3d'
   | 'status_badges'
   | 'people'
   | 'environment'
@@ -596,6 +640,7 @@ export type HomeSectionKey =
   | 'summary';
 
 export const HOME_SECTION_LABELS: Record<HomeSectionKey, string> = {
+  scene_3d: '3D 光影家居',
   status_badges: '状态徽章',
   people: '家庭成员',
   environment: '家居环境',

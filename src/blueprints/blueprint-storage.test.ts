@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateBlueprintJS } from './blueprint-storage';
+import { generateBlueprintRuntimeJS } from './blueprint-page';
 
 describe('blueprint storage runtime', () => {
   it('normalizes stored blueprint pages and replaces duplicates by id', () => {
@@ -128,5 +129,115 @@ describe('blueprint storage runtime', () => {
       'light.living',
       { entity: 'sensor.temp', name: 'Indoor' },
     ]);
+  });
+
+  it('hydrates blueprints from hdpInitialSettingsConfig on fresh devices, preserves config on save, parses nested card YAML, and mounts native HA cards', async () => {
+    const store = new Map<string, string>();
+    const savedConfigs: any[] = [];
+    const initialConfig = {
+      dashboard: { name: 'My Synced Home', icon: 'mdi:home' },
+      blueprints: {
+        pages: [{
+          id: 'bp_remote',
+          name: 'Remote Page',
+          icon: 'mdi:puzzle',
+          blueprint_yaml: 'meta:\n  name: Remote Page\ncard:\n  type: entities',
+          inputs: {},
+          card: { type: 'entities' },
+        }],
+        replacements: { 'home.welcome': 'bp_remote' },
+      },
+    };
+    const windowStub: Record<string, any> = {
+      location: { origin: 'http://localhost' },
+      hdpInitialSettingsConfig: initialConfig,
+    };
+    // Simulate default hdpLoadConfig returning empty blueprints when localStorage is empty
+    const hdpLoadConfig = () => ({ blueprints: { pages: [], replacements: {} } });
+    const hdpSaveConfig = (partial: any) => { savedConfigs.push(partial); return partial; };
+
+    new Function(
+      'window',
+      'localStorage',
+      'hdpLoadConfig',
+      'hdpSaveConfig',
+      'fetch',
+      'prompt',
+      'alert',
+      generateBlueprintJS(),
+    )(
+      windowStub,
+      {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value); },
+      },
+      hdpLoadConfig,
+      hdpSaveConfig,
+      () => Promise.resolve({ ok: true, text: () => Promise.resolve('') }),
+      () => null,
+      () => {},
+    );
+
+    const loaded = windowStub.hdpBlueprintLoad();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].id).toBe('bp_remote');
+
+    await windowStub.hdpBlueprintSave(loaded);
+    expect(savedConfigs[0].dashboard).toEqual({ name: 'My Synced Home', icon: 'mdi:home' });
+    expect(savedConfigs[0].blueprints.replacements).toEqual({ 'home.welcome': 'bp_remote' });
+
+    const nestedCard = windowStub.hdpBlueprintParseMeta([
+      'meta:',
+      '  name: Nested Card',
+      'card:',
+      '  type: custom:mod-card',
+      '  card:',
+      '    type: entities',
+      '    title: Inner',
+    ].join('\n'));
+    expect(nestedCard.card.type).toBe('custom:mod-card');
+    expect(nestedCard.card.card).toEqual({ type: 'entities', title: 'Inner' });
+
+    // Native HA card mounting runtime
+    const mountedEl: Record<string, any> = {};
+    const hostAttrs = new Map<string, string>([
+      ['data-card-config', JSON.stringify({ type: 'entities', entities: ['light.living'] })],
+    ]);
+    const hostChildren: any[] = [];
+    const nativeHost: any = {
+      innerHTML: '<div class="bp-card-placeholder"></div>',
+      getAttribute: (k: string) => hostAttrs.get(k) ?? null,
+      setAttribute: (k: string, v: string) => hostAttrs.set(k, v),
+      removeAttribute: (k: string) => hostAttrs.delete(k),
+      appendChild: (el: any) => { hostChildren.push(el); },
+    };
+    const rtWin: Record<string, any> = {
+      hdpFindHass: () => ({ states: { 'light.living': { state: 'on' } } }),
+      loadCardHelpers: () => Promise.resolve({
+        createCardElement: (cfg: any) => {
+          mountedEl.config = cfg;
+          return mountedEl;
+        },
+      }),
+    };
+    const rtDoc = {
+      readyState: 'loading',
+      addEventListener: () => {},
+      getElementById: () => ({
+        querySelectorAll: (sel: string) => sel.includes('data-hdp-mounted')
+          ? (hostAttrs.get('data-hdp-mounted') === 'true' ? [nativeHost] : [])
+          : [nativeHost],
+      }),
+    };
+    new Function('window', 'document', 'setTimeout', generateBlueprintRuntimeJS())(rtWin, rtDoc, setTimeout);
+    const count = await rtWin.hdpMountNativeBlueprintCards();
+    expect(count).toBe(1);
+    expect(hostAttrs.get('data-hdp-mounted')).toBe('true');
+    expect(mountedEl.config).toEqual({ type: 'entities', entities: ['light.living'] });
+    expect(mountedEl.hass).toEqual({ states: { 'light.living': { state: 'on' } } });
+
+    const nextHass = { states: { 'light.living': { state: 'off' } } };
+    rtWin.hdpSyncNativeBlueprintCardsHass(nextHass);
+    expect(mountedEl.hass).toEqual(nextHass);
   });
 });

@@ -150,4 +150,42 @@ describe('visual config', () => {
     expect(resolveTokens(config)).toEqual({});
     expect(resolveTokens(config, hass).mood_preset).toBe('warm-home');
   });
+
+  it('keeps dynamic auto_dark palette active instead of overwriting with frozen surface colors', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'hdp_visual_config'
+        ? JSON.stringify({
+          auto_dark: true,
+          seed_color: '#4F6EF7',
+          page_bg: '#F2F3F7',
+          card_bg: '#FFFFFF',
+          text_primary: '#111827',
+        })
+        : null,
+    });
+    const darkHass: Hass = { ...hass, themes: { darkMode: true } };
+    const tokens = resolveTokens({ type: 'custom:hass-dashboard-pro' }, darkHass);
+
+    expect(tokens.page_bg).not.toBe('#F2F3F7');
+    expect(tokens.card_bg).not.toBe('#FFFFFF');
+    expect(tokens.text_primary).not.toBe('#111827');
+  });
+
+  it('prefers explicit visual.theme over default theme_id: light in persisted config', () => {
+    const config: StrategyConfig = {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        visual: {
+          theme_id: 'light',
+          theme: 'dark',
+          colors: { primary: '#111111' },
+          primary: '#22AA88',
+        },
+      } as any,
+    };
+
+    const tokens = resolveTokens(config);
+    expect(tokens.page_bg).toBe('#0C0E14');
+    expect(tokens.primary).toBe('#22AA88');
+  });
 });

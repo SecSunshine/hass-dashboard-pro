@@ -18,14 +18,53 @@ export interface EntityMappingMatch {
 }
 
 const ENTITY_ID_RE = /\b([a-z_]+\.[a-z0-9_]+)\b/g;
+const HA_ENTITY_DOMAINS = new Set([
+  'ai_task', 'alarm_control_panel', 'alert', 'assist_satellite', 'automation',
+  'binary_sensor', 'button', 'calendar', 'camera', 'climate', 'conversation',
+  'counter', 'cover', 'date', 'datetime', 'device_tracker', 'event', 'fan',
+  'geo_location', 'group', 'humidifier', 'image', 'input_boolean', 'input_button',
+  'input_datetime', 'input_number', 'input_select', 'input_text', 'lawn_mower',
+  'light', 'lock', 'media_player', 'notify', 'number', 'persistent_notification',
+  'person', 'plant', 'proximity', 'remote', 'scene', 'schedule', 'script',
+  'select', 'sensor', 'siren', 'stt', 'sun', 'switch', 'text', 'time', 'timer',
+  'todo', 'tts', 'update', 'vacuum', 'valve', 'wake_word', 'water_heater',
+  'weather', 'zone',
+]);
+const SKIP_ENTITY_MAP_KEYS = new Set(['hidden_device_types']);
+const ENTITY_SLOT_KEY_PREFIXES = ['entity.', 'home.favorites.', 'home.people.'];
+
+function isKnownHAEntityId(candidate: string): boolean {
+  const dot = candidate.indexOf('.');
+  if (dot <= 0 || dot === candidate.length - 1) return false;
+  const domain = candidate.slice(0, dot);
+  const objectId = candidate.slice(dot + 1);
+  if (!HA_ENTITY_DOMAINS.has(domain)) return false;
+  return /^[a-z0-9_]+$/.test(objectId);
+}
+
+function parseEntitySlotKey(key: string): { prefix: string; entityId: string } | null {
+  for (const prefix of ENTITY_SLOT_KEY_PREFIXES) {
+    if (!key.startsWith(prefix)) continue;
+    const candidate = key.slice(prefix.length);
+    if (isKnownHAEntityId(candidate)) {
+      return { prefix, entityId: candidate };
+    }
+  }
+  return null;
+}
 
 export function extractEntityIds(value: unknown): string[] {
   const found = new Set<string>();
   walk(value, item => {
     if (typeof item !== 'string') return;
     for (const match of item.matchAll(ENTITY_ID_RE)) {
-      found.add(match[1]);
+      if (isKnownHAEntityId(match[1])) {
+        found.add(match[1]);
+      }
     }
+  }, key => {
+    const parsed = parseEntitySlotKey(key);
+    if (parsed) found.add(parsed.entityId);
   });
   return Array.from(found).sort();
 }
@@ -81,7 +120,15 @@ export function applyEntityMapping<T>(value: T, mapping: Record<string, string>)
   if (typeof value === 'object') {
     const mapped: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      mapped[key] = applyEntityMapping(item, mapping);
+      if (SKIP_ENTITY_MAP_KEYS.has(key)) {
+        mapped[key] = item;
+        continue;
+      }
+      const parsedKey = parseEntitySlotKey(key);
+      const nextKey = parsedKey && mapping[parsedKey.entityId]
+        ? `${parsedKey.prefix}${mapping[parsedKey.entityId]}`
+        : key;
+      mapped[nextKey] = applyEntityMapping(item, mapping);
     }
     return mapped as T;
   }
@@ -141,12 +188,16 @@ function isRegistryVisible(hass: Hass, entityId: string): boolean {
   return !registryEntry?.disabled_by && !registryEntry?.hidden_by;
 }
 
-function walk(value: unknown, visit: (value: unknown) => void): void {
+function walk(value: unknown, visit: (value: unknown) => void, visitKey?: (key: string) => void): void {
   visit(value);
   if (Array.isArray(value)) {
-    for (const item of value) walk(item, visit);
+    for (const item of value) walk(item, visit, visitKey);
   } else if (value && typeof value === 'object') {
-    for (const item of Object.values(value as Record<string, unknown>)) walk(item, visit);
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (SKIP_ENTITY_MAP_KEYS.has(key)) continue;
+      if (visitKey) visitKey(key);
+      walk(item, visit, visitKey);
+    }
   }
 }
 

@@ -354,6 +354,7 @@ export function getHomeSummaries(hass: Hass, config?: StrategyConfig): HomeSumma
 // ─── Weather ───────────────────────────────────────────────────────────────
 
 export interface WeatherInfo {
+  entity_id?: string;
   temp: string;
   condition: string;
   condition_display: string;
@@ -380,6 +381,7 @@ export function getWeather(hass: Hass, weatherEntity?: string): WeatherInfo {
   const condition = s.state;
 
   return {
+    entity_id: eid,
     temp,
     condition,
     condition_display: formatWeatherCondition(condition),
@@ -419,6 +421,7 @@ function formatWeatherCondition(condition: string): string {
 // ─── Alarm Status ──────────────────────────────────────────────────────────
 
 export interface AlarmStatus {
+  entity_id?: string;
   state: string;
   display: string;
   badge: string;
@@ -431,11 +434,12 @@ export function getAlarmStatus(hass: Hass, alarmEntity?: string, config?: Strate
   if (alarmEntity && hass.states[alarmEntity] && (!visible || visible.has(alarmEntity))) {
     const stateObj = hass.states[alarmEntity];
     if (alarmEntity.startsWith('alarm_control_panel.')) {
-      return formatAlarmControlState(stateObj.state);
+      return { entity_id: alarmEntity, ...formatAlarmControlState(stateObj.state) };
     }
     if (alarmEntity.startsWith('lock.')) {
       const locked = stateObj.state === 'locked';
       return {
+        entity_id: alarmEntity,
         state: stateObj.state,
         display: locked ? '1/1 已锁' : '0/1 已锁',
         badge: locked ? '安全' : '未锁定',
@@ -449,7 +453,7 @@ export function getAlarmStatus(hass: Hass, alarmEntity?: string, config?: Strate
     if (!eid.startsWith('alarm_control_panel.')) continue;
     if (visible && !visible.has(eid)) continue;
     if (!visible && !isRegistryVisible(hass, eid)) continue;
-    return formatAlarmControlState(s.state);
+    return { entity_id: eid, ...formatAlarmControlState(s.state) };
   }
 
   // Fallback: check locks

@@ -104,7 +104,7 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
   :host, :root {
     /* ── Primary Colors (HA theme → fallback) ── */
     --hdp-primary: ${primaryOverride || 'var(--primary-color, #4F6EF7)'};
-    --hdp-primary-light: ${primaryLightOverride || 'var(--light-primary-color, #EEF1FE)'};
+    --hdp-primary-light: ${primaryLightOverride || 'color-mix(in srgb, var(--hdp-primary) 13%, transparent)'};
     --hdp-accent: ${accentOverride || 'var(--accent-color, #7C6EF7)'};
 
     /* ── Surfaces ── */
@@ -125,22 +125,22 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
     --hdp-text-inverse: var(--text-primary-color, #FFFFFF);
 
     /* ── Borders & Dividers ── */
-    --hdp-border: ${borderOverride || 'var(--divider-color, rgba(0,0,0,0.06))'};
-    --hdp-divider: var(--divider-color, rgba(0,0,0,0.04));
+    --hdp-border: ${borderOverride || 'var(--divider-color, color-mix(in srgb, var(--hdp-text) 9%, transparent))'};
+    --hdp-divider: var(--divider-color, color-mix(in srgb, var(--hdp-text) 7%, transparent));
 
     /* ── Semantic Colors (palette-generated when seed active) ── */
     --hdp-success: ${successOverride || 'var(--success-color, #22C55E)'};
-    --hdp-success-light: rgba(34, 197, 94, 0.12);
+    --hdp-success-light: color-mix(in srgb, var(--hdp-success) 13%, transparent);
     --hdp-warning: ${warningOverride || 'var(--warning-color, #F59E0B)'};
-    --hdp-warning-light: rgba(245, 158, 11, 0.12);
+    --hdp-warning-light: color-mix(in srgb, var(--hdp-warning) 13%, transparent);
     --hdp-danger: ${dangerOverride || 'var(--error-color, #EF4444)'};
-    --hdp-danger-light: rgba(239, 68, 68, 0.12);
+    --hdp-danger-light: color-mix(in srgb, var(--hdp-danger) 13%, transparent);
     --hdp-info: ${infoOverride || 'var(--info-color, #3B82F6)'};
-    --hdp-info-light: rgba(59, 130, 246, 0.12);
+    --hdp-info-light: color-mix(in srgb, var(--hdp-info) 13%, transparent);
 
     /* ── Shadows (palette-generated when seed active; disabled when shadows=false) ── */
-    --hdp-shadow-card: ${tokens?.shadows === false ? 'none' : (shadowCardOverride || 'var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03))')};
-    --hdp-shadow-elevated: ${tokens?.shadows === false ? 'none' : (shadowElevatedOverride || '0 4px 24px rgba(0,0,0,0.08)')};
+    --hdp-shadow-card: ${tokens?.shadows === false ? 'none' : (shadowCardOverride || 'var(--ha-card-box-shadow, 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -4px rgba(15, 23, 42, 0.06))')};
+    --hdp-shadow-elevated: ${tokens?.shadows === false ? 'none' : (shadowElevatedOverride || '0 4px 12px rgba(15, 23, 42, 0.06), 0 18px 40px -8px rgba(15, 23, 42, 0.12)')};
 
     /* ── Gradients (palette-generated when seed active) ── */
     --hdp-gradient-primary: ${gradientOverride || 'linear-gradient(135deg, var(--hdp-primary) 0%, var(--hdp-info) 100%)'};
@@ -167,20 +167,20 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
     --hdp-font: ${fontFamily};
 
     /* ── Motion ── */
-    --hdp-transition: all 0.2s ease;
+    --hdp-motion-easing: cubic-bezier(0.22, 1, 0.36, 1);
+    --hdp-transition: transform 0.22s var(--hdp-motion-easing), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.22s var(--hdp-motion-easing), color 0.18s ease;
     --hdp-motion-fast: 150ms;
-    --hdp-motion-base: 250ms;
-    --hdp-motion-easing: cubic-bezier(0.4, 0, 0.2, 1);
+    --hdp-motion-base: 240ms;
     /* Phase 6: Smooth mood transition duration */
-    --hdp-mood-transition: 0.8s ease;
+    --hdp-mood-transition: 0.7s ease;
 
     /* ── v4.0: Sidebar & Layout ── */
     --hdp-sidebar-bg: var(--ha-card-background, var(--card-background-color, #FFFFFF));
-    --hdp-sidebar-width: 72px;
+    --hdp-sidebar-width: 256px;
     --hdp-content-padding: ${cardPadding}px;
 
     /* ── v4.0: Focus & Interaction ── */
-    --hdp-primary-glow: rgba(79, 110, 247, 0.15);
+    --hdp-primary-glow: color-mix(in srgb, var(--hdp-primary) 20%, transparent);
 
 /* ── Card Skin (classic | glass | gradient | aurora | soft | neon | soft-data) ── */
     --hdp-card-skin: ${cardSkin};
@@ -202,23 +202,24 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
   .hdp-card.hdp-card--classic {
     background: var(--hdp-card-bg);
     border: 1px solid var(--hdp-border);
-    box-shadow: var(--hdp-shadow-card);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hdp-text-inverse) 42%, transparent), var(--hdp-shadow-card);
   }
   .hdp-card.hdp-card--classic:hover {
     transform: translateY(-2px);
-    box-shadow: var(--hdp-shadow-elevated);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hdp-text-inverse) 50%, transparent), var(--hdp-shadow-elevated);
   }
 
   .hdp-card.hdp-card--glass {
-    background: color-mix(in srgb, var(--hdp-card-bg) 65%, transparent);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    border: 1px solid color-mix(in srgb, var(--hdp-primary) 8%, transparent);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.06);
+    background: color-mix(in srgb, var(--hdp-card-bg) 68%, transparent);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid color-mix(in srgb, var(--hdp-text) 11%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hdp-text) 14%, transparent), 0 12px 36px rgba(0, 0, 0, 0.12);
   }
   .hdp-card.hdp-card--glass:hover {
     transform: translateY(-2px);
-    box-shadow: 0 12px 40px rgba(0,0,0,0.08);
+    border-color: color-mix(in srgb, var(--hdp-primary) 28%, color-mix(in srgb, var(--hdp-text) 14%, transparent));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hdp-text) 18%, transparent), 0 16px 44px rgba(0, 0, 0, 0.16);
   }
 
   .hdp-card.hdp-card--gradient {
@@ -279,14 +280,14 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
 
   .hdp-card.hdp-card--soft-data {
     background: linear-gradient(145deg,
-      color-mix(in srgb, var(--hdp-card-bg) 94%, white 6%),
-      color-mix(in srgb, var(--hdp-card-bg) 88%, var(--hdp-primary) 12%));
-    border: 1px solid color-mix(in srgb, var(--hdp-primary) 10%, var(--hdp-border));
-    box-shadow: 0 16px 36px color-mix(in srgb, var(--hdp-primary) 10%, transparent);
+      color-mix(in srgb, var(--hdp-card-bg) 96%, var(--hdp-primary) 4%),
+      color-mix(in srgb, var(--hdp-card-bg) 90%, var(--hdp-primary) 10%));
+    border: 1px solid color-mix(in srgb, var(--hdp-primary) 14%, var(--hdp-border));
+    box-shadow: 0 14px 34px -6px color-mix(in srgb, var(--hdp-primary) 12%, transparent), var(--hdp-shadow-card);
   }
   .hdp-card.hdp-card--soft-data:hover {
     transform: translateY(-2px);
-    box-shadow: 0 20px 44px color-mix(in srgb, var(--hdp-primary) 16%, transparent);
+    box-shadow: 0 20px 44px -6px color-mix(in srgb, var(--hdp-primary) 18%, transparent), var(--hdp-shadow-elevated);
   }
   .hdp-card.hdp-card--soft-data .dvc-ico,
   .hdp-card.hdp-card--soft-data .ec-ico,
@@ -297,16 +298,16 @@ export function generateDesignTokenCSS(tokens?: ResolvedTokens): string {
 
   .hdp-card.hdp-card--neon {
     background: var(--hdp-card-bg);
-    border: 1px solid var(--hdp-primary);
+    border: 1px solid color-mix(in srgb, var(--hdp-primary) 65%, var(--hdp-border));
     box-shadow:
-      0 0 8px color-mix(in srgb, var(--hdp-primary) 40%, transparent),
-      inset 0 0 8px color-mix(in srgb, var(--hdp-primary) 5%, transparent);
+      0 0 12px color-mix(in srgb, var(--hdp-primary) 22%, transparent),
+      inset 0 0 8px color-mix(in srgb, var(--hdp-primary) 6%, transparent);
   }
   .hdp-card.hdp-card--neon:hover {
     transform: translateY(-2px);
     box-shadow:
-      0 0 16px color-mix(in srgb, var(--hdp-primary) 60%, transparent),
-      inset 0 0 12px color-mix(in srgb, var(--hdp-primary) 8%, transparent);
+      0 0 20px color-mix(in srgb, var(--hdp-primary) 34%, transparent),
+      inset 0 0 12px color-mix(in srgb, var(--hdp-primary) 10%, transparent);
   }
 </style>`;
 }

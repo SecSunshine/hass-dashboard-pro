@@ -146,3 +146,118 @@ function buildEmptyBlueprintHTML(page: BlueprintInstance, canEdit: boolean): str
     }
   </style>`;
 }
+
+/**
+ * Lightweight runtime mounter for native Home Assistant cards inside blueprint pages.
+ * Runs for all users (admins and non-admins) so non-html-pro cards mount via
+ * Home Assistant's loadCardHelpers().createCardElement() and receive live hass updates.
+ */
+export function generateBlueprintRuntimeJS(): string {
+  return `
+(function() {
+  function hdpFindBlueprintRoot(scope) {
+    if (scope && scope.querySelectorAll) return scope;
+    if (typeof window.hdpGetRoot === 'function') {
+      var r = window.hdpGetRoot();
+      if (r) return r;
+    }
+    return typeof document !== 'undefined' ? (document.getElementById('hdp-root') || document) : null;
+  }
+
+  function hdpCurrentHass() {
+    if (typeof window.hdpFindHass === 'function') return window.hdpFindHass();
+    if (typeof hdpFindHass === 'function') return hdpFindHass();
+    return null;
+  }
+
+  var hdpNativeMountRetries = 0;
+
+  window.hdpSyncNativeBlueprintCardsHass = function(hass, scope) {
+    if (!hass) return;
+    var root = hdpFindBlueprintRoot(scope);
+    if (!root || !root.querySelectorAll) return;
+    var hosts = root.querySelectorAll('.bp-native-card[data-hdp-mounted="true"]');
+    for (var i = 0; i < hosts.length; i++) {
+      var el = hosts[i].__hdpNativeEl || hosts[i].firstElementChild;
+      if (el) {
+        try { el.hass = hass; } catch(e) {}
+      }
+    }
+  };
+
+  window.hdpMountNativeBlueprintCards = function(scope) {
+    var root = hdpFindBlueprintRoot(scope);
+    if (!root || !root.querySelectorAll) return Promise.resolve(0);
+    var hosts = Array.prototype.slice.call(root.querySelectorAll('.bp-native-card[data-card-config]'));
+    if (!hosts.length) return Promise.resolve(0);
+    var hass = hdpCurrentHass();
+    var unmounted = [];
+    hosts.forEach(function(host) {
+      if (host.getAttribute('data-hdp-mounted') === 'true') {
+        if (hass && host.__hdpNativeEl) {
+          try { host.__hdpNativeEl.hass = hass; } catch(e) {}
+        }
+        return;
+      }
+      if (host.getAttribute('data-hdp-mounting') === 'true') return;
+      unmounted.push(host);
+    });
+    if (!unmounted.length) return Promise.resolve(0);
+    if (typeof window.loadCardHelpers !== 'function') {
+      if (hdpNativeMountRetries < 8 && typeof setTimeout === 'function') {
+        hdpNativeMountRetries += 1;
+        setTimeout(function() { window.hdpMountNativeBlueprintCards(scope); }, 400);
+      }
+      return Promise.resolve(0);
+    }
+    hdpNativeMountRetries = 0;
+    return Promise.resolve(window.loadCardHelpers()).then(function(helpers) {
+      if (!helpers || typeof helpers.createCardElement !== 'function') return 0;
+      var tasks = unmounted.map(function(host) {
+        var raw = host.getAttribute('data-card-config');
+        if (!raw) return Promise.resolve(false);
+        var cfg;
+        try { cfg = JSON.parse(raw); } catch(e) { return Promise.resolve(false); }
+        host.setAttribute('data-hdp-mounting', 'true');
+        return Promise.resolve().then(function() {
+          return helpers.createCardElement(cfg);
+        }).then(function(el) {
+          if (!el) {
+            host.removeAttribute('data-hdp-mounting');
+            return false;
+          }
+          var liveHass = hdpCurrentHass();
+          if (liveHass) {
+            try { el.hass = liveHass; } catch(e) {}
+          }
+          host.innerHTML = '';
+          host.appendChild(el);
+          host.__hdpNativeEl = el;
+          host.removeAttribute('data-hdp-mounting');
+          host.setAttribute('data-hdp-mounted', 'true');
+          return true;
+        }).catch(function(err) {
+          host.removeAttribute('data-hdp-mounting');
+          var hint = host.querySelector && host.querySelector('.bp-card-hint');
+          if (hint && err && err.message) hint.textContent = '原生卡片渲染失败：' + err.message;
+          return false;
+        });
+      });
+      return Promise.all(tasks).then(function(results) {
+        return results.filter(Boolean).length;
+      });
+    }).catch(function() {
+      return 0;
+    });
+  };
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading' && document.addEventListener) {
+      document.addEventListener('DOMContentLoaded', function() { window.hdpMountNativeBlueprintCards(); });
+    } else {
+      window.hdpMountNativeBlueprintCards();
+    }
+  }
+})();
+`;
+}

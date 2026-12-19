@@ -70,6 +70,7 @@ function tokensToStoredVisual(pack: StylePack, profile: HomeProfile): ResolvedTo
     page_bg: tokens.page_bg,
     card_bg: tokens.card_bg,
     primary: tokens.primary,
+    accent: tokens.accent,
     text_primary: tokens.text_primary,
     text_secondary: tokens.text_secondary,
     border: tokens.border,

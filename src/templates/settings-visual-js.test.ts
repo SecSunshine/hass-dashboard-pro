@@ -282,4 +282,46 @@ describe('settings visual client script', () => {
     expect(store.get('hdp_visual_config')).toBeUndefined();
     expect(JSON.parse(store.get('hdp_config') || '{}').visual).toEqual({ theme: 'light' });
   });
+
+  it('keeps visible color swatches and hex labels synced when visual controls update from draft', () => {
+    const js = generateSettingsJS({ type: 'custom:hass-dashboard-pro' });
+    const swatch = { style: { background: '#000000' } };
+    const hexEl = { textContent: '#000000' };
+    const swatchWrap = {
+      querySelector: (sel: string) => sel === '.color-swatch' ? swatch : null,
+      parentElement: {
+        querySelector: (sel: string) => sel === '.color-hex' ? hexEl : null,
+      },
+    };
+    const picker = {
+      value: '#000000',
+      getAttribute: (name: string) => name === 'data-key' ? 'primary' : null,
+      addEventListener: () => {},
+      parentElement: swatchWrap,
+    };
+    const windowStub: Record<string, any> = {
+      hdpQueryAll: (sel: string) => sel === '.color-picker' ? [picker] : [],
+      hdpById: () => null,
+    };
+    new Function('window', 'document', 'localStorage', 'location', 'setTimeout', 'clearTimeout', js)(
+      windowStub,
+      {
+        readyState: 'loading',
+        documentElement: { style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} } },
+        addEventListener: () => {},
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: (sel: string) => sel === '.color-picker' ? [picker] : [],
+      },
+      { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      { reload: () => {} },
+      setTimeout,
+      clearTimeout,
+    );
+
+    windowStub.hdpSyncVisualDraftControls({ primary: '#10B981' });
+    expect(picker.value).toBe('#10B981');
+    expect(swatch.style.background).toBe('#10B981');
+    expect(hexEl.textContent).toBe('#10B981');
+  });
 });

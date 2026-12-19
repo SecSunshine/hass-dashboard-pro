@@ -20,6 +20,7 @@ import {
   normalizeTemperatureToCelsius,
 } from '../utils/temperature';
 import { parseBlueprintYAML, parseCardYAML } from '../blueprints/blueprint-parser';
+import { mountAllScene3D, mountScene3D, notifyScene3DState } from '../scene3d/controller';
 
 export interface HdpSharedRuntime {
   version: string;
@@ -35,6 +36,9 @@ export interface HdpSharedRuntime {
   formatTemperatureCelsius: typeof formatTemperatureCelsius;
   parseBlueprintYAML: typeof parseBlueprintYAML;
   parseCardYAML: typeof parseCardYAML;
+  mountScene3D: typeof mountScene3D;
+  mountAllScene3D: typeof mountAllScene3D;
+  notifyScene3DState: typeof notifyScene3DState;
 }
 
 export function createHdpRuntime(version: string): HdpSharedRuntime {
@@ -52,6 +56,9 @@ export function createHdpRuntime(version: string): HdpSharedRuntime {
     formatTemperatureCelsius,
     parseBlueprintYAML,
     parseCardYAML,
+    mountScene3D,
+    mountAllScene3D,
+    notifyScene3DState,
   };
 }
 
@@ -64,6 +71,8 @@ export function installHdpRuntime(version: string, targetWindow?: Record<string,
     win.hdpById = (id: string, hint?: unknown) => runtime.byId(id, hint);
     win.hdpQuery = (selector: string, hint?: unknown) => runtime.query(selector, hint);
     win.hdpQueryAll = (selector: string, hint?: unknown) => runtime.queryAll(selector, hint);
+    win.hdpMountScene3D = (root?: ParentNode | null) => runtime.mountAllScene3D(root);
+    win.hdpNotifyScene3DState = (entityId: string, stateObj: unknown) => runtime.notifyScene3DState(entityId, stateObj);
   }
   return runtime;
 }

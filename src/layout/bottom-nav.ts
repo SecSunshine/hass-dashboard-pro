@@ -27,12 +27,16 @@ export function buildBottomNavHTML(opts: BottomNavOptions): string {
       <span>区域</span>
     </button>
     <div class="bn-sheet" id="hdp-area-sheet" style="display:none">
-      <div class="bn-sheet-header">房间区域</div>
+      <div class="bn-sheet-header"><span>房间区域</span><button type="button" class="bn-sheet-close" data-action="close-sheets" data-close-sheet="true" aria-label="关闭区域抽屉">×</button></div>
       ${areas.map(area => {
         const areaId = escapeAttribute(area.area_id);
         const tempBadge = area.temp ? ` · ${escapeHTML(area.temp)}` : '';
-        return `<button type="button" class="bn-sheet-item" data-area="${areaId}" data-view="${areaId}" data-action="show-view" data-close-sheet="true">${escapeHTML(area.area_name)}（${area.entity_count} 设备${tempBadge}）</button>`;
+        const activePill = area.active_count > 0
+          ? `<span class="bn-sheet-active">${area.active_count} 开</span>`
+          : '';
+        return `<button type="button" class="bn-sheet-item" data-area="${areaId}" data-view="${areaId}" data-action="show-view" data-close-sheet="true"><span>${escapeHTML(area.area_name)}（${area.entity_count} 设备${tempBadge}）</span>${activePill}</button>`;
       }).join('')}
+      <button type="button" class="bn-sheet-item" data-action="toggle-dashboard-fullscreen" data-close-sheet="true">切换全屏仪表盘</button>
     </div>`
     : '';
   const settingsHTML = opts.showSettings === false
@@ -60,7 +64,7 @@ export function buildBottomNavHTML(opts: BottomNavOptions): string {
       <span>页面</span>
     </button>
     <div class="bn-sheet" id="hdp-sheet" style="display:none">
-      <div class="bn-sheet-header">蓝图页面</div>
+      <div class="bn-sheet-header"><span>蓝图页面</span><button type="button" class="bn-sheet-close" data-action="close-sheets" data-close-sheet="true" aria-label="关闭蓝图抽屉">×</button></div>
       ${items}
     </div>`;
   }
@@ -97,6 +101,8 @@ export function getBottomNavCSS(): string {
       right: 0;
       height: calc(var(--hdp-bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px));
       background: var(--hdp-surface-card, var(--hdp-card-bg, var(--ha-card-background, var(--card-background-color))));
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-top: 1px solid var(--hdp-border);
       box-shadow: var(--hdp-shadow-elevated, 0 -4px 24px color-mix(in srgb, var(--hdp-text, CanvasText) 10%, transparent));
       z-index: 1000;
@@ -110,14 +116,14 @@ export function getBottomNavCSS(): string {
       flex-direction: column;
       align-items: center;
       gap: 4px;
-      padding: 8px 12px;
+      padding: 7px 12px;
       border: 1px solid transparent;
-      border-radius: var(--hdp-radius-sm, 8px);
+      border-radius: var(--hdp-radius, 12px);
       background: transparent;
       cursor: pointer;
       font: inherit;
-      font-size: 10px;
-      font-weight: 500;
+      font-size: 11px;
+      font-weight: 600;
       color: var(--hdp-text-muted);
       min-width: 52px;
       transition: color 0.15s, background 0.15s, border-color 0.15s;
@@ -147,35 +153,78 @@ export function getBottomNavCSS(): string {
       left: 0;
       right: 0;
       background: var(--hdp-modal-bg, var(--hdp-surface-card, var(--hdp-card-bg, var(--ha-card-background, var(--card-background-color)))));
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
       border-top: 1px solid var(--hdp-border);
-      border-radius: 16px 16px 0 0;
+      border-radius: 18px 18px 0 0;
       box-shadow: var(--hdp-shadow-elevated, 0 -4px 24px color-mix(in srgb, var(--hdp-text, CanvasText) 10%, transparent));
       z-index: 1001;
-      max-height: 50vh;
+      max-height: 55vh;
       overflow-y: auto;
-      padding: 8px 0;
+      padding: 12px 0 8px;
+    }
+    .bn-sheet::before {
+      content: '';
+      display: block;
+      width: 36px;
+      height: 4px;
+      margin: 0 auto 8px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--hdp-text-muted) 40%, transparent);
     }
     .bn-sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       font: inherit;
       font-size: 12px;
       font-weight: 700;
       color: var(--hdp-text-secondary);
-      padding: 8px 16px;
+      padding: 6px 16px 10px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--hdp-divider, var(--hdp-border));
+    }
+    .bn-sheet-close {
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--hdp-border);
+      background: var(--hdp-control-bg, transparent);
+      color: var(--hdp-text-secondary);
+      font: inherit;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
     }
     .bn-sheet-item {
-      display: block;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       width: 100%;
       border: 0;
+      border-bottom: 1px solid var(--hdp-divider, transparent);
       background: transparent;
       text-align: left;
-      padding: 12px 16px;
+      padding: 13px 16px;
       font: inherit;
       font-size: 14px;
       color: var(--hdp-text);
       cursor: pointer;
-      transition: background 0.1s;
+      transition: background 0.12s;
+    }
+    .bn-sheet-item:last-child { border-bottom: 0; }
+    .bn-sheet-active {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--hdp-success-light, rgba(34, 197, 94, 0.13));
+      color: var(--hdp-success);
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
     .bn-sheet-item:hover {
       background: var(--hdp-control-bg-hover, var(--hdp-surface-muted, var(--hdp-divider)));

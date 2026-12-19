@@ -73,7 +73,7 @@ export function buildAreaView(areaName: string, entities: EntityInfo[], hass: Ha
   const cards: LovelaceCardConfig[] = [];
 
   // 1. Area header
-  cards.push(buildAreaHeader(areaName, entities, hass, tokens));
+  cards.push(buildAreaHeader(areaName, entities, hass, tokens, groups.length));
 
   // 2. One card per domain group (only if >1 group, else single flat grid)
   if (groups.length <= 1) {
@@ -101,20 +101,26 @@ export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Ha
   const cs = tokens?.card_sizes;
   const slotConfig = config || { type: 'custom:hass-dashboard-pro' };
 
-  sections.push(resolveSlottedCard(
+  const headerSlotId = areaId ? `area.${areaId}.header` : 'area.header';
+  sections.push(resolveSlottedCardWithFallback(
     slotConfig,
+    headerSlotId,
     'area.header',
-    extractAreaHTML(buildAreaHeader(areaName, entities, hass, tokens)),
+    extractAreaHTML(buildAreaHeader(areaName, entities, hass, tokens, groups.length)),
     resolveCardSize('area_header', 'wide', cs),
     0,
   ));
 
   if (groups.length <= 1) {
-    const slotId = groups.length === 1 ? `area.domain.${groups[0].domain}` : 'area.grid';
+    const fallbackSlotId = groups.length === 1 ? `area.domain.${groups[0].domain}` : 'area.grid';
+    const slotId = areaId
+      ? (groups.length === 1 ? `area.${areaId}.domain.${groups[0].domain}` : `area.${areaId}.grid`)
+      : fallbackSlotId;
     const sizeKey = groups.length === 1 ? `area_domain_${groups[0].domain}` : 'area_grid';
-    sections.push(resolveSlottedCard(
+    sections.push(resolveSlottedCardWithFallback(
       slotConfig,
       slotId,
+      fallbackSlotId,
       extractAreaHTML(buildEntityGrid(entities, tokens, areaSkin, hass, slotConfig)),
       resolveCardSize(sizeKey, 'wide', cs),
       1,
@@ -124,9 +130,12 @@ export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Ha
       const group = groups[index];
       // Small domain sections (≤4 entities) take half width, large ones full width
       const defaultSize = group.entities.length <= 4 ? 'md' : 'wide';
-      sections.push(resolveSlottedCard(
+      const fallbackSlotId = `area.domain.${group.domain}`;
+      const slotId = areaId ? `area.${areaId}.domain.${group.domain}` : fallbackSlotId;
+      sections.push(resolveSlottedCardWithFallback(
         slotConfig,
-        `area.domain.${group.domain}`,
+        slotId,
+        fallbackSlotId,
         extractAreaHTML(buildDomainSection(group, tokens, areaSkin, hass, slotConfig, index === 0)),
         resolveCardSize(`area_domain_${group.domain}`, defaultSize, cs),
         index + 1,
@@ -134,7 +143,11 @@ export function buildAreaHTML(areaName: string, entities: EntityInfo[], hass: Ha
     }
   }
 
-  return dedupeInlineStyles(sortSlottedCards(sections).map(section => bentoWrap(section.html, section.size)).join('\n'));
+  return dedupeInlineStyles(
+    sortSlottedCards(sections)
+      .map(section => bentoWrap(section.html, section.size, section.gridSpan, section.slotId, section.freeform))
+      .join('\n'),
+  );
 }
 
 function extractAreaHTML(card: LovelaceCardConfig): string {
@@ -207,7 +220,7 @@ function isAreaViewTemperatureSensor(hass: Hass, entity: EntityInfo): boolean {
 
 // ─── Area Header ───────────────────────────────────────────────────────────
 
-function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, tokens?: ResolvedTokens): LovelaceCardConfig {
+function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, tokens?: ResolvedTokens, groupCount = 1): LovelaceCardConfig {
   const activeCount = entities.filter(e => isEntityOn(e.state, e.domain)).length;
   const totalCount = entities.length;
 
@@ -243,14 +256,21 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
   }
 
   const metaItems: string[] = [];
-  metaItems.push(`<span class="ah-stat"><span class="ah-dot ah-dot--on"></span>${activeCount} 运行中</span>`);
+  metaItems.push(`<span class="ah-stat ah-stat--active"><span class="ah-dot ah-dot--on"></span><span class="ah-stat-text">${activeCount} 运行中</span></span>`);
   metaItems.push(`<span class="ah-stat"><span class="ah-dot ah-dot--off"></span>${totalCount} 设备</span>`);
 
+  const hasLights = entities.some(e => e.domain === 'light');
   const activeLightIds = entities
     .filter(e => e.domain === 'light' && isEntityOn(e.state, e.domain))
     .map(e => e.entity_id);
-  const allLightsOffHTML = activeLightIds.length > 0
-    ? `<button type="button" class="ah-action-btn" data-action="area-lights-off" data-entity-ids="${escapeAttribute(activeLightIds.join(','))}">关闭本区灯光 (${activeLightIds.length})</button>`
+  const allLightsOffHTML = hasLights
+    ? `<button type="button" class="ah-action-btn ah-action-btn--danger" data-action="area-lights-off" data-entity-ids="${escapeAttribute(activeLightIds.join(','))}"${activeLightIds.length === 0 ? ' style="display:none"' : ''}>关闭本区灯光 (${activeLightIds.length})</button>`
+    : '';
+  const activeFilterHTML = entities.length > 0
+    ? `<button type="button" class="ah-action-btn" data-area-filter-active="false" aria-pressed="false">仅看运行中</button>`
+    : '';
+  const expandAllHTML = groupCount > 1
+    ? `<button type="button" class="ah-action-btn" data-area-expand-all="false" aria-pressed="false">全部展开</button>`
     : '';
   const areaSearchHTML = entities.length >= 6
     ? `<input type="search" class="ah-search" data-area-search="true" placeholder="筛选本区域设备..." aria-label="筛选本区域设备" />`
@@ -269,15 +289,26 @@ function buildAreaHeader(areaName: string, entities: EntityInfo[], hass: Hass, t
 ${generateDesignTokenCSS(tokens)}
 <style>
   .ah {
-    padding: 2px 0 0 0;
+    padding: 16px 20px;
+    border-radius: var(--hdp-radius);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card);
     min-width: 0;
+  }
+  .ah-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
   }
   .ah-name {
     font: inherit;
-    font-size: 22px;
+    font-size: 16px;
     font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--hdp-text);
-    margin-bottom: 8px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -290,10 +321,12 @@ ${generateDesignTokenCSS(tokens)}
   .ah-stat {
     font: inherit;
     font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-secondary);
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -301,11 +334,11 @@ ${generateDesignTokenCSS(tokens)}
     width: 7px; height: 7px;
     border-radius: 50%;
   }
-  .ah-dot--on { background: var(--hdp-success); }
+  .ah-dot--on { background: var(--hdp-success); box-shadow: 0 0 0 3px var(--hdp-success-light); }
   .ah-dot--off { background: var(--hdp-text-muted); }
   .ah-env-row {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
     margin-top: 10px;
   }
@@ -313,58 +346,87 @@ ${generateDesignTokenCSS(tokens)}
     font: inherit;
     font-size: 12px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-secondary);
-    background: var(--hdp-divider);
+    background: var(--hdp-surface-muted, var(--hdp-divider));
+    border: 1px solid var(--hdp-border);
     padding: 4px 12px;
     border-radius: var(--hdp-radius-pill);
   }
   .ah-env--power {
     color: var(--hdp-warning);
     background: var(--hdp-warning-light);
+    border-color: color-mix(in srgb, var(--hdp-warning) 28%, transparent);
   }
   .ah-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hdp-divider);
   }
   .ah-action-btn {
     appearance: none;
     min-height: 34px;
-    padding: 0 12px;
+    padding: 0 13px;
     border-radius: var(--hdp-radius-pill, 20px);
     border: 1px solid var(--hdp-border);
     background: var(--hdp-control-bg, var(--hdp-surface-card, var(--hdp-card-bg)));
-    color: var(--hdp-text);
+    color: var(--hdp-text-secondary);
     font: inherit;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all 0.16s ease;
   }
   .ah-action-btn:hover {
     border-color: var(--hdp-primary);
     color: var(--hdp-primary);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+  }
+  .ah-action-btn[aria-pressed="true"] {
+    background: var(--hdp-primary);
+    border-color: var(--hdp-primary);
+    color: var(--hdp-text-inverse, #fff);
+  }
+  .ah-action-btn--danger {
+    color: var(--hdp-danger);
+    border-color: color-mix(in srgb, var(--hdp-danger) 32%, var(--hdp-border));
+    background: var(--hdp-danger-light);
+  }
+  .ah-action-btn--danger:hover {
+    background: var(--hdp-danger);
+    border-color: var(--hdp-danger);
+    color: #fff;
   }
   .ah-search {
     flex: 1 1 180px;
     max-width: 280px;
     min-height: 34px;
-    padding: 0 10px;
-    border-radius: var(--hdp-radius-sm, 8px);
+    padding: 0 12px;
+    border-radius: var(--hdp-radius-pill, 20px);
     border: 1px solid var(--hdp-border);
-    background: var(--hdp-surface-card, var(--hdp-card-bg));
+    background: var(--hdp-surface-muted, var(--hdp-surface-card, var(--hdp-card-bg)));
     color: var(--hdp-text);
     font: inherit;
     font-size: 12px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .ah-search:focus {
+    outline: none;
+    border-color: var(--hdp-primary);
+    box-shadow: 0 0 0 3px var(--hdp-primary-light);
   }
 </style>
 <div class="ah">
-  <div class="ah-name">${escapeHTML(areaName)}</div>
-  <div class="ah-stats">${metaItems.join('')}</div>
+  <div class="ah-top">
+    <div class="ah-name">${escapeHTML(areaName)}</div>
+    <div class="ah-stats">${metaItems.join('')}</div>
+  </div>
   ${envItems.length > 0 ? `<div class="ah-env-row">${envItems.join('')}</div>` : ''}
-  ${(allLightsOffHTML || areaSearchHTML) ? `<div class="ah-actions">${allLightsOffHTML}${areaSearchHTML}</div>` : ''}
+  ${(allLightsOffHTML || activeFilterHTML || expandAllHTML || areaSearchHTML) ? `<div class="ah-actions">${activeFilterHTML}${expandAllHTML}${allLightsOffHTML}${areaSearchHTML}</div>` : ''}
 </div>`,
   };
 }
@@ -388,12 +450,43 @@ const ENTITY_CARD_CSS = /* css */ `
     transform: translateY(-2px);
     box-shadow: var(--hdp-shadow-elevated);
   }
+  .ec:active {
+    transform: scale(0.985);
+  }
   .ec[role="button"]:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
   }
   .ec--on {
-    border-color: var(--hdp-primary);
+    border-color: color-mix(in srgb, var(--hdp-primary) 48%, var(--hdp-border));
+    background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 94%, var(--hdp-primary) 6%);
+  }
+  .ec-more-btn {
+    appearance: none;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hdp-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.68;
+    transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
+  }
+  .ec:hover .ec-more-btn,
+  .ec-more-btn:focus-visible {
+    opacity: 1;
+  }
+  .ec-more-btn:hover {
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
   }
   .ec-bar {
     position: absolute;
@@ -464,7 +557,7 @@ const ENTITY_CARD_CSS = /* css */ `
     cursor: pointer;
   }
   .tg--on { background: var(--hdp-primary); justify-content: flex-end; }
-  .tg--off { background: var(--hdp-divider); justify-content: flex-start; }
+  .tg--off { background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent); border: 1px solid var(--hdp-border); justify-content: flex-start; }
   .tg-knob {
     width: 20px; height: 20px;
     border-radius: 50%;
@@ -476,6 +569,7 @@ const ENTITY_CARD_CSS = /* css */ `
     font: inherit;
     font-size: 17px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-primary);
     margin-left: auto;
     flex: 0 1 45%;
@@ -488,7 +582,7 @@ const ENTITY_CARD_CSS = /* css */ `
 
 // ─── Entity Card ───────────────────────────────────────────────────────────
 
-function buildEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig): string {
+function buildEntityCardSlot(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig, defaultOrder = 0): SlottedCard {
   let generated = '';
   const slotContext = {
     entity: entity.entity_id,
@@ -507,7 +601,7 @@ function buildEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?
   }
 
   if (generated) {
-    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
+    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
   }
 
   // Default card for light, switch, sensor, camera, etc.
@@ -525,7 +619,8 @@ function buildEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?
     : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
 
   const rightHTML = toggleable
-    ? `<div class="ec-toggle">
+    ? `<button type="button" class="ec-more-btn" data-entity="${entityId}" data-action="more-info" aria-label="查看 ${escapeAttribute(entity.name)} 详情" title="查看详情">⋯</button>
+      <div class="ec-toggle">
         <div class="tg ${active ? 'tg--on' : 'tg--off'}">
           <div class="tg-knob ${active ? '' : 'tg-knob--off'}"></div>
         </div>
@@ -546,14 +641,16 @@ function buildEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?
       ${rightHTML}
     </div>
   </div>`;
-  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
+  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
 }
 
 // ─── Domain Section (with entity card CSS) ─────────────────────────────────
 
 function buildDomainSection(group: DomainSection, tokens?: ResolvedTokens, areaSkin?: string, hass?: Hass, config?: StrategyConfig, expanded = false): LovelaceCardConfig {
   const skin = areaSkin || tokens?.card_style;
-  const cards = group.entities.map(e => buildEntityCard(e, skin, hass, config)).join('');
+  const cards = sortSlottedCards(group.entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)))
+    .map(slot => slot.html)
+    .join('');
   const countBadge = group.active_count > 0
     ? `<span class="ds-cnt ds-cnt--${group.color_class}">${group.active_count}/${group.total}</span>`
     : `<span class="ds-cnt ds-cnt--off">${group.total}</span>`;
@@ -587,18 +684,25 @@ ${generateDesignTokenCSS(tokens)}
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 4px;
+    padding: 6px 8px;
+    border-radius: var(--hdp-radius-sm);
+    transition: background 0.16s ease;
+  }
+  .ds-hdr:hover {
+    background: var(--hdp-surface-muted, var(--hdp-divider));
   }
   .ds-section[open] .ds-hdr { margin-bottom: 10px; }
   .ds-chevron {
     width: 28px;
     height: 28px;
     margin-left: auto;
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border-radius: var(--hdp-radius-sm);
     color: var(--hdp-text-secondary);
     background: var(--hdp-control-bg, var(--hdp-card-bg));
+    line-height: 1;
     transition: transform .2s ease;
   }
   .ds-section[open] .ds-chevron { transform: rotate(180deg); }
@@ -668,7 +772,9 @@ ${generateDesignTokenCSS(tokens)}
 
 function buildEntityGrid(entities: EntityInfo[], tokens?: ResolvedTokens, areaSkin?: string, hass?: Hass, config?: StrategyConfig): LovelaceCardConfig {
   const skin = areaSkin || tokens?.card_style;
-  const cards = entities.map(e => buildEntityCard(e, skin, hass, config)).join('');
+  const cards = sortSlottedCards(entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)))
+    .map(slot => slot.html)
+    .join('');
 
   return {
     type: 'custom:html-pro-card',

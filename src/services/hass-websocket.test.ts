@@ -1444,4 +1444,86 @@ return {
       { domain: 'light', service: 'turn_off', data: { entity_id: ['light.a', 'light.b'] } },
     ]);
   });
+
+  it('handles button[data-action="toggle"] and reads inline alarm PIN codes', () => {
+    const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
+    const hass = {
+      states: {
+        'light.desk': { state: 'off', attributes: {} },
+        'alarm_control_panel.home': { state: 'disarmed', attributes: { code_format: 'number' } },
+      },
+      callService: (domain: string, service: string, data: Record<string, unknown>) => {
+        serviceCalls.push({ domain, service, data });
+      },
+    };
+    const pinInput = { value: '1234' };
+    const alarmCard = {
+      querySelector: (sel: string) => sel === '[data-alarm-code]' ? pinInput : null,
+    };
+    const clickListeners: Array<(e: any) => void> = [];
+    const documentStub = {
+      querySelector: (sel: string) => sel === 'home-assistant' ? { hass } : null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: (type: string, cb: (e: any) => void) => {
+        if (type === 'click') clickListeners.push(cb);
+      },
+      removeEventListener: () => {},
+      body: { appendChild: () => {} },
+      createElement: () => ({ style: { setProperty: () => {} }, addEventListener: () => {}, remove: () => {} }),
+    };
+
+    const windowStub: Record<string, any> = {};
+    new Function(
+      'document',
+      'window',
+      'requestAnimationFrame',
+      'setTimeout',
+      'console',
+      `${generateConnectionDiscoveryJS()}\nwindow.testInitEntityClickHandlers = hdpInitEntityClickHandlers;`,
+    )(documentStub, windowStub, () => {}, () => {}, console);
+    windowStub.testInitEntityClickHandlers();
+
+    const toggleBtn = {
+      tagName: 'BUTTON',
+      getAttribute: (name: string) => name === 'data-action' ? 'toggle' : name === 'data-entity' ? 'light.desk' : null,
+      matches: (sel: string) => sel.includes('[data-action]'),
+      closest: (sel: string) => sel.includes('[data-action]') ? toggleBtn : null,
+      classList: { contains: () => false, toggle: () => {} },
+      querySelector: () => null,
+      setAttribute: () => {},
+    };
+    clickListeners.forEach(cb => cb({
+      target: toggleBtn,
+      composedPath: () => [toggleBtn],
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    }));
+
+    const armBtn = {
+      tagName: 'BUTTON',
+      getAttribute: (name: string) => name === 'data-action' ? 'alarm-arm-away' : name === 'data-entity' ? 'alarm_control_panel.home' : null,
+      matches: (sel: string) => sel.includes('[data-action]'),
+      closest: (sel: string) => sel.includes('[data-action]') ? armBtn : sel === '.dc-alarm' ? alarmCard : null,
+      classList: { contains: () => false, toggle: () => {} },
+    };
+    clickListeners.forEach(cb => cb({
+      target: armBtn,
+      composedPath: () => [armBtn, alarmCard],
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    }));
+
+    expect(serviceCalls).toContainEqual({
+      domain: 'light',
+      service: 'toggle',
+      data: { entity_id: 'light.desk' },
+    });
+    expect(serviceCalls).toContainEqual({
+      domain: 'alarm_control_panel',
+      service: 'alarm_arm_away',
+      data: { entity_id: 'alarm_control_panel.home', code: '1234' },
+    });
+    expect(pinInput.value).toBe('');
+  });
 });

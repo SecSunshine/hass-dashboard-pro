@@ -366,3 +366,42 @@ test('switches preview viewports, keeps selected controls visible for touch, and
 
   expect(browserErrors).toEqual([]);
 });
+
+test('snaps to 12px peer gaps with labeled guides and honors Alt snap bypass + Shift axis lock', async ({ page }) => {
+  const browserErrors = await mountLayout(page, 1440);
+  const dragHandle = page.locator('[data-card-edit-action="drag"][data-slot-id="first"]');
+  const dragBox = await dragHandle.boundingBox();
+  expect(dragBox).not.toBeNull();
+
+  // first is at x=24, w=300 (right=324); second is at x=400.
+  // Moving +61 => x=85, right=385 -> 15px from 400 (>10px edge snap) and 3px from 388 (12px gap snap!)
+  await page.mouse.move(dragBox!.x + dragBox!.width / 2, dragBox!.y + dragBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dragBox!.x + dragBox!.width / 2 + 61, dragBox!.y + dragBox!.height / 2);
+  await expect(page.locator('.hdp-snap-guide--x')).toHaveAttribute('data-visible', 'true');
+  await expect(page.locator('.hdp-snap-guide--x')).toHaveAttribute('data-snap-kind', 'gap');
+  await expect(page.locator('.hdp-snap-guide--x')).toHaveAttribute('data-snap-label', '12px');
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as any).__draft.cards.slots.first.freeform.desktop.x)).toBe(88);
+
+  // Hold Alt to bypass snap + Shift to lock axis during drag
+  const handleBox2 = await dragHandle.boundingBox();
+  expect(handleBox2).not.toBeNull();
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.mouse.move(handleBox2!.x + handleBox2!.width / 2, handleBox2!.y + handleBox2!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox2!.x + handleBox2!.width / 2 - 40, handleBox2!.y + handleBox2!.height / 2 + 12);
+  const hudText = await page.locator('.hdp-freeform-hud').textContent();
+  expect(hudText).toContain('自由微调');
+  expect(hudText).toContain('锁轴');
+  await expect(page.locator('.hdp-snap-guide--x')).toHaveAttribute('data-visible', 'false');
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
+
+  const afterLockedDrag = await page.evaluate(() => (window as any).__draft.cards.slots.first.freeform.desktop);
+  expect(afterLockedDrag.x).toBe(48);
+  expect(afterLockedDrag.y).toBe(24);
+  expect(browserErrors).toEqual([]);
+});

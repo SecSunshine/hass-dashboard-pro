@@ -128,7 +128,7 @@ ${visualStyles}
     overflow: hidden;
   }
   #st-visual-body .st-visual-card:last-child { margin-bottom: 0; }
-  #st-visual-body .st-visual-card:hover { border-color: var(--hdp-primary, #4F6EF7); }
+  #st-visual-body .st-visual-card:hover { border-color: color-mix(in srgb, var(--hdp-primary, #4F6EF7) 26%, var(--hdp-border, rgba(0,0,0,0.06))); }
   /* Settings header doesn't need card wrapper */
   #st-visual-body .st-visual-card[data-visual-card="settings-header"] {
     padding: 4px 0 0 0;
@@ -687,6 +687,18 @@ ${visualStyles}
       <button type="button" class="st-btn st-btn--primary" data-action="save-settings">保存并应用</button>
     </div>
   </div>
+  <div class="st-nav-bar" data-component="settings-nav-bar">
+    <input type="search" class="st-search-input" data-settings-search="true" placeholder="搜索设置项（如：主题、隐藏、区域、分享码、权限）..." aria-label="搜索设置项" />
+    <div class="st-jump-pills" role="navigation" aria-label="快捷跳转设置分组">
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-visual">视觉设置</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-dashboard">仪表盘</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-home">首页</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-areas">区域</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-devices">设备</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-blueprints">蓝图</button>
+      <button type="button" class="st-jump-pill" data-action="jump-settings-section" data-section="st-reset">导出与分享</button>
+    </div>
+  </div>
   ${buildDashboardSection(config)}
 ${hass ? buildQuickGenerateSection(hass, config) : ''}
 ${buildHomeSection(config, hass)}
@@ -834,12 +846,24 @@ function buildSettingsSeedConfig(config: StrategyConfig): Record<string, unknown
     visible_device_keywords?: unknown;
     hidden_persons?: unknown;
   };
-  const hiddenAreas = mergeSeedStringArrays(getNestedSeedArray(seed, 'areas', 'hidden_areas'), legacySeed.hidden_areas, config.hidden_areas);
-  const hiddenDomains = mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'hidden_domains'), legacySeed.hidden_domains, config.hidden_domains);
-  const hiddenDeviceTypes = mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'hidden_device_types'), legacySeed.hidden_device_types, config.hidden_device_types);
+  const hasExplicitHiddenAreas = Array.isArray(getNestedSeedArray(seed, 'areas', 'hidden_areas'));
+  const hasExplicitHiddenDomains = Array.isArray(getNestedSeedArray(seed, 'devices', 'hidden_domains'));
+  const hasExplicitHiddenDeviceTypes = Array.isArray(getNestedSeedArray(seed, 'devices', 'hidden_device_types'));
+  const hasExplicitHiddenPersons = Array.isArray(getNestedSeedArray(seed, 'people', 'hidden_persons'));
+  const hiddenAreas = hasExplicitHiddenAreas
+    ? mergeSeedStringArrays(getNestedSeedArray(seed, 'areas', 'hidden_areas'))
+    : mergeSeedStringArrays(legacySeed.hidden_areas, config.hidden_areas);
+  const hiddenDomains = hasExplicitHiddenDomains
+    ? mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'hidden_domains'))
+    : mergeSeedStringArrays(legacySeed.hidden_domains, config.hidden_domains);
+  const hiddenDeviceTypes = hasExplicitHiddenDeviceTypes
+    ? mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'hidden_device_types'))
+    : mergeSeedStringArrays(legacySeed.hidden_device_types, config.hidden_device_types);
   const hiddenKeywords = mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'hidden_keywords'), legacySeed.hidden_keywords, legacySeed.hidden_device_keywords);
   const visibleKeywords = mergeSeedStringArrays(getNestedSeedArray(seed, 'devices', 'visible_keywords'), legacySeed.visible_keywords, legacySeed.visible_device_keywords);
-  const hiddenPersons = mergeSeedStringArrays(getNestedSeedArray(seed, 'people', 'hidden_persons'), legacySeed.hidden_persons, config.hidden_persons);
+  const hiddenPersons = hasExplicitHiddenPersons
+    ? mergeSeedStringArrays(getNestedSeedArray(seed, 'people', 'hidden_persons'))
+    : mergeSeedStringArrays(legacySeed.hidden_persons, config.hidden_persons);
 
   if (hiddenAreas.length) seed.areas = { ...getSeedSection(seed, 'areas'), hidden_areas: hiddenAreas };
   if (hiddenDomains.length || hiddenDeviceTypes.length || hiddenKeywords.length || visibleKeywords.length) {
@@ -895,18 +919,28 @@ function scopeVisualScript(script: string): string {
 
 function generateVisualQueryScopeJS(): string {
   return `
+function hdpVisualScopeRoot() {
+  var body = (typeof window.hdpById === 'function' ? window.hdpById('st-visual-body') : null)
+    || (document.getElementById ? document.getElementById('st-visual-body') : null);
+  return body || (typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null) || document;
+}
+
 function hdpVisualQueryAll(selector) {
-  var root = document.getElementById('st-visual-body');
-  return (root || document).querySelectorAll(selector);
+  var root = hdpVisualScopeRoot();
+  return root && root.querySelectorAll ? root.querySelectorAll(selector) : [];
 }
 
 function hdpVisualGetElementById(id) {
-  var root = document.getElementById('st-visual-body');
+  var root = hdpVisualScopeRoot();
   if (root && root.querySelector) {
-    var found = root.querySelector('#' + id);
+    var found = root.querySelector('[id="' + String(id).replace(/["\\\\]/g, '\\\\$&') + '"]');
     if (found) return found;
   }
-  return document.getElementById(id);
+  if (typeof window.hdpById === 'function') {
+    var scoped = window.hdpById(id);
+    if (scoped) return scoped;
+  }
+  return document.getElementById ? document.getElementById(id) : null;
 }
 `;
 }
@@ -989,6 +1023,8 @@ function hdpVisualToggleSwitch(id, active) {
 window.hdpSyncVisualDraftControls = function(config) {
   var cfg = config && typeof config === 'object' ? config : {};
   var preset = HDP_VISUAL_PRESETS[cfg.theme] || {};
+  var presetColors = preset.colors || {};
+  var colors = cfg.colors && typeof cfg.colors === 'object' && !Array.isArray(cfg.colors) ? cfg.colors : {};
   hdpVisualToggleSelection('.theme-card', 'data-preset', cfg.theme || '', 'theme-card--active');
   hdpVisualToggleSelection('.mood-card', 'data-mood', cfg.mood_preset || '', 'mood-card--active');
   hdpVisualToggleSelection('.style-card', 'data-style', cfg.card_style || preset.card_style || '', 'style-card--active');
@@ -997,12 +1033,61 @@ window.hdpSyncVisualDraftControls = function(config) {
   hdpVisualToggleSwitch('auto-dark-toggle', cfg.auto_dark !== false);
   hdpVisualToggleSwitch('auto-mood-toggle', cfg.auto_mood === true);
   hdpVisualToggleSwitch('shadow-toggle', cfg.shadows !== false && preset.shadows !== false);
+  var seedInput = hdpVisualGetElementById('seed-color-input');
+  var seedHex = hdpVisualGetElementById('seed-color-hex');
+  var seedVal = cfg.seed_color || cfg.primary || presetColors.primary || '#4F6EF7';
+  if (seedInput && /^#[0-9a-fA-F]{6}$/.test(seedVal)) seedInput.value = seedVal;
+  if (seedHex) seedHex.textContent = seedVal;
+  var radiusSlider = hdpVisualGetElementById('radius-slider');
+  var radiusVal = hdpVisualGetElementById('radius-val');
+  var radiusNum = cfg.border_radius != null ? cfg.border_radius : (preset.border_radius != null ? preset.border_radius : 14);
+  if (radiusSlider) radiusSlider.value = String(radiusNum);
+  if (radiusVal) radiusVal.textContent = radiusNum + 'px';
+  var paddingSlider = hdpVisualGetElementById('padding-slider');
+  var paddingVal = hdpVisualGetElementById('padding-val');
+  var paddingNum = cfg.card_padding != null ? cfg.card_padding : (preset.card_padding != null ? preset.card_padding : 18);
+  if (paddingSlider) paddingSlider.value = String(paddingNum);
+  if (paddingVal) paddingVal.textContent = paddingNum + 'px';
+  var pickers = hdpVisualControls('.color-picker');
+  for (var p = 0; p < pickers.length; p++) {
+    var key = pickers[p].getAttribute('data-key');
+    var col = cfg[key] || colors[key] || presetColors[key];
+    if (col && /^#[0-9a-fA-F]{6}$/.test(col)) {
+      pickers[p].value = col;
+      var swatchWrap = pickers[p].parentElement;
+      var swatch = swatchWrap && swatchWrap.querySelector ? swatchWrap.querySelector('.color-swatch') : null;
+      if (swatch && swatch.style) swatch.style.background = col;
+      var inputGroup = swatchWrap && swatchWrap.parentElement;
+      var hexEl = inputGroup && inputGroup.querySelector ? inputGroup.querySelector('.color-hex') : null;
+      if (hexEl) hexEl.textContent = col;
+    }
+  }
+  var sizeSelects = hdpVisualControls('.lc-size-select');
+  var cardSizes = cfg.card_sizes || {};
+  for (var s = 0; s < sizeSelects.length; s++) {
+    var cid = sizeSelects[s].getAttribute('data-card-id');
+    sizeSelects[s].value = cardSizes[cid] || sizeSelects[s].getAttribute('data-default') || 'md';
+  }
+  var skinSelects = hdpVisualControls('.lc-skin-select');
+  var areaSkins = cfg.area_skins || {};
+  for (var k = 0; k < skinSelects.length; k++) {
+    var aid = skinSelects[k].getAttribute('data-area-id');
+    skinSelects[k].value = areaSkins[aid] || '';
+  }
 };
 
 function hdpVisualSafeCSSValue(value) {
   if (typeof value !== 'string') return null;
   var text = value.trim();
   return text && !/[;{}]/.test(text) ? text : null;
+}
+
+function hdpVisualStyleTargets() {
+  var targets = [];
+  if (document.documentElement && document.documentElement.style) targets.push(document.documentElement);
+  var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+  if (hdpRoot && hdpRoot.style && hdpRoot !== document.documentElement) targets.push(hdpRoot);
+  return targets;
 }
 
 function hdpCaptureVisualPreview() {
@@ -1014,10 +1099,12 @@ function hdpCaptureVisualPreview() {
     '--hdp-density-row-height', '--hdp-density-entity-padding'
   ];
   var values = {};
+  var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+  var sourceEl = (hdpRoot && hdpRoot.style) ? hdpRoot : document.documentElement;
   for (var i = 0; i < properties.length; i++) {
-    values[properties[i]] = document.documentElement.style.getPropertyValue(properties[i]);
+    values[properties[i]] = sourceEl.style.getPropertyValue(properties[i]);
   }
-  var cards = document.querySelectorAll ? document.querySelectorAll('.hdp-card') : [];
+  var cards = typeof window.hdpQueryAll === 'function' ? window.hdpQueryAll('.hdp-card') : (document.querySelectorAll ? document.querySelectorAll('.hdp-card') : []);
   var cardClasses = [];
   for (var j = 0; j < cards.length; j++) cardClasses.push({ element: cards[j], className: cards[j].className });
   var paletteStyle = document.getElementById ? document.getElementById('hdp-palette-override') : null;
@@ -1032,16 +1119,25 @@ function hdpCaptureVisualPreview() {
 function hdpRemovePaletteOverride() {
   var current = document.getElementById ? document.getElementById('hdp-palette-override') : null;
   if (current && typeof current.remove === 'function') current.remove();
+  var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+  var rootNode = hdpRoot && hdpRoot.getRootNode ? hdpRoot.getRootNode() : null;
+  if (rootNode && rootNode !== document) {
+    var shadowStyle = rootNode.getElementById ? rootNode.getElementById('hdp-palette-override') : (rootNode.querySelector ? rootNode.querySelector('#hdp-palette-override') : null);
+    if (shadowStyle && typeof shadowStyle.remove === 'function') shadowStyle.remove();
+  }
 }
 
 function hdpResetVisualPreviewToSnapshot(clearSnapshot) {
   var snapshot = window.hdpVisualPreviewSnapshot;
   if (!snapshot || !document.documentElement || !document.documentElement.style) return;
+  var targets = hdpVisualStyleTargets();
   for (var i = 0; i < snapshot.properties.length; i++) {
     var property = snapshot.properties[i];
     var value = snapshot.values[property];
-    if (value) document.documentElement.style.setProperty(property, value);
-    else document.documentElement.style.removeProperty(property);
+    for (var t = 0; t < targets.length; t++) {
+      if (value) targets[t].style.setProperty(property, value);
+      else targets[t].style.removeProperty(property);
+    }
   }
   for (var j = 0; j < snapshot.cards.length; j++) {
     if (snapshot.cards[j].element) snapshot.cards[j].element.className = snapshot.cards[j].className;
@@ -1062,7 +1158,10 @@ function hdpVisualSetProperty(property, value, suffix) {
   if (value === undefined || value === null || !document.documentElement || !document.documentElement.style) return;
   var safe = typeof value === 'number' ? String(value) : hdpVisualSafeCSSValue(value);
   if (safe === null) return;
-  document.documentElement.style.setProperty(property, safe + (suffix || ''));
+  var targets = hdpVisualStyleTargets();
+  for (var t = 0; t < targets.length; t++) {
+    targets[t].style.setProperty(property, safe + (suffix || ''));
+  }
 }
 
 window.hdpApplyVisualDraftPreview = function(config) {
@@ -1076,7 +1175,9 @@ window.hdpApplyVisualDraftPreview = function(config) {
 
   hdpCaptureVisualPreview();
   hdpResetVisualPreviewToSnapshot(false);
-  if (!cfg.mood_preset && !cfg.seed_color) hdpRemovePaletteOverride();
+  var hasValidMood = Boolean(cfg.mood_preset && window.HDP_Palette && window.HDP_Palette.MOOD_PRESETS
+    && window.HDP_Palette.MOOD_PRESETS.some(function(m) { return m.id === cfg.mood_preset; }));
+  if (!hasValidMood && !cfg.seed_color) hdpRemovePaletteOverride();
   hdpVisualSetProperty('--hdp-bg', colorValue('page_bg'));
   hdpVisualSetProperty('--hdp-card-bg', colorValue('card_bg'));
   hdpVisualSetProperty('--hdp-primary', colorValue('primary'));
@@ -1656,6 +1757,23 @@ ${generateDesignTokenCSS(tokens)}
         this.setAttribute('aria-checked', isOn ? 'false' : 'true');
         var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
         cfg.auto_dark = !isOn;
+        if (window.HDP_Palette) {
+          var nextPalette = null;
+          if (cfg.mood_preset && cfg.mood_preset !== 'custom') {
+            nextPalette = window.HDP_Palette.generateFromMood(cfg.mood_preset, cfg.auto_dark);
+          } else if (cfg.seed_color) {
+            nextPalette = window.HDP_Palette.generate(cfg.seed_color, cfg.auto_dark ? 'auto' : 'light');
+          }
+          if (nextPalette) {
+            cfg.primary = nextPalette.primary;
+            cfg.page_bg = nextPalette.page_bg;
+            cfg.card_bg = nextPalette.card_bg;
+            cfg.text_primary = nextPalette.text_primary;
+            cfg.text_secondary = nextPalette.text_secondary;
+            cfg.border = nextPalette.border;
+            window.HDP_Palette.applyPaletteToCSS(nextPalette);
+          }
+        }
         hdpSaveVisualConfigAndReload(cfg);
       });
     }
@@ -1922,7 +2040,7 @@ function buildCardStyleCard(stored: StoredVisualConfig, tokens?: ResolvedTokens)
       key: 'glass',
       label: '毛玻璃',
       desc: '半透明 · 磨砂模糊',
-      preview: 'background: rgba(255,255,255,0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.3);',
+      preview: 'background: color-mix(in srgb, var(--hdp-card-bg) 72%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--hdp-border);',
     },
     {
       key: 'gradient',
@@ -1934,19 +2052,19 @@ function buildCardStyleCard(stored: StoredVisualConfig, tokens?: ResolvedTokens)
       key: 'aurora',
       label: '极光',
       desc: '径向光晕 · 暗色推荐',
-      preview: 'background: var(--hdp-card-bg); border: 1px solid rgba(124,110,247,0.2); box-shadow: 0 0 0 1px rgba(79,110,247,0.05), 0 4px 16px rgba(79,110,247,0.12); position: relative; overflow: hidden;',
+      preview: 'background: var(--hdp-card-bg); border: 1px solid rgba(124,110,247,0.28); box-shadow: 0 0 0 1px rgba(79,110,247,0.08), 0 4px 16px rgba(79,110,247,0.16); position: relative; overflow: hidden;',
     },
     {
       key: 'soft',
       label: '柔影',
       desc: '双面投影 · 立体质感',
-      preview: 'background: var(--hdp-bg); border: none; box-shadow: 4px 4px 8px rgba(0,0,0,0.06), -4px -4px 8px rgba(255,255,255,0.8);',
+      preview: 'background: var(--hdp-surface-card, var(--hdp-card-bg)); border: 1px solid var(--hdp-border); box-shadow: var(--hdp-shadow-card);',
     },
     {
       key: 'soft-data',
       label: '柔和数据卡',
-      desc: '白底留白 · 蓝紫强调',
-      preview: 'background: linear-gradient(145deg, #fff 0%, rgba(79,110,247,0.12) 100%); border: 1px solid rgba(79,110,247,0.12); box-shadow: 0 14px 32px rgba(79,110,247,0.12);',
+      desc: '通透留白 · 蓝紫强调',
+      preview: 'background: linear-gradient(145deg, var(--hdp-card-bg) 0%, color-mix(in srgb, var(--hdp-primary) 12%, var(--hdp-card-bg)) 100%); border: 1px solid color-mix(in srgb, var(--hdp-primary) 18%, var(--hdp-border)); box-shadow: var(--hdp-shadow-card);',
     },
     {
       key: 'neon',
@@ -2073,7 +2191,7 @@ function buildLayoutConfigCard(stored: StoredVisualConfig, config: StrategyConfi
     { id: 'home_status_badges', label: '状态徽章', default: 'wide' },
     { id: 'home_people', label: '家庭成员', default: 'md' },
     { id: 'home_environment', label: '家居环境', default: 'lg' },
-    { id: 'home_power', label: '全屋功率', default: 'md' },
+    { id: 'home_power', label: '全屋功率', default: 'lg' },
     { id: 'home_favorites', label: '收藏设备', default: 'wide' },
     { id: 'home_summary', label: '系统概览', default: 'lg' },
   ];
@@ -2123,6 +2241,7 @@ function buildLayoutConfigCard(stored: StoredVisualConfig, config: StrategyConfi
       { val: 'aurora', label: '极光' },
       { val: 'soft', label: '柔影' },
       { val: 'neon', label: '霓虹' },
+      { val: 'soft-data', label: '柔光数据' },
     ];
     const hiddenAreas = new Set(getConfiguredHiddenAreas(config));
     const areas = Object.entries(hass.areas)
@@ -2303,15 +2422,25 @@ ${generateDesignTokenCSS(tokens)}
         hdpSaveVisualConfig(cfg);
         // Apply density CSS vars in real-time
         var root = document.documentElement;
-        var dcss = { compact: [8,12,100,10], standard: [14,18,120,14], spacious: [20,24,140,18] };
+        var dcss = { compact: [8,12,84,10], standard: [14,18,96,14], spacious: [20,24,112,18] };
         var dc = dcss[density] || dcss.standard;
-        root.style.setProperty('--hdp-density', density);
-        root.style.setProperty('--hdp-density-gap', dc[0] + 'px');
-        root.style.setProperty('--hdp-density-padding', dc[1] + 'px');
-        root.style.setProperty('--hdp-density-row-height', dc[2] + 'px');
-        root.style.setProperty('--hdp-density-entity-padding', dc[3] + 'px');
-        root.style.setProperty('--hdp-card-gap', dc[0] + 'px');
-        root.style.setProperty('--hdp-card-padding', dc[1] + 'px');
+        if (typeof hdpVisualSetProperty === 'function') {
+          hdpVisualSetProperty('--hdp-density', density);
+          hdpVisualSetProperty('--hdp-density-gap', dc[0], 'px');
+          hdpVisualSetProperty('--hdp-density-padding', dc[1], 'px');
+          hdpVisualSetProperty('--hdp-density-row-height', dc[2], 'px');
+          hdpVisualSetProperty('--hdp-density-entity-padding', dc[3], 'px');
+          hdpVisualSetProperty('--hdp-card-gap', dc[0], 'px');
+          hdpVisualSetProperty('--hdp-card-padding', dc[1], 'px');
+        } else {
+          root.style.setProperty('--hdp-density', density);
+          root.style.setProperty('--hdp-density-gap', dc[0] + 'px');
+          root.style.setProperty('--hdp-density-padding', dc[1] + 'px');
+          root.style.setProperty('--hdp-density-row-height', dc[2] + 'px');
+          root.style.setProperty('--hdp-density-entity-padding', dc[3] + 'px');
+          root.style.setProperty('--hdp-card-gap', dc[0] + 'px');
+          root.style.setProperty('--hdp-card-padding', dc[1] + 'px');
+        }
         if (typeof hdpShowToast === 'function') hdpShowToast('布局密度: ' + ({compact:'紧凑',standard:'标准',spacious:'宽松'})[density], 'success');
       });
     });
@@ -2351,7 +2480,9 @@ function buildColorPickerCard(stored: StoredVisualConfig, tokens?: ResolvedToken
 
   const rows = colorFields
     .map((f) => {
-      const val = escapeAttribute((stored[f.id] as string) || f.defaultVal);
+      const rawVal = (stored[f.id] as string) || f.defaultVal;
+      const val = escapeAttribute(rawVal);
+      const pickerVal = /^#[0-9a-fA-F]{6}$/.test(rawVal) ? rawVal : f.defaultVal;
       const safeValStyle = escapeInlineStyleValue(val);
       return `<div class="color-row" data-component="color-row">
         <div class="color-info">
@@ -2360,7 +2491,7 @@ function buildColorPickerCard(stored: StoredVisualConfig, tokens?: ResolvedToken
         </div>
         <div class="color-input-group">
           <div class="color-swatch-wrap">
-          <input type="color" name="hdp_color_${escapeAttribute(f.id)}" class="color-picker" data-key="${escapeAttribute(f.id)}" value="${escapeAttribute(val)}" aria-label="${escapeAttribute(`${f.label}颜色选择`)}" />
+          <input type="color" name="hdp_color_${escapeAttribute(f.id)}" class="color-picker" data-key="${escapeAttribute(f.id)}" value="${escapeAttribute(pickerVal)}" aria-label="${escapeAttribute(`${f.label}颜色选择`)}" />
             <div class="color-swatch" style="background: ${safeValStyle};"></div>
           </div>
           <span class="color-hex">${escapeHTML(val)}</span>
@@ -2623,8 +2754,13 @@ ${generateDesignTokenCSS(tokens)}
       if (blocks.length) blocks[0].style.borderRadius = Math.max(4, r - 6) + 'px';
       var text = preview.querySelector('.preview-text');
       if (text) text.textContent = '圆角 ' + r + 'px · 内边距 ' + p + 'px';
-      document.documentElement.style.setProperty('--hdp-radius', r + 'px');
-      document.documentElement.style.setProperty('--hdp-card-padding', p + 'px');
+      if (typeof hdpVisualSetProperty === 'function') {
+        hdpVisualSetProperty('--hdp-radius', r, 'px');
+        hdpVisualSetProperty('--hdp-card-padding', p, 'px');
+      } else {
+        document.documentElement.style.setProperty('--hdp-radius', r + 'px');
+        document.documentElement.style.setProperty('--hdp-card-padding', p + 'px');
+      }
     }
     function saveSlider(key, val) {
       var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
@@ -2641,14 +2777,15 @@ ${generateDesignTokenCSS(tokens)}
     var shadowToggle = document.getElementById('shadow-toggle');
     if (shadowToggle) {
       shadowToggle.addEventListener('click', function() {
-        shadowOn = !shadowOn;
+        shadowOn = this.className.indexOf('toggle-switch--on') === -1;
         this.className = 'toggle-switch ' + (shadowOn ? 'toggle-switch--on' : 'toggle-switch--off');
         this.setAttribute('aria-checked', shadowOn ? 'true' : 'false');
         var cfg = JSON.parse(localStorage.getItem('hdp_visual_config') || '{}');
         cfg.shadows = shadowOn;
         hdpSaveVisualConfig(cfg);
-        document.documentElement.style.setProperty('--hdp-shadow-card',
-          shadowOn ? '0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03)' : 'none');
+        var shadowCss = shadowOn ? '0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03)' : 'none';
+        if (typeof hdpVisualSetProperty === 'function') hdpVisualSetProperty('--hdp-shadow-card', shadowCss);
+        else document.documentElement.style.setProperty('--hdp-shadow-card', shadowCss);
       });
     }
   })();
@@ -2848,6 +2985,14 @@ ${generateDesignTokenCSS(tokens)}
     var resetBtn = document.getElementById('reset-btn');
     if (resetBtn) {
       resetBtn.addEventListener('click', function() {
+        if (typeof window.hdpOpenDialog === 'function' && window.hdpOpenDialog({
+          kind: 'confirm',
+          title: '恢复默认视觉设置',
+          message: '确定恢复默认视觉设置吗？所有自定义主题与色彩调整将被清除。',
+          confirmText: '确认恢复',
+          danger: true,
+          onConfirm: function() { hdpClearVisualConfigAndReload(); }
+        })) return;
         if (confirm('确定恢复默认视觉设置吗？')) {
           hdpClearVisualConfigAndReload();
         }

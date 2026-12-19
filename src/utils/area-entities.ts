@@ -131,6 +131,8 @@ export function isEntityOn(state: string, domain: string): boolean {
     case 'fan':
     case 'humidifier':
     case 'siren':
+    case 'remote':
+    case 'automation':
       return state === 'on';
     case 'climate':
     case 'water_heater':
@@ -142,6 +144,10 @@ export function isEntityOn(state: string, domain: string): boolean {
       return state === 'playing' || state === 'on';
     case 'lock':
       return state === 'unlocked';
+    case 'alarm_control_panel':
+      return state.startsWith('armed_') || state === 'triggered';
+    case 'timer':
+      return state === 'active';
     case 'vacuum':
       return state === 'cleaning' || state === 'returning';
     case 'camera':

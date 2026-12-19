@@ -17,7 +17,7 @@ import { HassDashboardProStrategy } from './strategies/dashboard-strategy';
 import { HassDashboardProViewStrategy } from './strategies/view-strategy';
 import { installHdpRuntime } from './runtime';
 
-const VERSION = '5.0.0';
+const VERSION = '5.1.0';
 const NAME = 'Hass Dashboard Pro';
 
 installHdpRuntime(VERSION);

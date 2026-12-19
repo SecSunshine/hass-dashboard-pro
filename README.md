@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro (v5.0)
+# Hass Dashboard Pro (v5.1)
 
 A zero-config Lovelace dashboard strategy for Home Assistant powered by `custom:html-pro-card`. It builds a monolithic, Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, rich per-domain controls, a visual Bento/Freeform layout editor, Theme Studio, and shareable Blueprints.
 

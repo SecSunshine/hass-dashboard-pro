@@ -25,7 +25,7 @@ export function getDefaultConfig(): HDPConfig {
       background_image_url: '',
     },
     home: {
-      section_order: ['status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'],
+      section_order: ['scene_3d', 'status_badges', 'people', 'environment', 'power_usage', 'favorites', 'summary'],
       hidden_sections: [],
       hidden_info_cards: [],
     },
@@ -175,6 +175,9 @@ function hdpClearConfig() {
     localStorage.removeItem('hdp_config_pending_sync');
     localStorage.removeItem('hdp_config_local_override_at');
     localStorage.removeItem('hdp_visual_config');
+    localStorage.removeItem('hdp_blueprints');
+    localStorage.removeItem('hdp_sidebar_width');
+    localStorage.removeItem('hdp_last_import_report');
   } catch(e) {}
 }
 `;

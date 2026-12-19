@@ -10,6 +10,7 @@ import { CARD_SKINS, sanitizeCardSkin } from './card-skin';
 import { sanitizeBentoSize, sanitizeLayoutDensity } from './bento-layout';
 import { MOOD_PRESETS } from '../themes/palette-generator';
 import { sanitizeImageURL } from './html';
+import { sanitizeScene3DConfig } from '../scene3d/floorplan-layout';
 
 export const SHARE_CODE_PREFIX = 'HDP1.';
 export const SHARE_SCHEMA = 'hass-dashboard-pro.share.v1';
@@ -159,6 +160,14 @@ function normalizeHDPConfig(config: unknown): Partial<HDPConfig> | undefined {
     if ('favorite_entities' in normalized.home) {
       home.favorite_entities = normalizeStringArray(normalized.home.favorite_entities);
     }
+    if ('scene_3d' in normalized.home && isRecord(normalized.home.scene_3d)) {
+      const sanitized3d = sanitizeScene3DConfig(normalized.home.scene_3d as any);
+      if (normalized.home.scene_3d.enabled === false) {
+        home.scene_3d = { ...sanitized3d, enabled: false };
+      } else {
+        home.scene_3d = sanitized3d;
+      }
+    }
     normalized.home = home;
   }
 
@@ -286,6 +295,22 @@ function normalizeCardLayout(value: unknown): Record<string, unknown> | undefine
   }
   if (typeof value.tablet_canvas_width === 'number' && Number.isFinite(value.tablet_canvas_width) && value.tablet_canvas_width >= 320) {
     layout.tablet_canvas_width = Math.min(2048, Math.round(value.tablet_canvas_width));
+  }
+  if (isRecord(value.views)) {
+    const views: Record<string, Record<string, unknown>> = {};
+    for (const [viewId, rawView] of Object.entries(value.views)) {
+      if (!viewId || !isRecord(rawView)) continue;
+      const viewLayout: Record<string, unknown> = {};
+      if (rawView.mode === 'grid' || rawView.mode === 'freeform') viewLayout.mode = rawView.mode;
+      if (typeof rawView.canvas_width === 'number' && Number.isFinite(rawView.canvas_width) && rawView.canvas_width >= 320) {
+        viewLayout.canvas_width = Math.min(4096, Math.round(rawView.canvas_width));
+      }
+      if (typeof rawView.tablet_canvas_width === 'number' && Number.isFinite(rawView.tablet_canvas_width) && rawView.tablet_canvas_width >= 320) {
+        viewLayout.tablet_canvas_width = Math.min(2048, Math.round(rawView.tablet_canvas_width));
+      }
+      if (Object.keys(viewLayout).length) views[viewId] = viewLayout;
+    }
+    if (Object.keys(views).length) layout.views = views;
   }
   return Object.keys(layout).length ? layout : undefined;
 }

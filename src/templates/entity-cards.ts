@@ -158,11 +158,40 @@ export function getDomainCardCSS(): string {
   }
   .dc-control-chip-value {
     font: inherit;
-    font-size: 23px;
-    font-weight: 850;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
     line-height: 1.05;
     color: var(--hdp-primary);
     overflow-wrap: anywhere;
+  }
+  .dc-more-btn {
+    appearance: none;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hdp-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  }
+  .dc-more-btn:hover {
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
+    border-color: var(--hdp-border);
+  }
+  .dc-more-btn:focus-visible {
+    outline: 2px solid var(--hdp-primary);
+    outline-offset: 2px;
   }
   .dc-control-chip-label {
     margin-top: 2px;
@@ -174,9 +203,9 @@ export function getDomainCardCSS(): string {
   .dc-control-section {
     display: grid;
     gap: 8px;
-    padding: 10px;
+    padding: 11px;
     border-radius: var(--hdp-radius);
-    border: 1px solid var(--hdp-border);
+    border: 1px solid color-mix(in srgb, var(--hdp-border) 72%, transparent);
     background: var(--hdp-surface-muted, color-mix(in srgb, var(--hdp-card-bg) 76%, transparent));
   }
   .dc-control-section + .dc-control-section,
@@ -229,7 +258,7 @@ export function getDomainCardCSS(): string {
     cursor: pointer;
     font: inherit;
     font-size: 20px;
-    font-weight: 850;
+    font-weight: 700;
     flex-shrink: 0;
     transition: all 0.15s ease;
     user-select: none;
@@ -246,8 +275,10 @@ export function getDomainCardCSS(): string {
   }
   .dc-climate-target-val {
     font: inherit;
-    font-size: 28px;
-    font-weight: 850;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text);
     text-align: center;
     flex: 1 1 96px;
@@ -355,13 +386,26 @@ export function getDomainCardCSS(): string {
     color: var(--hdp-text);
     font: inherit;
     font-size: 13px;
-    font-weight: 750;
+    font-weight: 700;
     cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease, filter 0.16s ease;
   }
+  .dc-fan-power:hover {
+    border-color: var(--hdp-primary);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
+  }
+  .dc-fan-power:active { transform: scale(0.98); }
   .dc-fan-power--on {
     background: var(--hdp-success);
     border-color: var(--hdp-success);
     color: var(--hdp-text-inverse, Canvas);
+  }
+  .dc-fan-power--on:hover {
+    background: var(--hdp-success);
+    border-color: var(--hdp-success);
+    color: var(--hdp-text-inverse, Canvas);
+    filter: brightness(1.06);
   }
   .dc-fan-presets {
     display: grid;
@@ -378,9 +422,16 @@ export function getDomainCardCSS(): string {
     color: var(--hdp-text-secondary);
     font: inherit;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
   }
+  .dc-fan-preset:hover {
+    border-color: var(--hdp-primary);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
+  }
+  .dc-fan-preset:active { transform: scale(0.96); }
   .dc-fan-preset--active {
     border-color: var(--hdp-success);
     background: var(--hdp-success-light);
@@ -740,14 +791,46 @@ export function getDomainCardCSS(): string {
   }
   .dc-number-range {
     width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 8px;
+    border-radius: var(--hdp-radius-pill, 999px);
+    background: var(--hdp-divider, color-mix(in srgb, var(--hdp-text, CanvasText) 12%, transparent));
     accent-color: var(--hdp-primary);
     cursor: pointer;
+    outline: none;
+  }
+  .dc-number-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--hdp-primary);
+    border: 2px solid var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card, 0 1px 4px color-mix(in srgb, var(--hdp-text, CanvasText) 20%, transparent));
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+  .dc-number-range::-webkit-slider-thumb:hover { transform: scale(1.12); }
+  .dc-number-range::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--hdp-primary);
+    border: 2px solid var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card, 0 1px 4px color-mix(in srgb, var(--hdp-text, CanvasText) 20%, transparent));
+    cursor: pointer;
+  }
+  .dc-light-ct {
+    background: linear-gradient(90deg, #f59e0b 0%, #fde68a 48%, #bae6fd 100%);
   }
   .dc-number-limits {
     display: flex;
     justify-content: space-between;
     font: inherit;
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-text-muted);
   }
   .dc-select-control {
@@ -882,6 +965,10 @@ function normalizeStringArray(value: unknown, fallback: string[]): string[] {
 
 function isEntityAvailable(state: string): boolean {
   return state !== 'unavailable' && state !== 'unknown';
+}
+
+function buildMoreInfoTrigger(entityId: string): string {
+  return `<button type="button" class="dc-more-btn" data-entity="${entityId}" data-action="more-info" aria-label="查看设备详情" title="查看设备详情">⋯</button>`;
 }
 
 // ─── Main Entry: Build domain-specific card or return null ───────────────────
@@ -1020,7 +1107,7 @@ function buildLightCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
       </div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-light ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-light ${skinCls}" data-entity="${entityId}" data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${active ? 'dvc-ico--on' : 'dvc-ico--off'}">${getLightCardIcon(active)}</div>
@@ -1029,6 +1116,7 @@ function buildLightCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
         <div class="dvc-state"><span class="dvc-dot ${active ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${active ? `开启 · ${brightnessPct}%` : available ? '已关闭' : escapeHTML(stateObj.state)}</div>
       </div>
       <div class="dc-control-chip"><div class="dc-control-chip-value">${brightnessPct}%</div><div class="dc-control-chip-label">亮度</div></div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <button type="button" class="dc-fan-power dc-light-power ${active ? 'dc-fan-power--on' : ''}" data-entity="${entityId}" data-action="light-toggle" aria-pressed="${active ? 'true' : 'false'}" ${available ? '' : 'disabled'}>${active ? '关闭灯光' : '开启灯光'}</button>
@@ -1100,7 +1188,8 @@ function buildAccessibleClimateCard(entity: EntityInfo, stateObj: HassEntity, sk
       </div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-climate ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  const available = isEntityAvailable(currentState);
+  return `<div class="dvc dc-control-card dc-climate ${skinCls}" data-entity="${entityId}" data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${active ? 'dvc-ico--on' : 'dvc-ico--off'}">
@@ -1114,6 +1203,7 @@ function buildAccessibleClimateCard(entity: EntityInfo, stateObj: HassEntity, sk
         </div>
       </div>
       ${currentTempHTML}
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <div class="dc-control-section-label"><span>目标温度</span><span>${escapeHTML(minTempDisplay)} - ${escapeHTML(maxTempDisplay)}</span></div>
@@ -1125,6 +1215,7 @@ function buildAccessibleClimateCard(entity: EntityInfo, stateObj: HassEntity, sk
           data-min-temp="${escapeAttribute(String(minTemp))}"
           data-max-temp="${escapeAttribute(String(maxTemp))}"
           aria-label="Decrease target temperature"
+          title="降低目标温度"
           >-</button>
         <div class="dc-climate-target-val">${escapeHTML(targetTempVal)}</div>
         <button type="button" class="dc-climate-temp-btn"
@@ -1134,6 +1225,7 @@ function buildAccessibleClimateCard(entity: EntityInfo, stateObj: HassEntity, sk
           data-min-temp="${escapeAttribute(String(minTemp))}"
           data-max-temp="${escapeAttribute(String(maxTemp))}"
           aria-label="Increase target temperature"
+          title="升高目标温度"
           >+</button>
       </div>
     </div>
@@ -1158,12 +1250,13 @@ function buildFanCard(entity: EntityInfo, stateObj: HassEntity, skin?: string): 
     ? `<div class="dc-control-section"><div class="dc-control-section-label"><span>预设模式</span></div><div class="dc-fan-presets">${presetModes.map(mode => `<button type="button" class="dc-fan-preset ${mode === presetMode ? 'dc-fan-preset--active' : ''}" data-entity="${entityId}" data-action="fan-preset" data-preset="${escapeAttribute(mode)}" aria-pressed="${mode === presetMode ? 'true' : 'false'}">${escapeHTML(mode)}</button>`).join('')}</div></div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-fan ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-fan ${skinCls}" data-entity="${entityId}" data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${active ? 'dvc-ico--on' : 'dvc-ico--off'}">${getFanIcon(active)}</div>
       <div class="dvc-info"><div class="dvc-name">${escapeHTML(entity.name)}</div><div class="dvc-state"><span class="dvc-dot ${active ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${active ? '运行中' : available ? '已关闭' : escapeHTML(stateObj.state)}</div></div>
       <div class="dc-control-chip"><div class="dc-control-chip-value">${percentage}%</div><div class="dc-control-chip-label">风速</div></div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <button type="button" class="dc-fan-power ${active ? 'dc-fan-power--on' : ''}" data-entity="${entityId}" data-action="fan-toggle" aria-pressed="${active ? 'true' : 'false'}">${active ? '关闭风扇' : '开启风扇'}</button>
@@ -1180,7 +1273,7 @@ function buildPressButtonCard(entity: EntityInfo, stateObj: HassEntity, skin?: s
   const entityId = escapeAttribute(entity.entity_id);
   const lastPressed = typeof stateObj.state === 'string' && stateObj.state ? stateObj.state : '--';
 
-  return `<div class="dvc dc-control-card dc-button-card ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-button-card ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getPressButtonIcon()}</div>
@@ -1230,7 +1323,7 @@ function buildCoverCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
   const positionText = position != null ? `闭合 ${closure}%` : stateLabel;
   const entityId = escapeAttribute(entity.entity_id);
 
-  return `<div class="dvc dc-control-card dc-cover ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-cover ${skinCls}" data-entity="${entityId}" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getCoverIcon(isActive)}</div>
@@ -1245,6 +1338,7 @@ function buildCoverCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
         <div class="dc-control-chip-value">${position != null ? `${closure}%` : '--'}</div>
         <div class="dc-control-chip-label">${escapeHTML(stateLabel)}</div>
       </div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <div class="dc-control-section-label"><span>窗帘位置</span><span>${escapeHTML(stateLabel)}</span></div>
@@ -1302,7 +1396,7 @@ function buildLockCard(entity: EntityInfo, stateObj: HassEntity, skin?: string):
     : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
   const entityId = escapeAttribute(entity.entity_id);
 
-  return `<div class="dvc ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc ${skinCls}" data-entity="${entityId}" data-entity-active="${isUnlockedAlert ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dvc-row">
       <div class="dvc-ico ${isUnlockedAlert ? 'dvc-ico--on' : 'dvc-ico--off'}">${getLockIcon(isLocked)}</div>
@@ -1319,6 +1413,7 @@ function buildLockCard(entity: EntityInfo, stateObj: HassEntity, skin?: string):
           ${escapeHTML(btnLabel)}
         </button>
       </div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
   </div>`;
 }
@@ -1358,7 +1453,7 @@ function buildMediaPlayerCard(entity: EntityInfo, stateObj: HassEntity, skin?: s
     ? `<div class="dvc-state">${escapeHTML(mediaArtist ? mediaArtist + ' - ' : '')}${escapeHTML(mediaTitle)}</div>`
     : `<div class="dvc-state">${escapeHTML(stateLabel)}</div>`;
 
-  return `<div class="dvc dc-media dc-control-card ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-media dc-control-card ${skinCls}" data-entity="${entityId}" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dvc-row">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getMediaIcon(isActive)}</div>
@@ -1366,6 +1461,7 @@ function buildMediaPlayerCard(entity: EntityInfo, stateObj: HassEntity, skin?: s
         <div class="dvc-name">${escapeHTML(entity.name)}</div>
         ${mediaInfo}
       </div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     ${isActive ? `
     <div class="dc-media-volume">
@@ -1412,7 +1508,7 @@ function buildNumberCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
   const skinCls = skin ? cardSkinClass(skin) : '';
   const entityId = escapeAttribute(entity.entity_id);
 
-  return `<div class="dvc dc-control-card dc-value-card dc-number ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-value-card dc-number ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getNumberIcon()}</div>
@@ -1439,13 +1535,13 @@ function buildSelectCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
   const entityId = escapeAttribute(entity.entity_id);
   const optionHTML = options.map(option => `<option value="${escapeAttribute(option)}" ${option === selected ? 'selected' : ''}>${escapeHTML(option)}</option>`).join('');
 
-  return `<div class="dvc dc-control-card dc-value-card dc-select ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-value-card dc-select ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getSelectIcon()}</div>
       <div class="dvc-info">
         <div class="dvc-name">${escapeHTML(entity.name)}</div>
-        <div class="dvc-state">选项控制</div>
+        <div class="dvc-state">${available ? '选项控制' : (selected === 'unavailable' ? '不可用' : '未知')}</div>
       </div>
       <div class="dc-control-chip"><div class="dc-control-chip-value">${escapeHTML(selected)}</div><div class="dc-control-chip-label">当前选项</div></div>
     </div>
@@ -1464,7 +1560,7 @@ function buildTextCard(entity: EntityInfo, stateObj: HassEntity, skin?: string):
   const maxLength = parseOptionalNumber(attrs.max) ?? parseOptionalNumber(attrs.max_length);
   const maxLengthAttr = maxLength != null && maxLength > 0 ? ` maxlength="${escapeAttribute(String(Math.floor(maxLength)))}"` : '';
 
-  return `<div class="dvc dc-control-card dc-value-card dc-text ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-value-card dc-text ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getTextIcon()}</div>
@@ -1495,7 +1591,7 @@ function buildDateTimeCard(entity: EntityInfo, stateObj: HassEntity, skin?: stri
   const skinCls = skin ? cardSkinClass(skin) : '';
   const entityId = escapeAttribute(entity.entity_id);
 
-  return `<div class="dvc dc-control-card dc-value-card dc-datetime ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-value-card dc-datetime ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getDateTimeIcon()}</div>
@@ -1517,7 +1613,7 @@ function buildCounterCard(entity: EntityInfo, stateObj: HassEntity, skin?: strin
   const canIncrement = available && (maximum === null || value < maximum);
   const rangeText = maximum !== null ? `${minimum} - ${maximum}` : `最小 ${minimum}`;
 
-  return `<div class="dvc dc-control-card dc-value-card dc-counter ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-value-card dc-counter ${skinCls}" data-entity="${entityId}" data-entity-active="false" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${available ? 'dvc-ico--on' : 'dvc-ico--off'}">${getCounterIcon()}</div>
@@ -1547,7 +1643,7 @@ function buildVacuumCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
   };
   const stateLabel = stateLabels[currentState] || currentState;
 
-  return `<div class="dvc dc-control-card ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card ${skinCls}" data-entity="${entityId}" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dvc-row">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getVacuumIcon(isActive)}</div>
@@ -1558,6 +1654,7 @@ function buildVacuumCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
           ${escapeHTML(stateLabel)}
         </div>
       </div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-vacuum-actions">
       <button type="button" class="dc-vacuum-btn" data-entity="${entityId}" data-action="vacuum-start" aria-label="开始清扫 ${escapeAttribute(entity.name)}" ${available ? '' : 'disabled'}>
@@ -1591,18 +1688,19 @@ function buildCameraCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
     unknown: '未知',
   };
   const stateLabel = stateLabels[currentState] || currentState;
+  const accessToken = typeof attrs.access_token === 'string' && attrs.access_token ? `?token=${encodeURIComponent(attrs.access_token)}` : '';
   const rawPicture = typeof attrs.entity_picture === 'string' && attrs.entity_picture
     ? attrs.entity_picture
-    : `/api/camera_proxy/${encodeURIComponent(entity.entity_id)}`;
+    : `/api/camera_proxy/${encodeURIComponent(entity.entity_id)}${accessToken}`;
   const safePicture = escapeURLAttribute(rawPicture);
   const previewHTML = available && safePicture
     ? `<div class="dc-camera-frame">
-        <img class="dc-camera-img" src="${safePicture}" alt="${escapeAttribute(entity.name)}" loading="lazy" />
+        <img class="dc-camera-img" src="${safePicture}" data-camera-src="${safePicture}" alt="${escapeAttribute(entity.name)}" loading="lazy" />
         <span class="dc-camera-badge">${escapeHTML(stateLabel)}</span>
       </div>`
     : `<div class="dc-control-section"><div class="dvc-state">${escapeHTML(stateLabel)}</div></div>`;
 
-  return `<div class="dvc dc-control-card dc-camera ${skinCls}" data-entity="${entityId}" data-action="more-info" data-no-toggle role="button" tabindex="0" aria-label="查看摄像头 ${escapeAttribute(entity.name)}">
+  return `<div class="dvc dc-control-card dc-camera ${skinCls}" data-entity="${entityId}" data-action="more-info" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle role="button" tabindex="0" aria-label="查看摄像头 ${escapeAttribute(entity.name)}">
     <div class="dvc-bar"></div>
     <div class="dvc-row">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getCameraCardIcon()}</div>
@@ -1610,6 +1708,7 @@ function buildCameraCard(entity: EntityInfo, stateObj: HassEntity, skin?: string
         <div class="dvc-name">${escapeHTML(entity.name)}</div>
         <div class="dvc-state"><span class="dvc-dot ${isActive ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${escapeHTML(stateLabel)} · 点击查看实况</div>
       </div>
+      ${available ? `<button type="button" class="dc-climate-mode" data-entity="${entityId}" data-action="camera-refresh" aria-label="刷新 ${escapeAttribute(entity.name)} 快照">刷新</button>` : ''}
     </div>
     ${previewHTML}
   </div>`;
@@ -1643,7 +1742,12 @@ function buildAlarmPanelCard(entity: EntityInfo, stateObj: HassEntity, skin?: st
   if (supported == null || (supported & 4) === 4) actions.push({ action: 'alarm-arm-night', label: '夜间', active: currentState === 'armed_night' });
   actions.push({ action: 'alarm-disarm', label: '撤防', active: currentState === 'disarmed' });
 
-  return `<div class="dvc dc-control-card dc-alarm ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  const needsCode = Boolean(attrs.code_format) || attrs.code_arm_required === true;
+  const pinInputHTML = needsCode
+    ? `<input type="password" inputmode="${attrs.code_format === 'number' ? 'numeric' : 'text'}" class="dc-text-input dc-alarm-code" name="hdp_${entityId}_alarm_code" data-alarm-code="true" placeholder="输入安全密码（PIN）" autocomplete="off" aria-label="输入 ${escapeAttribute(entity.name)} 安全密码" ${available ? '' : 'disabled'} />`
+    : '';
+
+  return `<div class="dvc dc-control-card dc-alarm ${skinCls}" data-entity="${entityId}" data-entity-active="${isArmed ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${isArmed ? 'dvc-ico--on' : 'dvc-ico--off'}">${getAlarmCardIcon()}</div>
@@ -1654,6 +1758,7 @@ function buildAlarmPanelCard(entity: EntityInfo, stateObj: HassEntity, skin?: st
       <div class="dc-control-chip"><div class="dc-control-chip-value">${escapeHTML(stateLabel)}</div><div class="dc-control-chip-label">安防状态</div></div>
     </div>
     <div class="dc-control-section">
+      ${pinInputHTML}
       <div class="dc-action-grid">
         ${actions.map(item => `<button type="button" class="dc-climate-mode ${item.active ? 'dc-climate-mode--active' : ''}" data-entity="${entityId}" data-action="${item.action}" aria-pressed="${item.active ? 'true' : 'false'}" ${available ? '' : 'disabled'}>${item.label}</button>`).join('')}
         <button type="button" class="dc-climate-mode" data-entity="${entityId}" data-action="more-info">详情/密码</button>
@@ -1678,7 +1783,7 @@ function buildHumidifierCard(entity: EntityInfo, stateObj: HassEntity, skin?: st
     ? `<div class="dc-control-section"><div class="dc-control-section-label"><span>运行模式</span></div><div class="dc-fan-presets">${modes.map(mode => `<button type="button" class="dc-fan-preset dc-humidifier-mode ${mode === currentMode ? 'dc-fan-preset--active' : ''}" data-entity="${entityId}" data-action="humidifier-mode" data-mode="${escapeAttribute(mode)}" aria-pressed="${mode === currentMode ? 'true' : 'false'}" ${available ? '' : 'disabled'}>${escapeHTML(mode)}</button>`).join('')}</div></div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-humidifier ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-humidifier ${skinCls}" data-entity="${entityId}" data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${active ? 'dvc-ico--on' : 'dvc-ico--off'}">${getHumidifierCardIcon()}</div>
@@ -1687,6 +1792,7 @@ function buildHumidifierCard(entity: EntityInfo, stateObj: HassEntity, skin?: st
         <div class="dvc-state"><span class="dvc-dot ${active ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${active ? '运行中' : available ? '已关闭' : escapeHTML(stateObj.state)}${currentHum != null ? ` · 当前 ${Math.round(currentHum)}%` : ''}</div>
       </div>
       <div class="dc-control-chip"><div class="dc-control-chip-value">${targetHum}%</div><div class="dc-control-chip-label">目标湿度</div></div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <button type="button" class="dc-fan-power dc-humidifier-power ${active ? 'dc-fan-power--on' : ''}" data-entity="${entityId}" data-action="humidifier-toggle" aria-pressed="${active ? 'true' : 'false'}" ${available ? '' : 'disabled'}>${active ? '关闭加湿' : '开启加湿'}</button>
@@ -1714,7 +1820,7 @@ function buildWaterHeaterCard(entity: EntityInfo, stateObj: HassEntity, skin?: s
     ? `<div class="dc-control-section"><div class="dc-control-section-label"><span>工作模式</span></div><div class="dc-climate-modes">${modes.map(mode => `<button type="button" class="dc-climate-mode dc-water-heater-mode ${mode === currentState ? 'dc-climate-mode--active' : ''}" data-entity="${entityId}" data-action="water-heater-mode" data-mode="${escapeAttribute(mode)}" aria-pressed="${mode === currentState ? 'true' : 'false'}" ${available ? '' : 'disabled'}>${escapeHTML(mode)}</button>`).join('')}</div></div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-water-heater ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-water-heater ${skinCls}" data-entity="${entityId}" data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${active ? 'dvc-ico--on' : 'dvc-ico--off'}">${getWaterHeaterCardIcon()}</div>
@@ -1723,6 +1829,7 @@ function buildWaterHeaterCard(entity: EntityInfo, stateObj: HassEntity, skin?: s
         <div class="dvc-state"><span class="dvc-dot ${active ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${escapeHTML(available ? currentState : currentState === 'unavailable' ? '不可用' : '未知')}</div>
       </div>
       ${currentTemp != null ? `<div class="dc-control-chip"><div class="dc-control-chip-value">${Math.round(currentTemp)}°C</div><div class="dc-control-chip-label">当前水温</div></div>` : ''}
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-control-section">
       <div class="dc-control-section-label"><span>目标水温</span><span>${minTemp}°C - ${maxTemp}°C</span></div>
@@ -1754,7 +1861,7 @@ function buildValveCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
       </div>`
     : '';
 
-  return `<div class="dvc dc-control-card dc-valve ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  return `<div class="dvc dc-control-card dc-valve ${skinCls}" data-entity="${entityId}" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getValveCardIcon()}</div>
@@ -1763,6 +1870,7 @@ function buildValveCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
         <div class="dvc-state"><span class="dvc-dot ${isActive ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${position != null ? `开度 ${position}%` : escapeHTML(stateLabel)}</div>
       </div>
       ${position != null ? `<div class="dc-control-chip"><div class="dc-control-chip-value">${position}%</div><div class="dc-control-chip-label">${escapeHTML(stateLabel)}</div></div>` : ''}
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     ${sliderHTML}
     <div class="dc-vacuum-actions">
@@ -1794,7 +1902,8 @@ function buildTimerCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
   const skinCls = skin ? cardSkinClass(skin) : '';
   const entityId = escapeAttribute(entity.entity_id);
 
-  return `<div class="dvc dc-control-card dc-timer ${skinCls}" data-entity="${entityId}" data-no-toggle>
+  const finishesAt = typeof attrs.finishes_at === 'string' ? attrs.finishes_at : '';
+  return `<div class="dvc dc-control-card dc-timer ${skinCls}" data-entity="${entityId}" data-entity-active="${isActive ? 'true' : 'false'}" data-entity-unavailable="${available ? 'false' : 'true'}" data-finishes-at="${escapeAttribute(finishesAt)}" data-no-toggle>
     <div class="dvc-bar"></div>
     <div class="dc-control-head">
       <div class="dvc-ico ${isActive ? 'dvc-ico--on' : 'dvc-ico--off'}">${getTimerCardIcon()}</div>
@@ -1803,6 +1912,7 @@ function buildTimerCard(entity: EntityInfo, stateObj: HassEntity, skin?: string)
         <div class="dvc-state"><span class="dvc-dot ${isActive ? 'dvc-dot--on' : 'dvc-dot--off'}"></span>${escapeHTML(stateLabel)}</div>
       </div>
       <div class="dc-control-chip"><div class="dc-control-chip-value">${escapeHTML(remaining)}</div><div class="dc-control-chip-label">剩余时长</div></div>
+      ${buildMoreInfoTrigger(entityId)}
     </div>
     <div class="dc-vacuum-actions">
       <button type="button" class="dc-vacuum-btn" data-entity="${entityId}" data-action="timer-start" aria-label="开始 ${escapeAttribute(entity.name)}" ${available ? '' : 'disabled'}>开始</button>

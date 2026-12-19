@@ -54,11 +54,12 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   // Build skin buttons
   const skins = [
     { key: 'classic', label: '经典', desc: '纯净', preview: 'background: var(--hdp-card-bg); border: 1px solid var(--hdp-border); box-shadow: 0 1px 4px rgba(0,0,0,0.06);' },
-    { key: 'glass', label: '毛玻璃', desc: '半透', preview: 'background: rgba(255,255,255,0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.3);' },
+    { key: 'glass', label: '毛玻璃', desc: '半透', preview: 'background: color-mix(in srgb, var(--hdp-card-bg) 72%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--hdp-border);' },
     { key: 'gradient', label: '渐变', desc: '层次', preview: 'background: linear-gradient(145deg, var(--hdp-card-bg) 0%, var(--hdp-primary-light) 100%); border: 1px solid var(--hdp-border);' },
-    { key: 'aurora', label: '极光', desc: '光晕', preview: 'background: var(--hdp-card-bg); border: 1px solid rgba(124,110,247,0.2); box-shadow: 0 0 0 1px rgba(79,110,247,0.05), 0 4px 16px rgba(79,110,247,0.12); position: relative; overflow: hidden;' },
-    { key: 'soft', label: '柔影', desc: '立体', preview: 'background: var(--hdp-bg); border: none; box-shadow: 4px 4px 8px rgba(0,0,0,0.06), -4px -4px 8px rgba(255,255,255,0.8);' },
+    { key: 'aurora', label: '极光', desc: '光晕', preview: 'background: var(--hdp-card-bg); border: 1px solid rgba(124,110,247,0.28); box-shadow: 0 0 0 1px rgba(79,110,247,0.08), 0 4px 16px rgba(79,110,247,0.16); position: relative; overflow: hidden;' },
+    { key: 'soft', label: '柔影', desc: '立体', preview: 'background: var(--hdp-surface-card, var(--hdp-card-bg)); border: 1px solid var(--hdp-border); box-shadow: var(--hdp-shadow-card);' },
     { key: 'neon', label: '霓虹', desc: '发光', preview: 'background: var(--hdp-card-bg); border: 1px solid var(--hdp-primary); box-shadow: 0 0 8px rgba(79,110,247,0.4), inset 0 0 8px rgba(79,110,247,0.05);' },
+    { key: 'soft-data', label: '柔光数据', desc: '通透', preview: 'background: linear-gradient(145deg, var(--hdp-card-bg) 0%, color-mix(in srgb, var(--hdp-primary) 12%, var(--hdp-card-bg)) 100%); border: 1px solid var(--hdp-border); box-shadow: var(--hdp-shadow-card);' },
   ];
 
   const skinButtons = skins.map(s => {
@@ -108,22 +109,73 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   .hdp-studio-preview {
     flex: 1;
     overflow-y: auto;
-    padding: 24px 20px;
+    padding: 24px 28px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
+    background-image: radial-gradient(color-mix(in srgb, var(--hdp-text-muted, #64748b) 22%, transparent) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .hdp-studio-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
   }
   .hdp-studio-preview-title {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 700;
     color: var(--hdp-text-muted);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 4px;
+    letter-spacing: 0.08em;
+    margin-bottom: 0;
+  }
+  .ts-vp-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-card-bg);
+  }
+  .ts-vp-btn {
+    appearance: none;
+    min-height: 28px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--hdp-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .ts-vp-btn--active {
+    background: var(--hdp-primary);
+    color: var(--hdp-text-inverse, #fff);
   }
   .ts-preview-container {
     min-width: 0;
+    transition: max-width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ts-preview-container[data-preview-vp="mobile"] {
+    max-width: 390px;
+    margin: 0 auto;
+    padding: 14px;
+    border-radius: 26px;
+    border: 2px solid var(--hdp-border);
+    background: var(--hdp-bg);
+    box-shadow: var(--hdp-shadow-elevated);
+  }
+  .ts-preview-container[data-preview-vp="mobile"] .hdp-home-content {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .ts-preview-container[data-preview-vp="mobile"] .hdp-bento {
+    grid-column: span 1 !important;
   }
   /* Fallback sample cards grid */
   .ts-preview-grid {
@@ -190,7 +242,9 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
     border-bottom: 1px solid var(--hdp-divider, #f0f0f0);
     position: sticky;
     top: 0;
-    background: var(--hdp-card-bg, #fff);
+    background: color-mix(in srgb, var(--hdp-card-bg, #fff) 88%, transparent);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
     z-index: 10;
   }
   .ts-panel-title {
@@ -210,8 +264,8 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   }
   .ts-close-btn {
     width: 32px; height: 32px;
-    border: none;
-    background: var(--hdp-primary-light, rgba(79,110,247,0.1));
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-muted, var(--hdp-divider));
     border-radius: 50%;
     cursor: pointer;
     display: flex;
@@ -221,6 +275,7 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   }
   .ts-close-btn:hover {
     background: var(--hdp-danger-light, rgba(239,68,68,0.1));
+    border-color: color-mix(in srgb, var(--hdp-danger) 40%, transparent);
   }
   .ts-close-btn svg {
     width: 16px; height: 16px;
@@ -235,7 +290,14 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
     min-width: 0;
   }
   .ts-panel-section {
-    margin-bottom: 24px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--hdp-divider);
+  }
+  .ts-panel-section:last-child {
+    margin-bottom: 0;
+    padding-bottom: 4px;
+    border-bottom: none;
   }
   .ts-section-label {
     font-size: 12px;
@@ -452,16 +514,16 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
     width: 18px; height: 18px;
     border-radius: 50%;
     background: var(--hdp-primary);
-    border: 3px solid white;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    border: 2px solid var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card, 0 1px 4px rgba(0,0,0,0.22));
     cursor: pointer;
   }
   .ts-slider::-moz-range-thumb {
     width: 18px; height: 18px;
     border-radius: 50%;
     background: var(--hdp-primary);
-    border: 3px solid white;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    border: 2px solid var(--hdp-surface-card, var(--hdp-card-bg));
+    box-shadow: var(--hdp-shadow-card, 0 1px 4px rgba(0,0,0,0.22));
     cursor: pointer;
   }
 
@@ -531,7 +593,9 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: var(--hdp-card-bg, #fff);
+    background: color-mix(in srgb, var(--hdp-card-bg, #fff) 88%, transparent);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
   }
   .ts-action-row {
     display: flex;
@@ -589,9 +653,10 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
     position: fixed;
     top: 50%; left: 50%;
     transform: translate(-50%, -50%);
-    background: var(--hdp-card-bg, #fff);
+    background: var(--hdp-modal-bg, var(--hdp-card-bg, #fff));
+    border: 1px solid var(--hdp-border);
     border-radius: 16px;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.2);
+    box-shadow: var(--hdp-shadow-elevated, 0 24px 64px rgba(0,0,0,0.24));
     padding: 24px;
     width: min(480px, calc(100vw - 32px));
     max-width: 100%;
@@ -642,7 +707,9 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
   .ts-code-backdrop {
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(0,0,0,0.3);
+    background: var(--hdp-overlay-bg, rgba(8,12,22,0.45));
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     z-index: 99998;
     display: none;
   }
@@ -680,7 +747,13 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
 <div class="hdp-studio-overlay" id="hdp-studio-overlay">
   <!-- Preview Area -->
   <div class="hdp-studio-preview">
-    <div class="hdp-studio-preview-title">实时预览</div>
+    <div class="hdp-studio-preview-head">
+      <div class="hdp-studio-preview-title">实时预览</div>
+      <div class="ts-vp-switch" role="group" aria-label="预览设备尺寸">
+        <button type="button" class="ts-vp-btn ts-vp-btn--active" data-ts-vp="desktop">桌面端</button>
+        <button type="button" class="ts-vp-btn" data-ts-vp="mobile">移动端</button>
+      </div>
+    </div>
     <div class="ts-preview-container" id="ts-preview-grid" inert>
       ${previewHTML}
     </div>
@@ -710,7 +783,7 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
           </div>
           <div class="ts-color-display">
             <div class="ts-color-swatch" id="ts-color-swatch" style="background: ${currentSeedStyle};"></div>
-            <input type="text" class="ts-color-hex" id="ts-color-hex" value="${currentSeed}" readonly />
+            <input type="text" class="ts-color-hex" id="ts-color-hex" value="${currentSeed}" maxlength="7" aria-label="种子色十六进制值" spellcheck="false" />
           </div>
         </div>
       </div>
@@ -800,9 +873,13 @@ export function buildThemeStudioHTML(tokens?: ResolvedTokens, hass?: Hass, confi
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
           重置
         </button>
-        <button class="ts-btn ts-btn--primary" id="ts-save-btn">
+        <button class="ts-btn ts-btn--secondary" id="ts-save-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
+          暂存主题
+        </button>
+        <button class="ts-btn ts-btn--primary" id="ts-apply-now-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-          保存主题
+          保存并应用
         </button>
       </div>
     </div>
@@ -890,19 +967,64 @@ export function generateThemeStudioJS(): string {
     || document.getElementById('hdp-studio-overlay');
   if (!overlay) return;
 
+  function tsById(id) {
+    if (overlay && overlay.querySelector) {
+      var found = overlay.querySelector('[id="' + String(id).replace(/["\\\\]/g, '\\\\$&') + '"]');
+      if (found) return found;
+    }
+    return (typeof window.hdpById === 'function' ? window.hdpById(id) : null) || document.getElementById(id);
+  }
+  function tsQueryAll(sel) {
+    return (overlay && overlay.querySelectorAll) ? overlay.querySelectorAll(sel) : document.querySelectorAll(sel);
+  }
+  function tsStyleTargets() {
+    var list = [];
+    if (document.documentElement && document.documentElement.style) list.push(document.documentElement);
+    var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+    if (hdpRoot && hdpRoot.style && hdpRoot !== document.documentElement) list.push(hdpRoot);
+    return list;
+  }
+  function tsSetProp(prop, val) {
+    var targets = tsStyleTargets();
+    for (var i = 0; i < targets.length; i++) targets[i].style.setProperty(prop, val);
+  }
+  function tsRemoveProp(prop) {
+    var targets = tsStyleTargets();
+    for (var i = 0; i < targets.length; i++) targets[i].style.removeProperty(prop);
+  }
+  function tsRemoveShadowPalette() {
+    var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+    var rootNode = hdpRoot && hdpRoot.getRootNode ? hdpRoot.getRootNode() : null;
+    if (rootNode && rootNode !== document) {
+      var el = rootNode.getElementById ? rootNode.getElementById('hdp-palette-override') : (rootNode.querySelector ? rootNode.querySelector('#hdp-palette-override') : null);
+      if (el && el.remove) el.remove();
+    }
+  }
+  function tsEffectiveSeed() {
+    if (state.mood && state.mood !== 'custom' && window.HDP_Palette && window.HDP_Palette.MOOD_PRESETS) {
+      var mood = window.HDP_Palette.MOOD_PRESETS.find(function(m) { return m.id === state.mood; });
+      if (mood && mood.hue_shift) {
+        var hsl = window.HDP_Palette.hexToHsl(state.seed);
+        return window.HDP_Palette.hslToHex((hsl.h + mood.hue_shift + 360) % 360, hsl.s, hsl.l);
+      }
+    }
+    return state.seed;
+  }
+
   // ── State ──
   var state = {
     seed: '#4F6EF7',
     mood: '',
     skin: 'classic',
     radius: 14,
-    gap: 12,
+    gap: 14,
     padding: 18,
     density: 'standard',
     mode: 'auto',  // 'light' | 'dark' | 'auto'
     hsv: { h: 228, s: 91, v: 97 }  // HSV for the color wheel
   };
   var studioPaletteSnapshot = null;
+  var studioVarSnapshot = null;
 
   // Load current config from draft settings or localStorage
   function readCurrentVisualConfig() {
@@ -919,11 +1041,11 @@ export function generateThemeStudioJS(): string {
   function loadState() {
     try {
       var cfg = readCurrentVisualConfig();
-      state.seed = cfg.seed_color || '#4F6EF7';
+      state.seed = cfg.seed_color || (/^#[0-9a-fA-F]{6}$/.test(cfg.primary || '') ? cfg.primary : '#4F6EF7');
       state.mood = cfg.mood_preset || '';
       state.skin = sanitizeSkin(cfg.card_style);
       state.radius = cfg.border_radius != null ? cfg.border_radius : 14;
-      state.gap = cfg.card_gap != null ? cfg.card_gap : 12;
+      state.gap = cfg.card_gap != null ? cfg.card_gap : 14;
       state.padding = cfg.card_padding != null ? cfg.card_padding : 18;
       if (cfg.theme_mode === 'light' || cfg.theme_mode === 'dark' || cfg.theme_mode === 'auto') {
         state.mode = cfg.theme_mode;
@@ -933,10 +1055,11 @@ export function generateThemeStudioJS(): string {
         state.mode = cfg.auto_dark === false ? 'light' : 'auto';
       }
       state.density = cfg.layout_density || 'standard';
-      // If mood is set and not custom, get seed from mood
+      // If mood is set and matches a real MOOD_PRESETS entry, use its seed
       if (state.mood && state.mood !== 'custom') {
         var mood = window.HDP_Palette.MOOD_PRESETS.find(function(m){ return m.id === state.mood; });
         if (mood) state.seed = mood.seed;
+        else state.mood = '';
       }
       // Convert seed hex to HSV for wheel position
       state.hsv = hexToHsv(state.seed);
@@ -1038,10 +1161,10 @@ export function generateThemeStudioJS(): string {
   }
 
   // ── Color Wheel Canvas ──
-  var canvas = document.getElementById('ts-color-wheel');
+  var canvas = tsById('ts-color-wheel');
   var ctx = canvas ? canvas.getContext('2d') : null;
-  var hueMarker = document.getElementById('ts-hue-marker');
-  var svMarker = document.getElementById('ts-sv-marker');
+  var hueMarker = tsById('ts-hue-marker');
+  var svMarker = tsById('ts-sv-marker');
   var CW_SIZE = 240;
   var CW_CENTER = CW_SIZE / 2;
   var CW_OUTER_R = 118;
@@ -1192,25 +1315,29 @@ export function generateThemeStudioJS(): string {
 
   // ── Update Color Display ──
   function updateColorDisplay() {
-    var swatch = document.getElementById('ts-color-swatch');
-    var hexEl = document.getElementById('ts-color-hex');
+    var swatch = tsById('ts-color-swatch');
+    var hexEl = tsById('ts-color-hex');
     if (swatch) swatch.style.background = state.seed;
     if (hexEl) hexEl.value = state.seed;
 
     // Update mood buttons active state
-    document.querySelectorAll('.ts-mood-btn').forEach(function(btn) {
+    tsQueryAll('.ts-mood-btn').forEach(function(btn) {
       var moodId = btn.getAttribute('data-mood');
       btn.className = 'ts-mood-btn' + (state.mood === moodId ? ' ts-mood-btn--active' : '');
     });
   }
 
+  var studioDirty = false;
   // ── Real-time Apply ──
   function applyRealTime() {
+    if (overlay && overlay.classList && overlay.classList.contains('hdp-studio-overlay--open')) {
+      studioDirty = true;
+    }
     if (!window.HDP_Palette) return;
 
     var mode = state.mode;
     var resolvedMode = mode === 'auto' ? (window.HDP_Palette.shouldUseDarkMode() ? 'dark' : 'light') : mode;
-    var palette = window.HDP_Palette.generate(state.seed, resolvedMode);
+    var palette = window.HDP_Palette.generate(tsEffectiveSeed(), resolvedMode);
     state.skin = sanitizeSkin(state.skin);
     palette.card_style = state.skin;
     palette.border_radius = state.radius;
@@ -1219,11 +1346,10 @@ export function generateThemeStudioJS(): string {
     palette.seed = state.seed;
     window.HDP_Palette.applyPaletteToCSS(palette);
 
-    // Apply radius, gap, padding
-    var root = document.documentElement;
-    root.style.setProperty('--hdp-radius', state.radius + 'px');
-    root.style.setProperty('--hdp-card-gap', state.gap + 'px');
-    root.style.setProperty('--hdp-card-padding', state.padding + 'px');
+    // Apply radius, gap, padding to documentElement + Shadow DOM #hdp-root
+    tsSetProp('--hdp-radius', state.radius + 'px');
+    tsSetProp('--hdp-card-gap', state.gap + 'px');
+    tsSetProp('--hdp-card-padding', state.padding + 'px');
 
     // Apply density CSS variables
     var densityMap = {
@@ -1232,14 +1358,14 @@ export function generateThemeStudioJS(): string {
       spacious: { gap: 20, padding: 24, rowHeight: 112, entityPadding: 18 }
     };
     var dp = densityMap[state.density] || densityMap.standard;
-    root.style.setProperty('--hdp-density', state.density);
-    root.style.setProperty('--hdp-density-gap', dp.gap + 'px');
-    root.style.setProperty('--hdp-density-padding', dp.padding + 'px');
-    root.style.setProperty('--hdp-density-row-height', dp.rowHeight + 'px');
-    root.style.setProperty('--hdp-density-entity-padding', dp.entityPadding + 'px');
+    tsSetProp('--hdp-density', state.density);
+    tsSetProp('--hdp-density-gap', dp.gap + 'px');
+    tsSetProp('--hdp-density-padding', dp.padding + 'px');
+    tsSetProp('--hdp-density-row-height', dp.rowHeight + 'px');
+    tsSetProp('--hdp-density-entity-padding', dp.entityPadding + 'px');
 
     // Update preview card skins (both fallback sample cards and real content)
-    var previewContainer = document.getElementById('ts-preview-grid');
+    var previewContainer = tsById('ts-preview-grid');
     if (previewContainer) {
       previewContainer.querySelectorAll('.hdp-card').forEach(function(card) {
         card.className = card.className.replace(/hdp-card--\\S+/g, '').trim();
@@ -1249,28 +1375,28 @@ export function generateThemeStudioJS(): string {
     }
 
     // Update slider value displays
-    var rEl = document.getElementById('ts-radius-val');
-    var gEl = document.getElementById('ts-gap-val');
-    var pEl = document.getElementById('ts-padding-val');
+    var rEl = tsById('ts-radius-val');
+    var gEl = tsById('ts-gap-val');
+    var pEl = tsById('ts-padding-val');
     if (rEl) rEl.textContent = state.radius + 'px';
     if (gEl) gEl.textContent = state.gap + 'px';
     if (pEl) pEl.textContent = state.padding + 'px';
 
     // Update skin buttons
-    document.querySelectorAll('.ts-skin-btn').forEach(function(btn) {
+    tsQueryAll('.ts-skin-btn').forEach(function(btn) {
       var skin = btn.getAttribute('data-skin');
       btn.className = 'ts-skin-btn' + (state.skin === skin ? ' ts-skin-btn--active' : '');
     });
 
     // Update mode buttons
-    document.querySelectorAll('.ts-mode-btn').forEach(function(btn) {
+    tsQueryAll('.ts-mode-btn').forEach(function(btn) {
       var m = btn.getAttribute('data-mode');
       btn.className = 'ts-mode-btn' + (state.mode === m ? ' ts-mode-btn--active' : '');
     });
   }
 
   // ── Mood Preset Selection ──
-  document.querySelectorAll('.ts-mood-btn').forEach(function(btn) {
+  tsQueryAll('.ts-mood-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
       var moodId = this.getAttribute('data-mood');
       var mood = window.HDP_Palette.MOOD_PRESETS.find(function(m){ return m.id === moodId; });
@@ -1279,10 +1405,11 @@ export function generateThemeStudioJS(): string {
       state.seed = mood.seed;
       state.skin = sanitizeSkin(mood.card_skin);
       state.radius = mood.radius;
+      if (mood.id === 'abyss' || mood.id === 'neon') state.mode = 'dark';
       state.hsv = hexToHsv(state.seed);
 
       // Update density slider values to match mood
-      var slider = document.getElementById('ts-radius-slider');
+      var slider = tsById('ts-radius-slider');
       if (slider) slider.value = state.radius;
 
       drawWheel();
@@ -1292,7 +1419,7 @@ export function generateThemeStudioJS(): string {
   });
 
   // ── Skin Selection ──
-  document.querySelectorAll('.ts-skin-btn').forEach(function(btn) {
+  tsQueryAll('.ts-skin-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
       state.skin = sanitizeSkin(this.getAttribute('data-skin'));
       applyRealTime();
@@ -1300,20 +1427,20 @@ export function generateThemeStudioJS(): string {
   });
 
   // ── Density Selection ──
-  document.querySelectorAll('.ts-density-btn').forEach(function(btn) {
+  tsQueryAll('.ts-density-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
       var density = this.getAttribute('data-density');
       state.density = density;
       if (density === 'compact') { state.gap = 8; state.padding = 12; }
-      else if (density === 'standard') { state.gap = 12; state.padding = 18; }
+      else if (density === 'standard') { state.gap = 14; state.padding = 18; }
       else if (density === 'spacious') { state.gap = 20; state.padding = 24; }
       // Update sliders
-      var gs = document.getElementById('ts-gap-slider');
-      var ps = document.getElementById('ts-padding-slider');
+      var gs = tsById('ts-gap-slider');
+      var ps = tsById('ts-padding-slider');
       if (gs) gs.value = state.gap;
       if (ps) ps.value = state.padding;
       // Update active state
-      document.querySelectorAll('.ts-density-btn').forEach(function(b) {
+      tsQueryAll('.ts-density-btn').forEach(function(b) {
         b.className = 'ts-density-btn' + (b.getAttribute('data-density') === density ? ' ts-density-btn--active' : '');
       });
       applyRealTime();
@@ -1321,27 +1448,27 @@ export function generateThemeStudioJS(): string {
   });
 
   // ── Sliders ──
-  var radiusSlider = document.getElementById('ts-radius-slider');
+  var radiusSlider = tsById('ts-radius-slider');
   if (radiusSlider) {
     radiusSlider.addEventListener('input', function() {
       state.radius = Number(this.value);
       applyRealTime();
     });
   }
-  var gapSlider = document.getElementById('ts-gap-slider');
+  var gapSlider = tsById('ts-gap-slider');
   if (gapSlider) {
     gapSlider.addEventListener('input', function() {
       state.gap = Number(this.value);
       // Update density active state
       var density = state.gap <= 8 ? 'compact' : (state.gap >= 20 ? 'spacious' : 'standard');
       state.density = density;
-      document.querySelectorAll('.ts-density-btn').forEach(function(b) {
+      tsQueryAll('.ts-density-btn').forEach(function(b) {
         b.className = 'ts-density-btn' + (b.getAttribute('data-density') === density ? ' ts-density-btn--active' : '');
       });
       applyRealTime();
     });
   }
-  var paddingSlider = document.getElementById('ts-padding-slider');
+  var paddingSlider = tsById('ts-padding-slider');
   if (paddingSlider) {
     paddingSlider.addEventListener('input', function() {
       state.padding = Number(this.value);
@@ -1349,8 +1476,44 @@ export function generateThemeStudioJS(): string {
     });
   }
 
+  // ── Editable Hex Input & Preview Viewport Toggle ──
+  var hexInputEl = tsById('ts-color-hex');
+  if (hexInputEl) {
+    var applyHexValue = function() {
+      var raw = String(hexInputEl.value || '').trim();
+      if (raw && raw.charAt(0) !== '#') raw = '#' + raw;
+      if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+        raw = '#' + raw[1] + raw[1] + raw[2] + raw[2] + raw[3] + raw[3];
+      }
+      if (!/^#[0-9a-fA-F]{6}$/.test(raw)) return;
+      state.seed = raw.toUpperCase();
+      state.mood = 'custom';
+      state.hsv = hexToHsv(state.seed);
+      drawWheel();
+      var swatch = tsById('ts-color-swatch');
+      if (swatch) swatch.style.background = state.seed;
+      tsQueryAll('.ts-mood-btn').forEach(function(btn) { btn.className = 'ts-mood-btn'; });
+      applyRealTime();
+    };
+    hexInputEl.addEventListener('input', applyHexValue);
+    hexInputEl.addEventListener('change', function() {
+      applyHexValue();
+      updateColorDisplay();
+    });
+  }
+  tsQueryAll('.ts-vp-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var vp = this.getAttribute('data-ts-vp') || 'desktop';
+      tsQueryAll('.ts-vp-btn').forEach(function(b) {
+        b.classList.toggle('ts-vp-btn--active', b.getAttribute('data-ts-vp') === vp);
+      });
+      var previewBox = tsById('ts-preview-grid');
+      if (previewBox) previewBox.setAttribute('data-preview-vp', vp);
+    });
+  });
+
   // ── Mode Toggle ──
-  document.querySelectorAll('.ts-mode-btn').forEach(function(btn) {
+  tsQueryAll('.ts-mode-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
       state.mode = this.getAttribute('data-mode');
       applyRealTime();
@@ -1399,12 +1562,12 @@ export function generateThemeStudioJS(): string {
   }
 
   // Export dialog
-  var codeDialog = document.getElementById('ts-code-dialog');
-  var codeBackdrop = document.getElementById('ts-code-backdrop');
-  var codeTitle = document.getElementById('ts-code-dialog-title');
-  var codeTextarea = document.getElementById('ts-code-textarea');
-  var codeApplyBtn = document.getElementById('ts-code-apply-btn');
-  var codeCopyBtn = document.getElementById('ts-code-copy-btn');
+  var codeDialog = tsById('ts-code-dialog');
+  var codeBackdrop = tsById('ts-code-backdrop');
+  var codeTitle = tsById('ts-code-dialog-title');
+  var codeTextarea = tsById('ts-code-textarea');
+  var codeApplyBtn = tsById('ts-code-apply-btn');
+  var codeCopyBtn = tsById('ts-code-copy-btn');
 
   function openExportDialog() {
     if (codeTitle) codeTitle.textContent = '导出主题码';
@@ -1437,7 +1600,8 @@ export function generateThemeStudioJS(): string {
     var code = codeTextarea ? codeTextarea.value : '';
     var config = decodeTheme(code);
     if (!config) {
-      alert('无效的主题码，请检查格式');
+      if (typeof hdpShowToast === 'function') hdpShowToast('无效的主题码，请检查是否以 HDP-THEME-v1: 开头', 'error');
+      else if (typeof alert === 'function') alert('无效的主题码，请检查格式');
       return;
     }
     // Apply decoded config
@@ -1451,14 +1615,14 @@ export function generateThemeStudioJS(): string {
     if (config.mode) state.mode = config.mode;
 
     // Sync UI
-    var rs = document.getElementById('ts-radius-slider');
+    var rs = tsById('ts-radius-slider');
     if (rs) rs.value = state.radius;
-    var gs = document.getElementById('ts-gap-slider');
+    var gs = tsById('ts-gap-slider');
     if (gs) gs.value = state.gap;
-    var ps = document.getElementById('ts-padding-slider');
+    var ps = tsById('ts-padding-slider');
     if (ps) ps.value = state.padding;
 
-    document.querySelectorAll('.ts-density-btn').forEach(function(b) {
+    tsQueryAll('.ts-density-btn').forEach(function(b) {
       b.className = 'ts-density-btn' + (b.getAttribute('data-density') === state.density ? ' ts-density-btn--active' : '');
     });
 
@@ -1468,25 +1632,40 @@ export function generateThemeStudioJS(): string {
     closeCodeDialog();
   }
 
-  var exportBtn = document.getElementById('ts-export-btn');
+  var exportBtn = tsById('ts-export-btn');
   if (exportBtn) exportBtn.addEventListener('click', openExportDialog);
-  var importBtn = document.getElementById('ts-import-btn');
+  var importBtn = tsById('ts-import-btn');
   if (importBtn) importBtn.addEventListener('click', openImportDialog);
-  var codeCloseBtn = document.getElementById('ts-code-close-btn');
+  var codeCloseBtn = tsById('ts-code-close-btn');
   if (codeCloseBtn) codeCloseBtn.addEventListener('click', closeCodeDialog);
   if (codeBackdrop) codeBackdrop.addEventListener('click', closeCodeDialog);
   if (codeApplyBtn) codeApplyBtn.addEventListener('click', applyThemeCode);
   if (codeCopyBtn) codeCopyBtn.addEventListener('click', function() {
-    if (codeTextarea) codeTextarea.select();
-    try { document.execCommand('copy'); } catch(e) {}
-    if (codeCopyBtn) codeCopyBtn.textContent = '已复制';
-    setTimeout(function() { if (codeCopyBtn) codeCopyBtn.textContent = '复制'; }, 1500);
+    var text = codeTextarea ? codeTextarea.value : '';
+    var markCopied = function() {
+      if (codeCopyBtn) codeCopyBtn.textContent = '已复制';
+      if (typeof hdpShowToast === 'function') hdpShowToast('主题码已复制', 'success');
+      setTimeout(function() { if (codeCopyBtn) codeCopyBtn.textContent = '复制'; }, 1500);
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(markCopied).catch(function() {
+        if (codeTextarea) codeTextarea.select();
+        try { document.execCommand('copy'); } catch(e) {}
+        markCopied();
+      });
+    } else {
+      if (codeTextarea) codeTextarea.select();
+      try { document.execCommand('copy'); } catch(e) {}
+      markCopied();
+    }
   });
 
   // ── Save ──
-  var saveBtn = document.getElementById('ts-save-btn');
+  var saveBtn = tsById('ts-save-btn');
   if (saveBtn) saveBtn.addEventListener('click', function() {
     var cfg = Object.assign({}, readCurrentVisualConfig());
+    delete cfg.theme_id;
+    delete cfg.colors;
     cfg.seed_color = state.seed;
     cfg.mood_preset = state.mood || 'custom';
     cfg.card_style = sanitizeSkin(state.skin);
@@ -1500,7 +1679,7 @@ export function generateThemeStudioJS(): string {
 
     // Generate and save palette colors
     var resolvedMode = state.mode === 'auto' ? (window.HDP_Palette.shouldUseDarkMode() ? 'dark' : 'light') : state.mode;
-    var palette = window.HDP_Palette.generate(state.seed, resolvedMode);
+    var palette = window.HDP_Palette.generate(tsEffectiveSeed(), resolvedMode);
     cfg.primary = palette.primary;
     cfg.page_bg = palette.page_bg;
     cfg.card_bg = palette.card_bg;
@@ -1518,61 +1697,127 @@ export function generateThemeStudioJS(): string {
   });
 
   // ── Reset ──
-  var resetBtn = document.getElementById('ts-reset-btn');
+  var resetBtn = tsById('ts-reset-btn');
   if (resetBtn) resetBtn.addEventListener('click', function() {
+    var doReset = function() {
+      clearVisualConfig().then(function() {
+        closeStudio(true);
+        if (typeof hdpShowToast === 'function') hdpShowToast('主题重置已暂存，点击保存并应用后生效', 'success');
+      }).catch(function() {
+        closeStudio();
+        if (typeof hdpShowToast === 'function') hdpShowToast('主题重置暂存失败', 'error');
+      });
+      // Remove palette override style
+      var existing = document.getElementById('hdp-palette-override');
+      if (existing) existing.remove();
+      tsRemoveShadowPalette();
+    };
+    if (typeof window.hdpOpenDialog === 'function' && window.hdpOpenDialog({
+      kind: 'confirm',
+      title: '重置默认主题',
+      message: '确定重置为默认主题吗？所有视觉设置将被清除。',
+      confirmText: '确认重置',
+      danger: true,
+      onConfirm: doReset
+    })) return;
     if (!confirm('确定重置为默认主题吗？所有视觉设置将被清除。')) return;
-    clearVisualConfig().then(function() {
-      closeStudio();
-      if (typeof hdpShowToast === 'function') hdpShowToast('主题重置已暂存，点击保存并应用后生效', 'success');
+    doReset();
+  });
+
+  // ── Save & Apply Immediately ──
+  var applyNowBtn = tsById('ts-apply-now-btn');
+  if (applyNowBtn) applyNowBtn.addEventListener('click', function() {
+    var cfg = Object.assign({}, readCurrentVisualConfig());
+    delete cfg.theme_id;
+    delete cfg.colors;
+    cfg.seed_color = state.seed;
+    cfg.mood_preset = state.mood || 'custom';
+    cfg.card_style = sanitizeSkin(state.skin);
+    cfg.border_radius = state.radius;
+    cfg.card_gap = state.gap;
+    cfg.card_padding = state.padding;
+    cfg.theme_mode = state.mode;
+    cfg.theme = state.mode === 'dark' ? 'dark' : state.mode === 'light' ? 'light' : 'auto';
+    cfg.auto_dark = state.mode === 'auto';
+    cfg.layout_density = state.density;
+    var resolvedMode = state.mode === 'auto' ? (window.HDP_Palette.shouldUseDarkMode() ? 'dark' : 'light') : state.mode;
+    var palette = window.HDP_Palette.generate(tsEffectiveSeed(), resolvedMode);
+    cfg.primary = palette.primary;
+    cfg.page_bg = palette.page_bg;
+    cfg.card_bg = palette.card_bg;
+    cfg.text_primary = palette.text_primary;
+    cfg.text_secondary = palette.text_secondary;
+    cfg.border = palette.border;
+    saveVisualConfig(cfg).then(function() {
+      studioDirty = false;
+      closeStudio(true);
+      if (typeof window.hdpCommitSettings === 'function') {
+        window.hdpCommitSettings();
+      } else if (typeof hdpShowToast === 'function') {
+        hdpShowToast('主题已保存并应用', 'success');
+      }
     }).catch(function() {
-      closeStudio();
-      if (typeof hdpShowToast === 'function') hdpShowToast('主题重置暂存失败', 'error');
+      if (typeof hdpShowToast === 'function') hdpShowToast('主题保存失败', 'error');
     });
-    // Remove palette override style
-    var existing = document.getElementById('hdp-palette-override');
-    if (existing) existing.remove();
   });
 
   // ── Open / Close ──
   function openStudio() {
     var currentPalette = document.getElementById('hdp-palette-override');
     studioPaletteSnapshot = currentPalette ? currentPalette.textContent : null;
+    studioVarSnapshot = {};
+    var trackedProps = ['--hdp-radius', '--hdp-card-gap', '--hdp-card-padding', '--hdp-density', '--hdp-density-gap', '--hdp-density-padding', '--hdp-density-row-height', '--hdp-density-entity-padding'];
+    for (var vi = 0; vi < trackedProps.length; vi++) {
+      studioVarSnapshot[trackedProps[vi]] = document.documentElement.style.getPropertyValue(trackedProps[vi]);
+    }
     loadState();
     // Sync UI controls
-    var rs = document.getElementById('ts-radius-slider');
+    var rs = tsById('ts-radius-slider');
     if (rs) rs.value = state.radius;
-    var gs = document.getElementById('ts-gap-slider');
+    var gs = tsById('ts-gap-slider');
     if (gs) gs.value = state.gap;
-    var ps = document.getElementById('ts-padding-slider');
+    var ps = tsById('ts-padding-slider');
     if (ps) ps.value = state.padding;
 
     // Update density active state
-    document.querySelectorAll('.ts-density-btn').forEach(function(b) {
+    tsQueryAll('.ts-density-btn').forEach(function(b) {
       b.className = 'ts-density-btn' + (b.getAttribute('data-density') === state.density ? ' ts-density-btn--active' : '');
     });
 
     drawWheel();
     updateColorDisplay();
     applyRealTime();
+    studioDirty = false;
     overlay.classList.add('hdp-studio-overlay--open');
   }
 
   function closeStudio() {
     var keepApplied = arguments[0] === true;
+    studioDirty = false;
     if (!overlay.classList.contains('hdp-studio-overlay--open') && studioPaletteSnapshot === null) return;
     overlay.classList.remove('hdp-studio-overlay--open');
     if (keepApplied) {
       studioPaletteSnapshot = null;
+      studioVarSnapshot = null;
       return;
     }
     // Replace the live preview with the palette captured before opening.
     var existing = document.getElementById('hdp-palette-override');
     if (existing) existing.remove();
+    tsRemoveShadowPalette();
     if (studioPaletteSnapshot !== null) {
       var restoredPalette = document.createElement('style');
       restoredPalette.id = 'hdp-palette-override';
       restoredPalette.textContent = studioPaletteSnapshot;
       document.head.appendChild(restoredPalette);
+      var hdpRoot = typeof window.hdpGetRoot === 'function' ? window.hdpGetRoot() : null;
+      var rootNode = hdpRoot && hdpRoot.getRootNode ? hdpRoot.getRootNode() : null;
+      if (rootNode && rootNode !== document && rootNode.appendChild) {
+        var restoredShadow = document.createElement('style');
+        restoredShadow.id = 'hdp-palette-override';
+        restoredShadow.textContent = studioPaletteSnapshot;
+        rootNode.appendChild(restoredShadow);
+      }
     }
     studioPaletteSnapshot = null;
     // Reset inline CSS variable overrides
@@ -1584,14 +1829,38 @@ export function generateThemeStudioJS(): string {
     document.documentElement.style.removeProperty('--hdp-density-padding');
     document.documentElement.style.removeProperty('--hdp-density-row-height');
     document.documentElement.style.removeProperty('--hdp-density-entity-padding');
+    var propsToRestore = ['--hdp-radius', '--hdp-card-gap', '--hdp-card-padding', '--hdp-density', '--hdp-density-gap', '--hdp-density-padding', '--hdp-density-row-height', '--hdp-density-entity-padding'];
+    for (var pi = 0; pi < propsToRestore.length; pi++) {
+      var prop = propsToRestore[pi];
+      var prevVal = studioVarSnapshot && studioVarSnapshot[prop];
+      if (prevVal) tsSetProp(prop, prevVal);
+      else tsRemoveProp(prop);
+    }
+    studioVarSnapshot = null;
   }
 
   // Expose globally
   window.hdpOpenStudio = openStudio;
+  window.hdpOpenThemeStudio = openStudio;
   window.hdpCloseStudio = closeStudio;
 
-  var closeBtn = document.getElementById('ts-close-btn');
-  if (closeBtn) closeBtn.addEventListener('click', closeStudio);
+  function requestCloseStudio() {
+    if (studioDirty && typeof window.hdpOpenDialog === 'function') {
+      if (window.hdpOpenDialog({
+        kind: 'confirm',
+        title: '放弃未保存的主题调整？',
+        message: '关闭后将还原打开工作室前的主题样式，是否放弃当前改动？',
+        confirmText: '放弃并关闭',
+        cancelText: '继续编辑',
+        danger: true,
+        onConfirm: function() { closeStudio(false); }
+      })) return;
+    }
+    closeStudio(false);
+  }
+
+  var closeBtn = tsById('ts-close-btn');
+  if (closeBtn) closeBtn.addEventListener('click', requestCloseStudio);
 
   // ESC to close
   document.addEventListener('keydown', function(e) {
@@ -1599,7 +1868,7 @@ export function generateThemeStudioJS(): string {
       if (codeDialog && codeDialog.classList.contains('ts-code-dialog--open')) {
         closeCodeDialog();
       } else {
-        closeStudio();
+        requestCloseStudio();
       }
     }
   });

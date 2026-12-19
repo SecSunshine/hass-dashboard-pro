@@ -243,4 +243,36 @@ describe('share code', () => {
 
     expect(imported.hdp_config?.home?.favorite_entities).toEqual(['light.kitchen_ceiling']);
   });
+
+  it('preserves per-view freeform layouts under cards.layout.views on import', () => {
+    const imported = importShareBundle({
+      schema: 'hass-dashboard-pro.share.v1',
+      version: 1,
+      exported_at: '2026-07-02T00:00:00.000Z',
+      hdp_config: {
+        cards: {
+          layout: {
+            mode: 'grid',
+            views: {
+              living: { mode: 'freeform', canvas_width: 1120, tablet_canvas_width: 720 },
+              bad: { mode: 'invalid', canvas_width: 100 },
+            },
+          },
+          slots: {
+            'area.living.domain.light': {
+              freeform: { desktop: { x: 16, y: 120, width: 420, height: 220 } },
+            },
+          },
+        },
+      } as any,
+      source_entities: [],
+    }, hass);
+
+    expect(imported.hdp_config?.cards?.layout?.views).toEqual({
+      living: { mode: 'freeform', canvas_width: 1120, tablet_canvas_width: 720 },
+    });
+    expect(imported.hdp_config?.cards?.slots?.['area.living.domain.light']?.freeform?.desktop).toEqual({
+      x: 16, y: 120, width: 420, height: 220,
+    });
+  });
 });

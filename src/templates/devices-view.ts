@@ -78,9 +78,6 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
       index + 1,
     );
   });
-  const sectionsHTML = sortSlottedCards(slottedSections)
-    .map(section => bentoWrap(section.html, section.size))
-    .join('');
   const chipsSlot = resolveSlottedCard(
     config,
     'devices.chips',
@@ -88,16 +85,36 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     resolveCardSize('devices_chips', 'wide', cs),
     0,
   );
+  const orderedBlocks = sortSlottedCards(slottedSections.length > 0 ? [chipsSlot, ...slottedSections] : [chipsSlot]);
+  const hasVisibleSections = slottedSections.some(section => !section.hidden);
+  const blocksHTML = orderedBlocks
+    .map(block => bentoWrap(block.html, block.size, block.gridSpan, block.slotId, block.freeform))
+    .join('');
+  const emptyFallbackHTML = hasVisibleSections
+    ? ''
+    : bentoWrap('<div class="dv-empty">暂无设备</div>', resolveCardSize('devices_empty', 'wide', cs));
+
+  const totalAll = allEntities.length;
+  const totalActive = allEntities.filter(e => isEntityOn(e.state, e.domain)).length;
+  const totalUnavailable = allEntities.filter(e => isUnavailable(e.state)).length;
+  const uniqueAreas = Array.from(new Set(allEntities.map(e => e.area_name).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const areaSelectHTML = uniqueAreas.length > 1
+    ? `<select class="dv-area-select" data-device-area-filter="true" aria-label="按区域筛选">
+        <option value="">全部区域</option>
+        ${uniqueAreas.map(area => `<option value="${escapeAttribute(area)}">${escapeHTML(area)}</option>`).join('')}
+      </select>`
+    : '';
 
   const toolbarHTML = allEntities.length > 0
     ? `<div class="dv-toolbar">
-        <input type="search" class="dv-search-input" data-device-search="true" placeholder="搜索设备名称、实体 ID 或区域..." aria-label="搜索设备" />
+        <input type="search" class="dv-search-input" data-device-search="true" placeholder="搜索设备名称、实体 ID 或区域... (Esc 清空)" aria-label="搜索设备" />
+        ${areaSelectHTML}
         <div class="dv-filter-group" role="group" aria-label="设备状态筛选">
-          <button type="button" class="dv-filter-btn dv-filter-btn--active" data-device-filter="all" aria-pressed="true">全部</button>
-          <button type="button" class="dv-filter-btn" data-device-filter="active" aria-pressed="false">运行中</button>
-          <button type="button" class="dv-filter-btn" data-device-filter="unavailable" aria-pressed="false">不可用</button>
+          <button type="button" class="dv-filter-btn dv-filter-btn--active" data-device-filter="all" aria-pressed="true">全部 (${totalAll})</button>
+          <button type="button" class="dv-filter-btn" data-device-filter="active" aria-pressed="false">运行中 (${totalActive})</button>
+          <button type="button" class="dv-filter-btn" data-device-filter="unavailable" aria-pressed="false">不可用 (${totalUnavailable})</button>
         </div>
-        <button type="button" class="dv-filter-btn" data-device-expand-all="false" aria-pressed="false">全部展开</button>
+        <button type="button" class="dv-filter-btn dv-expand-btn" data-device-expand-all="false" aria-pressed="false">全部展开</button>
       </div>`
     : '';
 
@@ -108,52 +125,82 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
   .dv-search-input {
     flex: 1 1 220px;
     min-width: 0;
     min-height: 38px;
-    padding: 0 12px;
-    border-radius: var(--hdp-radius-sm, 8px);
+    padding: 0 14px;
+    border-radius: var(--hdp-radius-pill, 20px);
     border: 1px solid var(--hdp-border);
     background: var(--hdp-surface-card, var(--hdp-card-bg));
     color: var(--hdp-text);
     font: inherit;
     font-size: 13px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
   }
-  .dv-search-input:focus-visible {
-    outline: 2px solid var(--hdp-primary);
-    outline-offset: 2px;
+  .dv-search-input:focus-visible,
+  .dv-area-select:focus-visible {
+    outline: none;
+    border-color: var(--hdp-primary);
+    box-shadow: 0 0 0 3px var(--hdp-primary-light);
   }
-  .dv-filter-group {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .dv-filter-btn {
-    appearance: none;
-    min-height: 36px;
+  .dv-area-select {
+    min-height: 38px;
     padding: 0 12px;
     border-radius: var(--hdp-radius-pill, 20px);
     border: 1px solid var(--hdp-border);
     background: var(--hdp-surface-card, var(--hdp-card-bg));
-    color: var(--hdp-text-secondary);
+    color: var(--hdp-text);
     font: inherit;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s ease;
+    max-width: 170px;
+  }
+  .dv-filter-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-border);
+    background: var(--hdp-surface-muted, var(--hdp-divider));
+    flex-wrap: wrap;
+  }
+  .dv-filter-btn {
+    appearance: none;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hdp-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .dv-expand-btn {
+    min-height: 38px;
+    border-color: var(--hdp-border);
+    background: var(--hdp-surface-card, var(--hdp-card-bg));
   }
   .dv-filter-btn:hover {
-    border-color: var(--hdp-primary);
     color: var(--hdp-primary);
+  }
+  .dv-expand-btn:hover {
+    border-color: var(--hdp-primary);
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
   }
   .dv-filter-btn--active {
     background: var(--hdp-primary);
     border-color: var(--hdp-primary);
     color: var(--hdp-text-inverse, #fff);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--hdp-primary) 30%, transparent);
   }
   .dv-filter-btn--active:hover {
     color: var(--hdp-text-inverse, #fff);
@@ -164,6 +211,24 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     padding: 36px 16px;
     color: var(--hdp-text-secondary);
     font-size: 13px;
+  }
+  .dv-filter-reset-btn {
+    appearance: none;
+    margin-top: 12px;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--hdp-radius-pill, 20px);
+    border: 1px solid var(--hdp-primary);
+    background: var(--hdp-primary-light);
+    color: var(--hdp-primary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .dv-filter-reset-btn:hover {
+    background: var(--hdp-primary);
+    color: var(--hdp-text-inverse, #fff);
   }
   .dv-chips {
     display: flex;
@@ -211,6 +276,11 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     border-color: var(--hdp-primary);
     background: var(--hdp-surface-raised, var(--hdp-card-bg));
   }
+  .dv-chip--active {
+    border-color: var(--hdp-primary);
+    background: var(--hdp-primary-light);
+    color: var(--hdp-primary);
+  }
   .dv-chip-label {
     font-weight: 600;
     flex: 0 0 auto;
@@ -221,6 +291,7 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     flex: 0 0 auto;
     font-size: 11px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     padding: 2px 7px;
     border-radius: var(--hdp-radius-pill, 20px);
     background: var(--hdp-primary-light, rgba(79,110,247,0.1));
@@ -249,15 +320,22 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 4px;
+    padding: 6px 8px;
+    border-radius: var(--hdp-radius-sm, 8px);
+    transition: background 0.16s ease;
+  }
+  .dv-section-hdr:hover {
+    background: var(--hdp-surface-muted, var(--hdp-divider));
   }
   .dv-section[open] .dv-section-hdr { margin-bottom: 10px; }
   .dv-section-chevron {
     width: 28px;
     height: 28px;
     margin-left: auto;
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
     border-radius: var(--hdp-radius-sm, 8px);
     color: var(--hdp-text-secondary);
     background: var(--hdp-control-bg, var(--hdp-card-bg));
@@ -325,9 +403,9 @@ export function buildDevicesHTML(hass: Hass, config: StrategyConfig, tokens?: Re
   ${getDomainCardCSS()}
 </style>
 ${toolbarHTML}
-${chipsSlot.hidden ? '' : bentoWrap(chipsSlot.html, chipsSlot.size)}
-${sectionsHTML || bentoWrap('<div class="dv-empty">暂无设备</div>', resolveCardSize('devices_empty', 'wide', cs))}
-<div class="dv-filter-empty" data-device-filter-empty>没有匹配的设备，请尝试调整搜索词或状态筛选</div>`;
+${blocksHTML}
+${emptyFallbackHTML}
+<div class="dv-filter-empty" data-device-filter-empty><div>没有匹配的设备，请尝试调整搜索词或筛选条件</div><button type="button" class="dv-filter-reset-btn" data-device-reset-filters="true">重置筛选</button></div>`;
 }
 
 /**
@@ -344,6 +422,22 @@ window.hdpScrollToDomain = function(domain) {
     el = byId('dv-domain-' + targetDomain.split('.')[0]);
   }
   if (el) {
+    var devView = el.closest ? el.closest('.hdp-view') : null;
+    if (devView && devView.querySelectorAll) {
+      var chips = devView.querySelectorAll('.dv-chip[data-domain]');
+      for (var c = 0; c < chips.length; c++) {
+        chips[c].classList.toggle('dv-chip--active', chips[c].getAttribute('data-domain') === targetDomain);
+      }
+    }
+    var wrapper = el.closest ? el.closest('.hdp-bento') : null;
+    if (wrapper && wrapper.style && wrapper.style.display === 'none') {
+      var search = devView && devView.querySelector ? devView.querySelector('[data-device-search]') : null;
+      if (search) search.value = '';
+      var areaSel = devView && devView.querySelector ? devView.querySelector('[data-device-area-filter]') : null;
+      if (areaSel) areaSel.value = '';
+      var allBtn = devView && devView.querySelector ? devView.querySelector('[data-device-filter="all"]') : null;
+      if (allBtn && allBtn.click) allBtn.click();
+    }
     if (String(el.tagName || '').toLowerCase() === 'details') el.open = true;
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -384,7 +478,7 @@ window.hdpShowDeviceDomain = function(domain) {
     }
     var stateEl = slot.querySelector ? slot.querySelector('.dvc-state, .ec-state') : null;
     var text = stateEl ? String(stateEl.textContent || '') : '';
-    return text.indexOf('不可用') !== -1 || text.indexOf('未知') !== -1 || text.indexOf('unavailable') !== -1;
+    return text.indexOf('不可用') !== -1 || text.indexOf('未知') !== -1 || text.indexOf('unavailable') !== -1 || text.indexOf('unknown') !== -1;
   }
 
   function matchesQuery(slot, query) {
@@ -395,6 +489,16 @@ window.hdpShowDeviceDomain = function(domain) {
     return text.indexOf(query) !== -1;
   }
 
+  function matchesArea(slot, areaFilter) {
+    if (!areaFilter) return true;
+    var areaEl = slot.querySelector ? slot.querySelector('.dvc-area') : null;
+    if (areaEl) return String(areaEl.textContent || '').trim() === areaFilter;
+    var entityEl = slot.querySelector ? slot.querySelector('[data-entity]') : null;
+    var attrArea = entityEl && entityEl.getAttribute ? entityEl.getAttribute('data-entity-area') : '';
+    if (attrArea) return attrArea === areaFilter;
+    return String(slot.textContent || '').indexOf(areaFilter) !== -1;
+  }
+
   window.hdpApplyDeviceFilters = function(viewEl) {
     var scope = viewEl
       || (typeof window.hdpQuery === 'function' ? window.hdpQuery('.hdp-view[data-view="devices"]') : null)
@@ -402,9 +506,11 @@ window.hdpShowDeviceDomain = function(domain) {
     if (!scope || !scope.querySelectorAll) return;
     var searchInput = scope.querySelector('[data-device-search]');
     var query = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
+    var areaSelect = scope.querySelector('[data-device-area-filter]');
+    var areaFilter = areaSelect ? String(areaSelect.value || '').trim() : '';
     var activeFilterBtn = scope.querySelector('[data-device-filter].dv-filter-btn--active');
     var mode = activeFilterBtn ? (activeFilterBtn.getAttribute('data-device-filter') || 'all') : 'all';
-    var filtering = !!query || mode !== 'all';
+    var filtering = !!query || !!areaFilter || mode !== 'all';
     var sections = scope.querySelectorAll('.dv-section');
     var visibleSections = 0;
 
@@ -414,7 +520,7 @@ window.hdpShowDeviceDomain = function(domain) {
       var visibleCards = 0;
       for (var j = 0; j < slots.length; j++) {
         var slot = slots[j];
-        var ok = matchesQuery(slot, query);
+        var ok = matchesQuery(slot, query) && matchesArea(slot, areaFilter);
         if (ok && mode === 'active') ok = isSlotActive(slot);
         if (ok && mode === 'unavailable') ok = isSlotUnavailable(slot);
         slot.style.display = ok ? '' : 'none';
@@ -437,32 +543,55 @@ window.hdpShowDeviceDomain = function(domain) {
     if (emptyEl) emptyEl.style.display = filtering && visibleSections === 0 ? 'block' : 'none';
   };
 
-  window.hdpApplyAreaSearch = function(input) {
-    if (!input || !input.closest) return;
-    var areaView = input.closest('.hdp-view');
+  window.hdpApplyAreaFilters = function(areaView) {
     if (!areaView || !areaView.querySelectorAll) return;
-    var query = String(input.value || '').trim().toLowerCase();
+    var input = areaView.querySelector('[data-area-search]');
+    var query = input ? String(input.value || '').trim().toLowerCase() : '';
+    var activeBtn = areaView.querySelector('[data-area-filter-active]');
+    var onlyActive = !!(activeBtn && activeBtn.getAttribute('data-area-filter-active') === 'true');
+    var filtering = !!query || onlyActive;
     var sections = areaView.querySelectorAll('.ds-section');
     if (sections.length) {
+      var visibleTotal = 0;
       for (var i = 0; i < sections.length; i++) {
         var sec = sections[i];
         var slots = sec.querySelectorAll('.ds-grid > .hdp-card-slot');
         var visible = 0;
         for (var j = 0; j < slots.length; j++) {
-          var ok = matchesQuery(slots[j], query);
+          var ok = matchesQuery(slots[j], query) && (!onlyActive || isSlotActive(slots[j]));
           slots[j].style.display = ok ? '' : 'none';
           if (ok) visible += 1;
         }
-        var wrapper = sec.closest ? sec.closest('.hdp-bento') : sec;
-        wrapper.style.display = (!query || visible > 0) ? '' : 'none';
-        if (query && visible > 0) sec.open = true;
+        var wrapper = (sec.closest ? sec.closest('.hdp-bento') : null) || sec;
+        wrapper.style.display = (!filtering || visible > 0) ? '' : 'none';
+        if (filtering && visible > 0) sec.open = true;
+        visibleTotal += visible;
+      }
+      var areaEmpty = areaView.querySelector('[data-area-search-empty]');
+      if (!areaEmpty && filtering && visibleTotal === 0) {
+        areaEmpty = document.createElement('div');
+        areaEmpty.className = 'dv-filter-empty';
+        areaEmpty.setAttribute('data-area-search-empty', 'true');
+        areaEmpty.textContent = onlyActive ? '当前没有运行中的设备' : '没有找到匹配的设备';
+        var content = areaView.querySelector('.hdp-area-content') || areaView;
+        content.appendChild(areaEmpty);
+      }
+      if (areaEmpty) {
+        areaEmpty.textContent = onlyActive && !query ? '当前没有运行中的设备' : '没有找到匹配的设备';
+        areaEmpty.style.display = (filtering && visibleTotal === 0) ? 'block' : 'none';
       }
       return;
     }
     var flatSlots = areaView.querySelectorAll('.eg > .hdp-card-slot');
     for (var k = 0; k < flatSlots.length; k++) {
-      flatSlots[k].style.display = matchesQuery(flatSlots[k], query) ? '' : 'none';
+      var flatOk = matchesQuery(flatSlots[k], query) && (!onlyActive || isSlotActive(flatSlots[k]));
+      flatSlots[k].style.display = flatOk ? '' : 'none';
     }
+  };
+
+  window.hdpApplyAreaSearch = function(input) {
+    if (!input || !input.closest) return;
+    window.hdpApplyAreaFilters(input.closest('.hdp-view'));
   };
 
   function hdpDeviceEventTarget(e) {
@@ -483,11 +612,65 @@ window.hdpShowDeviceDomain = function(domain) {
     }
   }, true);
 
+  document.addEventListener('change', function(e) {
+    var target = hdpDeviceEventTarget(e);
+    if (!target || !target.getAttribute) return;
+    if (target.getAttribute('data-device-area-filter') === 'true') {
+      window.hdpApplyDeviceFilters(target.closest ? target.closest('.hdp-view') : null);
+    }
+  }, true);
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Escape') return;
+    var target = hdpDeviceEventTarget(e);
+    if (!target || !target.getAttribute) return;
+    if (target.getAttribute('data-device-search') === 'true' && target.value) {
+      target.value = '';
+      window.hdpApplyDeviceFilters(target.closest ? target.closest('.hdp-view') : null);
+    } else if (target.getAttribute('data-area-search') === 'true' && target.value) {
+      target.value = '';
+      window.hdpApplyAreaSearch(target);
+    }
+  }, true);
+
   document.addEventListener('click', function(e) {
     var raw = hdpDeviceEventTarget(e);
-    var target = raw && raw.closest ? raw.closest('[data-device-filter], [data-device-expand-all]') : null;
+    var target = raw && raw.closest ? raw.closest('[data-device-filter], [data-device-expand-all], [data-device-reset-filters], [data-area-filter-active], [data-area-expand-all]') : null;
     if (!target) return;
     var scope = target.closest ? target.closest('.hdp-view') : null;
+    if (target.hasAttribute('data-device-reset-filters')) {
+      if (scope) {
+        var sInput = scope.querySelector('[data-device-search]');
+        if (sInput) sInput.value = '';
+        var aSel = scope.querySelector('[data-device-area-filter]');
+        if (aSel) aSel.value = '';
+        var btns = scope.querySelectorAll('[data-device-filter]');
+        for (var r = 0; r < btns.length; r++) {
+          var isAll = btns[r].getAttribute('data-device-filter') === 'all';
+          btns[r].classList.toggle('dv-filter-btn--active', isAll);
+          btns[r].setAttribute('aria-pressed', isAll ? 'true' : 'false');
+        }
+        window.hdpApplyDeviceFilters(scope);
+      }
+      return;
+    }
+    if (target.hasAttribute('data-area-filter-active')) {
+      var nextOnly = target.getAttribute('data-area-filter-active') !== 'true';
+      target.setAttribute('data-area-filter-active', nextOnly ? 'true' : 'false');
+      target.setAttribute('aria-pressed', nextOnly ? 'true' : 'false');
+      window.hdpApplyAreaFilters(scope);
+      return;
+    }
+    if (target.hasAttribute('data-area-expand-all')) {
+      var areaExp = target.getAttribute('data-area-expand-all') === 'true';
+      var nextAreaExp = !areaExp;
+      target.setAttribute('data-area-expand-all', nextAreaExp ? 'true' : 'false');
+      target.setAttribute('aria-pressed', nextAreaExp ? 'true' : 'false');
+      target.textContent = nextAreaExp ? '全部收起' : '全部展开';
+      var areaDetails = (scope || document).querySelectorAll('.ds-section');
+      for (var ad = 0; ad < areaDetails.length; ad++) areaDetails[ad].open = nextAreaExp;
+      return;
+    }
     if (target.hasAttribute('data-device-filter')) {
       var buttons = (scope || document).querySelectorAll('[data-device-filter]');
       for (var i = 0; i < buttons.length; i++) {
@@ -518,7 +701,9 @@ function buildDomainSection(domain: string, entities: EntityInfo[], skin?: strin
   const activeCount = entities.filter(e => isEntityOn(e.state, e.domain)).length;
   const iconColor = getDomainColor(domain);
 
-  const cardsHTML = entities.map(e => buildDeviceEntityCard(e, skin, hass, config)).join('');
+  const cardsHTML = sortSlottedCards(entities.map((e, index) => buildDeviceEntityCardSlot(e, skin, hass, config, index)))
+    .map(slot => slot.html)
+    .join('');
 
   const safeDomain = escapeAttribute(domain);
 
@@ -569,11 +754,42 @@ function getDeviceEntityCardCSS(): string {
     transform: translateY(-2px);
     box-shadow: var(--hdp-shadow-elevated);
   }
+  .dvc:active {
+    transform: scale(0.985);
+  }
   .dvc[role="button"]:focus-visible {
     outline: 2px solid var(--hdp-primary);
     outline-offset: 2px;
   }
-  .dvc--on { border-color: var(--hdp-primary); }
+  .dvc--on {
+    border-color: color-mix(in srgb, var(--hdp-primary) 48%, var(--hdp-border));
+    background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 94%, var(--hdp-primary) 6%);
+  }
+  .dvc-more-btn {
+    appearance: none;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hdp-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.68;
+    transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
+  }
+  .dvc:hover .dvc-more-btn,
+  .dvc-more-btn:focus-visible { opacity: 1; }
+  .dvc-more-btn:hover {
+    background: var(--hdp-control-bg-hover, var(--hdp-primary-light));
+    color: var(--hdp-primary);
+  }
   .dvc-bar {
     position: absolute;
     top: 0; left: 0; right: 0;
@@ -646,6 +862,7 @@ function getDeviceEntityCardCSS(): string {
     font: inherit;
     font-size: 17px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--hdp-primary);
     margin-left: auto;
     flex: 0 1 45%;
@@ -664,7 +881,7 @@ function getDeviceEntityCardCSS(): string {
     cursor: pointer;
   }
   .dvc-tg--on { background: var(--hdp-primary); justify-content: flex-end; }
-  .dvc-tg--off { background: var(--hdp-divider); justify-content: flex-start; }
+  .dvc-tg--off { background: color-mix(in srgb, var(--hdp-text-muted) 32%, transparent); border: 1px solid var(--hdp-border); justify-content: flex-start; }
   .dvc-tg-knob {
     width: 20px; height: 20px;
     border-radius: 50%;
@@ -676,7 +893,7 @@ function getDeviceEntityCardCSS(): string {
 
 // ─── Entity Card ────────────────────────────────────────────────────────────
 
-function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig): string {
+function buildDeviceEntityCardSlot(entity: EntityInfo, skin?: string, hass?: Hass, config?: StrategyConfig, defaultOrder = 0): SlottedCard {
   let generated = '';
   const slotContext = {
     entity: entity.entity_id,
@@ -695,7 +912,7 @@ function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, c
   }
 
   if (generated) {
-    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
+    return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
   }
 
   // Default card for light, switch, sensor, camera, etc.
@@ -707,13 +924,14 @@ function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, c
   const cardCls = active ? `dvc dvc--on ${skinCls}` : `dvc ${skinCls}`;
   const entityId = escapeAttribute(entity.entity_id);
   const unavailable = entity.state === 'unavailable' || entity.state === 'unknown';
-  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}"`;
+  const stateAttrs = `data-entity-active="${active ? 'true' : 'false'}" data-entity-unavailable="${unavailable ? 'true' : 'false'}" data-entity-area="${escapeAttribute(entity.area_name)}"`;
   const cardAttrs = toggleable
     ? `data-entity="${entityId}" data-action="toggle" role="button" tabindex="0" aria-pressed="${active ? 'true' : 'false'}" ${stateAttrs}`
     : `data-entity="${entityId}" data-action="more-info" role="button" tabindex="0" ${stateAttrs}`;
 
   const rightHTML = toggleable
-    ? `<div class="dvc-toggle">
+    ? `<button type="button" class="dvc-more-btn" data-entity="${entityId}" data-action="more-info" aria-label="查看 ${escapeAttribute(entity.name)} 详情" title="查看详情">⋯</button>
+      <div class="dvc-toggle">
         <div class="dvc-tg ${active ? 'dvc-tg--on' : 'dvc-tg--off'}">
           <div class="dvc-tg-knob ${active ? '' : 'dvc-tg-knob--off'}"></div>
         </div>
@@ -735,7 +953,7 @@ function buildDeviceEntityCard(entity: EntityInfo, skin?: string, hass?: Hass, c
       ${rightHTML}
     </div>
   </div>`;
-  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', 0, slotContext).html;
+  return resolveSlottedCardWithFallback(config || { type: 'custom:hass-dashboard-pro' }, `entity.${entity.entity_id}`, `entity.domain.${entity.domain}`, generated, 'md', defaultOrder, slotContext);
 }
 
 // ─── Domain Color Map ───────────────────────────────────────────────────────

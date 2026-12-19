@@ -387,6 +387,11 @@ export function cardConfigToHTML(card: LovelaceCardConfig, pageName: string): st
       padding: 20px;
       border: 1px solid var(--hdp-border);
     }
+    .bp-native-card[data-hdp-mounted="true"] {
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
     .bp-card-placeholder {
       display: flex;
       flex-direction: column;

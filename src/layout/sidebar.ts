@@ -51,13 +51,14 @@ export function buildSidebarHTML(opts: SidebarOptions): string {
 
     const areaItems = floorAreas.map(a => {
       const icon = getAreaIcon(a.area_name);
+      const activeHTML = `<span class="sb-active-cnt" data-sb-active-area="${escapeAttribute(a.area_id)}" data-active="${a.active_count > 0 ? 'true' : 'false'}">${a.active_count > 0 ? `${a.active_count} 开` : ''}</span>`;
       const tempHTML = a.temp ? `<span class="sb-temp">${escapeHTML(a.temp)}</span>` : '';
       const areaId = escapeAttribute(a.area_id);
       return `<button class="sb-area-btn" data-area="${areaId}" data-view="${areaId}" data-action="show-view">
         <span class="sb-area-icon">${getAreaIconSVG(icon)}</span>
         <span class="sb-area-info">
           <span class="sb-area-name">${escapeHTML(a.area_name)}</span>
-          <span class="sb-area-meta">${a.entity_count} 设备${tempHTML}</span>
+          <span class="sb-area-meta">${a.entity_count} 设备${activeHTML}${tempHTML}</span>
         </span>
       </button>`;
     }).join('');
@@ -73,13 +74,14 @@ export function buildSidebarHTML(opts: SidebarOptions): string {
   if (ungroupedAreas.length) {
     const areaItems = ungroupedAreas.map(a => {
       const icon = getAreaIcon(a.area_name);
+      const activeHTML = `<span class="sb-active-cnt" data-sb-active-area="${escapeAttribute(a.area_id)}" data-active="${a.active_count > 0 ? 'true' : 'false'}">${a.active_count > 0 ? `${a.active_count} 开` : ''}</span>`;
       const tempHTML = a.temp ? `<span class="sb-temp">${escapeHTML(a.temp)}</span>` : '';
       const areaId = escapeAttribute(a.area_id);
       return `<button class="sb-area-btn" data-area="${areaId}" data-view="${areaId}" data-action="show-view">
         <span class="sb-area-icon">${getAreaIconSVG(icon)}</span>
         <span class="sb-area-info">
           <span class="sb-area-name">${escapeHTML(a.area_name)}</span>
-          <span class="sb-area-meta">${a.entity_count} 设备${tempHTML}</span>
+          <span class="sb-area-meta">${a.entity_count} 设备${activeHTML}${tempHTML}</span>
         </span>
       </button>`;
     }).join('');
@@ -91,6 +93,10 @@ export function buildSidebarHTML(opts: SidebarOptions): string {
       <button class="sb-nav-btn" data-view="settings" data-action="show-view">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span>设置</span>
+        <span class="sb-dirty-dot" data-hdp-settings-dirty-dot data-dirty="false" aria-label="有未保存更改"></span>
+      </button>
+      <button type="button" class="sb-studio-quick-btn" data-action="open-theme-studio" title="打开主题工作室" aria-label="打开主题工作室">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
       </button>
     </div>`
     : '';
@@ -133,12 +139,14 @@ export { shouldShowSettings };
 export function getSidebarCSS(): string {
   return `
     .hdp-sidebar {
-      width: clamp(200px, var(--hdp-sidebar-width, 260px), min(400px, 42vw));
+      width: clamp(200px, var(--hdp-sidebar-width, 256px), min(400px, 42vw));
       min-width: 180px;
       max-width: min(400px, 42vw);
       height: var(--hdp-available-height, 100dvh);
       max-height: var(--hdp-available-height, 100dvh);
       background: color-mix(in srgb, var(--hdp-surface-card, var(--hdp-card-bg)) 94%, transparent);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
       border-right: 1px solid var(--hdp-border);
       display: flex;
       flex-direction: column;
@@ -148,13 +156,14 @@ export function getSidebarCSS(): string {
       flex-shrink: 0;
     }
     .sb-header {
-      padding: 18px 14px 12px;
+      padding: 22px 16px 14px;
       flex-shrink: 0;
     }
     .sb-title {
       font: inherit;
-      font-size: 18px;
+      font-size: 19px;
       font-weight: 700;
+      letter-spacing: -0.025em;
       color: var(--hdp-text);
     }
     .sb-profile-btn {
@@ -357,26 +366,104 @@ export function getSidebarCSS(): string {
       display: flex;
       align-items: center;
       gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sb-active-cnt {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--hdp-success-light, rgba(34, 197, 94, 0.13));
+      color: var(--hdp-success);
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .sb-active-cnt[data-active="false"] {
+      display: none;
     }
     .sb-temp {
+      margin-left: auto;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--hdp-surface-muted, var(--hdp-divider));
       font-weight: 600;
+      font-variant-numeric: tabular-nums;
       color: var(--hdp-text-secondary);
     }
+    .sb-areas {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--hdp-text-muted) 28%, transparent) transparent;
+    }
+    .sb-areas::-webkit-scrollbar { width: 5px; }
+    .sb-areas::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--hdp-text-muted) 28%, transparent);
+    }
     .sb-footer {
-      padding: 8px;
+      padding: 10px;
       border-top: 1px solid var(--hdp-border);
       flex-shrink: 0;
       background: var(--hdp-surface-card, var(--hdp-card-bg));
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
-    .hdp-resize-handle {
-      width: 4px;
-      cursor: col-resize;
-      background: transparent;
-      transition: background 0.15s;
+    .sb-footer .sb-nav-btn {
+      flex: 1;
+      min-width: 0;
+    }
+    .sb-dirty-dot {
+      display: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-left: auto;
+      background: var(--hdp-warning, #F59E0B);
+      box-shadow: 0 0 0 3px var(--hdp-warning-light, rgba(245, 158, 11, 0.16));
       flex-shrink: 0;
     }
-    .hdp-resize-handle:hover,
-    .hdp-resize-handle:active {
+    .sb-dirty-dot[data-dirty="true"] {
+      display: inline-block;
+    }
+    .sb-studio-quick-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--hdp-radius-sm, 8px);
+      border: 1px solid var(--hdp-border);
+      background: var(--hdp-control-bg, var(--hdp-surface-muted));
+      color: var(--hdp-text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.16s ease;
+    }
+    .sb-studio-quick-btn:hover {
+      color: var(--hdp-primary);
+      border-color: color-mix(in srgb, var(--hdp-primary) 40%, var(--hdp-border));
+      background: var(--hdp-primary-light);
+    }
+    .sb-studio-quick-btn svg { width: 17px; height: 17px; }
+    .hdp-resize-handle {
+      width: 6px;
+      cursor: col-resize;
+      background: transparent;
+      position: relative;
+      flex-shrink: 0;
+      touch-action: none;
+    }
+    .hdp-resize-handle::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 2px;
+      background: transparent;
+      transition: background 0.15s ease;
+    }
+    .hdp-resize-handle:hover::after,
+    .hdp-resize-handle:active::after {
       background: var(--hdp-primary);
     }
   `;
