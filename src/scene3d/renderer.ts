@@ -1,3 +1,4 @@
+import { ALL_FLOORS_LEVEL } from './floorplan-layout';
 import { computeSunBeamPolygon } from './solar-math';
 import type {
   Scene3DCameraPreset,
@@ -508,6 +509,27 @@ export interface SceneRenderState {
   animatedLights: Record<string, number>;
   /** Elapsed time in seconds for rotating fans & subtle climate airflow */
   elapsedSec: number;
+  /** Optional normalized glTF 2.0 (.glb) triangle mesh vertices (10 floats/vert) */
+  customModelVertices?: Float32Array | null;
+}
+
+const FLOOR_STACK_STEP = 2.15;
+
+function getFloorOffsets(snapshot: Scene3DSnapshot, activeFloor: number): Map<number, number> {
+  const map = new Map<number, number>();
+  if (activeFloor !== ALL_FLOORS_LEVEL) {
+    map.set(activeFloor, 0);
+    return map;
+  }
+  const levels = Array.from(new Set(snapshot.rooms.map(r => r.floor))).sort((a, b) => a - b);
+  levels.forEach((lvl, idx) => map.set(lvl, idx * FLOOR_STACK_STEP));
+  return map;
+}
+
+function getVisibleRooms(snapshot: Scene3DSnapshot, activeFloor: number): Scene3DRoomModel[] {
+  if (activeFloor === ALL_FLOORS_LEVEL) return snapshot.rooms;
+  const list = snapshot.rooms.filter(r => r.floor === activeFloor);
+  return list.length ? list : snapshot.rooms;
 }
 
 export function getPresetCameraAngles(preset: Scene3DCameraPreset, bounds: Scene3DSnapshot['bounds']): CameraState {
@@ -515,12 +537,12 @@ export function getPresetCameraAngles(preset: Scene3DCameraPreset, bounds: Scene
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cz = (bounds.minY + bounds.maxY) / 2;
   if (preset === 'top') {
-    return { yaw: 0.001, pitch: 1.42, distance: span * 1.68, targetX: cx, targetZ: cz };
+    return { yaw: 0.001, pitch: 1.42, distance: span * 1.50, targetX: cx, targetZ: cz };
   }
   if (preset === 'low') {
-    return { yaw: 0.56, pitch: 0.48, distance: span * 1.54, targetX: cx, targetZ: cz - 0.1 };
+    return { yaw: 0.56, pitch: 0.48, distance: span * 1.38, targetX: cx, targetZ: cz - 0.1 };
   }
-  return { yaw: 0.64, pitch: 0.78, distance: span * 1.64, targetX: cx, targetZ: cz - 0.12 };
+  return { yaw: 0.64, pitch: 0.78, distance: span * 1.44, targetX: cx, targetZ: cz - 0.06 };
 }
 
 export class Scene3DRenderer {
@@ -670,7 +692,7 @@ export class Scene3DRenderer {
     return [room.x + room.w / 2, 0.35, room.y + room.h / 2];
   }
 
-  public pickRoomAt(clientX: number, clientY: number, rooms: Scene3DRoomModel[]): string | null {
+  public pickRoomAt(clientX: number, clientY: number, rooms: Scene3DRoomModel[], floorOffsets?: Map<number, number>): string | null {
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -691,13 +713,15 @@ export class Scene3DRenderer {
     const farPt = unproject(1);
     const dy = farPt[1] - nearPt[1];
     if (Math.abs(dy) < 1e-5) return null;
-    // Intersect ray with elevated floor plane y = 0.25
-    const t = (0.25 - nearPt[1]) / dy;
-    if (t < 0) return null;
-    const hitX = nearPt[0] + (farPt[0] - nearPt[0]) * t;
-    const hitZ = nearPt[2] + (farPt[2] - nearPt[2]) * t;
 
-    for (const room of rooms) {
+    // Test floor planes top-to-bottom so upper stacked floors win picking naturally
+    const sorted = [...rooms].sort((a, b) => (floorOffsets?.get(b.floor) ?? 0) - (floorOffsets?.get(a.floor) ?? 0));
+    for (const room of sorted) {
+      const planeY = 0.25 + (floorOffsets?.get(room.floor) ?? 0);
+      const t = (planeY - nearPt[1]) / dy;
+      if (t < 0) continue;
+      const hitX = nearPt[0] + (farPt[0] - nearPt[0]) * t;
+      const hitZ = nearPt[2] + (farPt[2] - nearPt[2]) * t;
       if (hitX >= room.x && hitX <= room.x + room.w && hitZ >= room.y && hitZ <= room.y + room.h) {
         return room.area_id;
       }
@@ -706,30 +730,35 @@ export class Scene3DRenderer {
   }
 
   public render(state: SceneRenderState): RoomLabelProjection[] {
-    const floorRooms = state.snapshot.rooms.filter(r => r.floor === state.activeFloor);
-    const rooms = floorRooms.length ? floorRooms : state.snapshot.rooms;
+    const rooms = getVisibleRooms(state.snapshot, state.activeFloor);
+    const floorOffsets = getFloorOffsets(state.snapshot, state.activeFloor);
+    const maxOffset = Math.max(0, ...Array.from(floorOffsets.values()));
 
     const { camera } = state;
     const aspect = this.width / Math.max(1, this.height);
+    const stackLift = state.activeFloor === ALL_FLOORS_LEVEL ? maxOffset * 0.48 : 0;
+    const distScale = state.activeFloor === ALL_FLOORS_LEVEL ? 1 + Math.min(0.85, maxOffset * 0.14) : 1;
+    const dist = camera.distance * distScale;
     const eye: Vec3 = [
-      camera.targetX + Math.sin(camera.yaw) * Math.cos(camera.pitch) * camera.distance,
-      Math.sin(camera.pitch) * camera.distance + 0.4,
-      camera.targetZ + Math.cos(camera.yaw) * Math.cos(camera.pitch) * camera.distance,
+      camera.targetX + Math.sin(camera.yaw) * Math.cos(camera.pitch) * dist,
+      Math.sin(camera.pitch) * dist + 0.4 + stackLift,
+      camera.targetZ + Math.cos(camera.yaw) * Math.cos(camera.pitch) * dist,
     ];
-    const proj = mat4Perspective((36 * Math.PI) / 180, aspect, 0.2, 80);
-    const view = mat4LookAt(eye, [camera.targetX, 0.32, camera.targetZ], [0, 1, 0]);
+    const proj = mat4Perspective((36 * Math.PI) / 180, aspect, 0.2, 120);
+    const view = mat4LookAt(eye, [camera.targetX, 0.32 + stackLift, camera.targetZ], [0, 1, 0]);
     const vp = mat4Multiply(proj, view);
     this.lastViewProj = vp;
     this.lastInvViewProj = mat4Invert(vp);
 
     if (this.gl) {
-      this.renderWebGL2(state, rooms, eye, vp);
+      this.renderWebGL2(state, rooms, floorOffsets, eye, vp);
     } else if (this.ctx2d) {
-      this.renderCanvas2D(state, rooms, vp);
+      this.renderCanvas2D(state, rooms, floorOffsets, vp);
     }
 
     return rooms.map(room => {
-      const p = projectToScreen(room.x + room.w / 2, 1.56, room.y + room.h / 2, vp, this.width, this.height);
+      const yOff = floorOffsets.get(room.floor) ?? 0;
+      const p = projectToScreen(room.x + room.w / 2, 1.56 + yOff, room.y + room.h / 2, vp, this.width, this.height);
       return { area_id: room.area_id, x: p.x, y: p.y, visible: p.visible };
     });
   }
@@ -739,6 +768,7 @@ export class Scene3DRenderer {
   private buildSceneGeometry(
     state: SceneRenderState,
     rooms: Scene3DRoomModel[],
+    floorOffsets: Map<number, number>,
   ): {
     opaque: GeometryBuffer;
     trans: GeometryBuffer;
@@ -764,9 +794,52 @@ export class Scene3DRenderer {
       minX = 0; minZ = 0; maxX = 4; maxZ = 3;
     }
 
-    // Architectural base plinth slab
     const pad = 0.55;
-    opaque.pushBox(minX - pad, -0.22, minZ - pad, maxX + pad, 0, maxZ + pad, pal.plinth);
+
+    // When a custom external .glb 3D model is loaded, render the GLB mesh directly on the stage plinth
+    if (state.customModelVertices && state.customModelVertices.length >= 30) {
+      opaque.pushBox(minX - pad, -0.22, minZ - pad, maxX + pad, 0, maxZ + pad, pal.plinth);
+      for (let i = 0; i < state.customModelVertices.length; i++) {
+        opaque.data.push(state.customModelVertices[i]);
+      }
+      // Keep dynamic room lights active so HA light toggles still illuminate the imported .glb model!
+      for (const room of rooms) {
+        const activeLights = room.lights.filter(l => l.on);
+        let avgR = 0; let avgG = 0; let avgB = 0; let pwr = 0;
+        for (const l of activeLights) {
+          const p = Math.max(0.15, l.brightness);
+          avgR += l.rgb[0] * p; avgG += l.rgb[1] * p; avgB += l.rgb[2] * p; pwr += p;
+        }
+        const smoothLight = state.animatedLights[room.area_id] ?? (pwr > 0 ? Math.min(1.2, 0.45 + pwr * 0.45) : 0);
+        if (smoothLight > 0.01 && pointLights.length < MAX_POINT_LIGHTS) {
+          pointLights.push({
+            pos: [room.x + room.w / 2, 1.35 + (floorOffsets.get(room.floor) ?? 0), room.y + room.h / 2],
+            intensity: smoothLight * (1.28 - state.solar.dayFactor * 0.35),
+            color: pwr > 0 ? [avgR / pwr, avgG / pwr, avgB / pwr] : [1, 0.88, 0.68],
+            bounds: [room.x, room.y, room.x + room.w, room.y + room.h],
+          });
+        }
+      }
+      return { opaque, trans, pointLights, bounds: { minX, minZ, maxX, maxZ } };
+    }
+
+    // Architectural base plinth slab per visible floor (so basement / duplex stack reads cleanly)
+    const uniqueFloors = Array.from(new Set(rooms.map(r => r.floor))).sort((a, b) => a - b);
+    for (const lvl of uniqueFloors) {
+      const yOff = floorOffsets.get(lvl) ?? 0;
+      const lvlRooms = rooms.filter(r => r.floor === lvl);
+      let fMinX = Infinity; let fMinZ = Infinity; let fMaxX = -Infinity; let fMaxZ = -Infinity;
+      for (const r of lvlRooms) {
+        fMinX = Math.min(fMinX, r.x); fMinZ = Math.min(fMinZ, r.y);
+        fMaxX = Math.max(fMaxX, r.x + r.w); fMaxZ = Math.max(fMaxZ, r.y + r.h);
+      }
+      if (Number.isFinite(fMinX)) {
+        const plinthCol: Vec3 = lvl < 0
+          ? [pal.plinth[0] * 0.80, pal.plinth[1] * 0.82, pal.plinth[2] * 0.88]
+          : pal.plinth;
+        opaque.pushBox(fMinX - pad, yOff - 0.16, fMinZ - pad, fMaxX + pad, yOff, fMaxZ + pad, plinthCol);
+      }
+    }
 
     const wallH = 1.48;
     const wallT = 0.10;
@@ -774,6 +847,9 @@ export class Scene3DRenderer {
     const winTop = 1.32;
 
     for (const room of rooms) {
+      const yOff = floorOffsets.get(room.floor) ?? 0;
+      const oStart = opaque.data.length;
+      const tStart = trans.data.length;
       const isSelected = room.area_id === state.selectedAreaId;
       const isHovered = room.area_id === state.hoveredAreaId;
 
@@ -797,7 +873,7 @@ export class Scene3DRenderer {
 
       if (smoothLight > 0.01 && pointLights.length < MAX_POINT_LIGHTS) {
         pointLights.push({
-          pos: [room.x + room.w / 2, 1.24, room.y + room.h / 2],
+          pos: [room.x + room.w / 2, 1.24 + yOff, room.y + room.h / 2],
           intensity: smoothLight * (1.28 - state.solar.dayFactor * 0.35),
           color: lightColor,
           bounds: [room.x, room.y, room.x + room.w, room.y + room.h],
@@ -928,6 +1004,12 @@ export class Scene3DRenderer {
             );
           }
         }
+      }
+
+      // Apply vertical floor stack offset uniformly to all opaque & translucent vertices of this room
+      if (yOff !== 0) {
+        for (let i = oStart; i < opaque.data.length; i += 10) opaque.data[i + 1] += yOff;
+        for (let i = tStart; i < trans.data.length; i += 10) trans.data[i + 1] += yOff;
       }
     }
 
@@ -1144,6 +1226,7 @@ export class Scene3DRenderer {
   private renderWebGL2(
     state: SceneRenderState,
     rooms: Scene3DRoomModel[],
+    floorOffsets: Map<number, number>,
     eye: Vec3,
     vp: Mat4,
   ) {
@@ -1151,7 +1234,7 @@ export class Scene3DRenderer {
     const mainProg = this.mainProg!;
     const shadowProg = this.shadowProg!;
 
-    const { opaque, trans, pointLights, bounds } = this.buildSceneGeometry(state, rooms);
+    const { opaque, trans, pointLights, bounds } = this.buildSceneGeometry(state, rooms, floorOffsets);
     const centerX = (bounds.minX + bounds.maxX) / 2;
     const centerZ = (bounds.minZ + bounds.maxZ) / 2;
     const radius = Math.hypot(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.68 + 1.8;
@@ -1259,7 +1342,12 @@ export class Scene3DRenderer {
 
   // ─── Graceful Canvas 2D Isometric 3D Fallback ────────────────────────────
 
-  private renderCanvas2D(state: SceneRenderState, rooms: Scene3DRoomModel[], vp: Mat4) {
+  private renderCanvas2D(
+    state: SceneRenderState,
+    rooms: Scene3DRoomModel[],
+    floorOffsets: Map<number, number>,
+    vp: Mat4,
+  ) {
     const ctx = this.ctx2d!;
     const w = this.width;
     const h = this.height;
@@ -1276,19 +1364,23 @@ export class Scene3DRenderer {
     };
     const proj = (x: number, y: number, z: number) => projectToScreen(x, y, z, vp, w, h);
 
-    // Sort rooms back-to-front by center screen depth
+    // Sort rooms back-to-front by center screen depth (and lower floors before upper floors)
     const sorted = [...rooms].sort((a, b) => {
-      const pa = proj(a.x + a.w / 2, 0.3, a.y + a.h / 2);
-      const pb = proj(b.x + b.w / 2, 0.3, b.y + b.h / 2);
+      const ya = floorOffsets.get(a.floor) ?? 0;
+      const yb = floorOffsets.get(b.floor) ?? 0;
+      if (ya !== yb) return ya - yb;
+      const pa = proj(a.x + a.w / 2, 0.3 + ya, a.y + a.h / 2);
+      const pb = proj(b.x + b.w / 2, 0.3 + yb, b.y + b.h / 2);
       return pb.ndcZ - pa.ndcZ;
     });
 
     const dayLightMul = 0.42 + state.solar.dayFactor * 0.65;
     for (const room of sorted) {
-      const p0 = proj(room.x, 0.06, room.y);
-      const p1 = proj(room.x + room.w, 0.06, room.y);
-      const p2 = proj(room.x + room.w, 0.06, room.y + room.h);
-      const p3 = proj(room.x, 0.06, room.y + room.h);
+      const yOff = floorOffsets.get(room.floor) ?? 0;
+      const p0 = proj(room.x, 0.06 + yOff, room.y);
+      const p1 = proj(room.x + room.w, 0.06 + yOff, room.y);
+      const p2 = proj(room.x + room.w, 0.06 + yOff, room.y + room.h);
+      const p3 = proj(room.x, 0.06 + yOff, room.y + room.h);
 
       // Floor polygon
       ctx.beginPath();
@@ -1311,7 +1403,7 @@ export class Scene3DRenderer {
         for (const wall of room.windows) {
           const beam = computeSunBeamPolygon(room, wall, state.solar.lightDir, coverOpen);
           if (!beam) continue;
-          const bp = beam.points.map(([bx, bz]) => proj(bx, 0.08, bz));
+          const bp = beam.points.map(([bx, bz]) => proj(bx, 0.08 + yOff, bz));
           ctx.beginPath();
           ctx.moveTo(bp[0].x, bp[0].y);
           for (let i = 1; i < bp.length; i++) ctx.lineTo(bp[i].x, bp[i].y);
@@ -1324,7 +1416,7 @@ export class Scene3DRenderer {
       // Room light glow pool
       const activeLights = room.lights.filter(l => l.on);
       if (activeLights.length > 0) {
-        const center = proj(room.x + room.w / 2, 0.2, room.y + room.h / 2);
+        const center = proj(room.x + room.w / 2, 0.2 + yOff, room.y + room.h / 2);
         const radiusPx = Math.max(24, Math.hypot(p2.x - p0.x, p2.y - p0.y) * 0.42);
         const grad = ctx.createRadialGradient(center.x, center.y, 4, center.x, center.y, radiusPx);
         grad.addColorStop(0, toCss(activeLights[0].rgb, 1.1, 0.55));
@@ -1336,9 +1428,9 @@ export class Scene3DRenderer {
       }
 
       // Extruded wall rim (north + west for crisp 2.5D architectural cutaway)
-      const wallTop0 = proj(room.x, 1.35, room.y);
-      const wallTop1 = proj(room.x + room.w, 1.35, room.y);
-      const wallTop3 = proj(room.x, 1.35, room.y + room.h);
+      const wallTop0 = proj(room.x, 1.35 + yOff, room.y);
+      const wallTop1 = proj(room.x + room.w, 1.35 + yOff, room.y);
+      const wallTop3 = proj(room.x, 1.35 + yOff, room.y + room.h);
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(wallTop1.x, wallTop1.y); ctx.lineTo(wallTop0.x, wallTop0.y);
       ctx.closePath();

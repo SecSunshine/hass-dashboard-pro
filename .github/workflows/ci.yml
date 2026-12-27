@@ -32,10 +32,10 @@ jobs:
         run: npm test
 
       - name: Production build
-        run: npm run build
+        run: npm run build && npm run build:v6
 
       - name: Verify generated dist is committed
-        run: git diff --exit-code -- dist/hass-dashboard-pro.js
+        run: git diff --exit-code -- dist/hass-dashboard-pro.js dist/hass-dashboard-pro-v6.js
 
       - name: Verify diff whitespace
         run: git diff --check

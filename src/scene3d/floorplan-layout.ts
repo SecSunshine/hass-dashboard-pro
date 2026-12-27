@@ -27,6 +27,54 @@ const ALLOWED_PRESETS: Scene3DCameraPreset[] = ['iso', 'top', 'low'];
 const ALLOWED_ROOM_TYPES: Scene3DRoomType[] = ['living', 'bedroom', 'study', 'kitchen', 'bathroom', 'balcony', 'hallway'];
 const ALLOWED_WALLS: Scene3DWallSide[] = ['north', 'south', 'east', 'west'];
 
+/** Sentinel floor level used to render all floors stacked together in 3D overview mode. */
+export const ALL_FLOORS_LEVEL = 999;
+
+const VIRTUAL_AREA_PATTERN = /(机柜|弱电|强电|配电|服务器|存储|nas|云端|虚拟|系统|测试|公共|默认|未分配|网关|路由|rack|server|storage|cloud|virtual|system|test|network|cluster|homelab|docker|vm)/i;
+
+export function isLikelyVirtualArea(name: string, areaId = ''): boolean {
+  return VIRTUAL_AREA_PATTERN.test(`${name} ${areaId}`);
+}
+
+export function isSafeModelUrl(raw: string): boolean {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  if (s.startsWith('/')) return !s.startsWith('//');
+  if (s.startsWith('blob:')) return true;
+  if (s.startsWith('data:model/gltf-binary') || s.startsWith('data:application/octet-stream')) return true;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function formatFloorLabel(level: number, rawName?: string): string {
+  const clean = typeof rawName === 'string' ? rawName.trim() : '';
+  if (clean) return clean;
+  if (level <= -2) return `B${Math.abs(level)} 地库`;
+  if (level === -1) return 'B1 地下室';
+  if (level === 0) return 'G 夹层';
+  if (level === 1) return '1F 一楼';
+  if (level === 2) return '2F 二楼';
+  if (level === 3) return '3F 三楼';
+  return `${level}F`;
+}
+
+export function inferFloorLevel(name: string, areaId = '', haFloorLevel?: number): number {
+  if (typeof haFloorLevel === 'number' && Number.isFinite(haFloorLevel)) {
+    return Math.round(haFloorLevel);
+  }
+  const key = `${name} ${areaId}`.toLowerCase();
+  if (/负二|地下二|b2|basement\s*2|sub\s*2/.test(key)) return -2;
+  if (/负一|地下一|地下室|地库|车库|储藏室|影音室.*地下|b1|basement|garage|cellar/.test(key)) return -1;
+  if (/三楼|三层|3f|3楼|顶层|阁楼|露台.*顶|attic|loft/.test(key)) return 3;
+  if (/二楼|二层|2f|2楼|复式上|跃层|second\s*floor/.test(key)) return 2;
+  if (/四楼|四层|4f|4楼/.test(key)) return 4;
+  return 1;
+}
+
 export function sanitizeScene3DStyle(value: unknown): Scene3DStyle {
   return typeof value === 'string' && (ALLOWED_STYLES as string[]).includes(value)
     ? value as Scene3DStyle
@@ -46,10 +94,14 @@ export function sanitizeScene3DRoomType(value: unknown, fallback: Scene3DRoomTyp
 }
 
 export function sanitizeScene3DConfig(raw?: Scene3DConfig): Required<Pick<Scene3DConfig, 'style' | 'north_angle' | 'camera_preset' | 'show_labels' | 'show_time_scrubber'>> & {
+  hidden_areas?: string[];
   rooms?: Scene3DRoomLayout[];
   custom_model_url?: string;
 } {
   const north = Number(raw?.north_angle);
+  const cleanHiddenAreas = Array.isArray(raw?.hidden_areas)
+    ? Array.from(new Set(raw!.hidden_areas.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map(id => id.trim())))
+    : undefined;
   const cleanRooms = Array.isArray(raw?.rooms)
     ? raw!.rooms
       .filter((r): r is Scene3DRoomLayout => Boolean(r && typeof r === 'object' && typeof r.area_id === 'string' && r.area_id.trim()))
@@ -57,11 +109,11 @@ export function sanitizeScene3DConfig(raw?: Scene3DConfig): Required<Pick<Scene3
         area_id: r.area_id.trim(),
         label: typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 32) : undefined,
         room_type: r.room_type ? sanitizeScene3DRoomType(r.room_type) : undefined,
-        floor: Number.isFinite(Number(r.floor)) ? Math.round(Number(r.floor)) : undefined,
-        x: Number.isFinite(Number(r.x)) ? Math.max(0, Math.min(24, Math.round(Number(r.x) * 2) / 2)) : 0,
-        y: Number.isFinite(Number(r.y)) ? Math.max(0, Math.min(24, Math.round(Number(r.y) * 2) / 2)) : 0,
-        w: Number.isFinite(Number(r.w)) ? Math.max(1.5, Math.min(10, Math.round(Number(r.w) * 2) / 2)) : 2,
-        h: Number.isFinite(Number(r.h)) ? Math.max(1.5, Math.min(10, Math.round(Number(r.h) * 2) / 2)) : 2,
+        floor: Number.isFinite(Number(r.floor)) ? Math.max(-5, Math.min(20, Math.round(Number(r.floor)))) : undefined,
+        x: Number.isFinite(Number(r.x)) ? Math.max(0, Math.min(24, Math.round(Number(r.x) * 10) / 10)) : 0,
+        y: Number.isFinite(Number(r.y)) ? Math.max(0, Math.min(24, Math.round(Number(r.y) * 10) / 10)) : 0,
+        w: Number.isFinite(Number(r.w)) ? Math.max(1.5, Math.min(10, Math.round(Number(r.w) * 10) / 10)) : 2,
+        h: Number.isFinite(Number(r.h)) ? Math.max(1.5, Math.min(10, Math.round(Number(r.h) * 10) / 10)) : 2,
         windows: Array.isArray(r.windows)
           ? Array.from(new Set(r.windows.filter((w): w is Scene3DWallSide => (ALLOWED_WALLS as string[]).includes(w))))
           : undefined,
@@ -72,16 +124,16 @@ export function sanitizeScene3DConfig(raw?: Scene3DConfig): Required<Pick<Scene3
       }))
     : undefined;
 
+  const rawModelUrl = typeof raw?.custom_model_url === 'string' ? raw.custom_model_url.trim() : '';
   return {
     style: sanitizeScene3DStyle(raw?.style),
     north_angle: Number.isFinite(north) ? ((Math.round(north) % 360) + 360) % 360 : 0,
     camera_preset: sanitizeScene3DCameraPreset(raw?.camera_preset),
     show_labels: raw?.show_labels !== false,
     show_time_scrubber: raw?.show_time_scrubber !== false,
+    hidden_areas: cleanHiddenAreas && cleanHiddenAreas.length ? cleanHiddenAreas : undefined,
     rooms: cleanRooms && cleanRooms.length ? cleanRooms : undefined,
-    custom_model_url: typeof raw?.custom_model_url === 'string' && raw.custom_model_url.trim()
-      ? raw.custom_model_url.trim()
-      : undefined,
+    custom_model_url: rawModelUrl && isSafeModelUrl(rawModelUrl) ? rawModelUrl : undefined,
   };
 }
 
@@ -274,6 +326,16 @@ function buildCoverState(entityId: string, stateObj: Hass['states'][string]): Sc
   };
 }
 
+const INDICATOR_LIGHT_PATTERN = /(?:^|[\s._-])(indicator[_-]?light|indicator|status[_-]?light|status[_-]?led|led[_-]?indicator|power[_-]?led|wifi[_-]?led|network[_-]?led|lcd[_-]?backlight|screen[_-]?backlight|backlight|panel[_-]?light|button[_-]?light|key[_-]?light)(?:$|[\s._-])|(指示灯|状态灯|屏幕背光|背光灯|背光|面板灯|按键灯|电源灯|信号灯|网络灯|wifi灯|呼吸灯)/i;
+
+export function isIndicatorLightEntity(
+  entityId: string,
+  stateObj?: Pick<Hass['states'][string], 'attributes'>,
+): boolean {
+  const friendly = String(stateObj?.attributes?.friendly_name || '');
+  return INDICATOR_LIGHT_PATTERN.test(`${entityId} ${friendly}`);
+}
+
 const NON_HVAC_CLIMATE_PATTERN = /(?:^|[\s._-])(fridge|refrigerator|storage[_-]?zone|freezing[_-]?zone|freezer|flex[_-]?zone|towel|blanket|water[_-]?heater|heater[_-]?pad)(?:$|[\s._-])|(冰箱|冷藏|冷冻|变温|毛巾架|电热毯|水暖毯|浴霸|热水器)/i;
 
 function isAmbientHVACClimate(entityId: string, stateObj: Hass['states'][string]): boolean {
@@ -344,7 +406,9 @@ export function buildScene3DSnapshot(
     const stateObj = hass.states[ent.entity_id];
     if (!stateObj) continue;
     if (ent.domain === 'light') {
-      pushMap(areaLights, areaId, buildLightState(ent.entity_id, stateObj));
+      if (!isIndicatorLightEntity(ent.entity_id, stateObj)) {
+        pushMap(areaLights, areaId, buildLightState(ent.entity_id, stateObj));
+      }
     } else if (ent.domain === 'cover') {
       pushMap(areaCovers, areaId, buildCoverState(ent.entity_id, stateObj));
     } else if (ent.domain === 'climate') {
@@ -382,27 +446,49 @@ export function buildScene3DSnapshot(
   });
 
   // Fallback synthetic whole-home space if user has not configured areas yet
-  const effectiveAreas = areaEntries.length > 0
+  const rawEffectiveAreas = areaEntries.length > 0
     ? areaEntries
     : [{ area_id: '_default', name: '全屋空间', picture: null, floor_id: null }];
 
-  // Group by floor level
+  const customByArea = new Map<string, Scene3DRoomLayout>();
+  for (const customRoom of sceneCfg.rooms || []) {
+    customByArea.set(customRoom.area_id, customRoom);
+  }
+  const hidden3DAreas = new Set(sceneCfg.hidden_areas || []);
+
+  // Build full area list (including 3D-hidden areas) so customizer modal can show/hide virtual spaces
+  const allAreasMeta = rawEffectiveAreas.map(area => {
+    const floorObj = area.floor_id ? hass.floors?.[area.floor_id] : undefined;
+    const custom = customByArea.get(area.area_id);
+    const level = custom?.floor ?? inferFloorLevel(area.name, area.area_id, floorObj?.level);
+    return {
+      area_id: area.area_id,
+      name: custom?.label || area.name,
+      floor: level,
+      hidden: hidden3DAreas.has(area.area_id),
+      virtual_hint: isLikelyVirtualArea(area.name, area.area_id),
+    };
+  });
+
+  // Filter out 3D-hidden virtual areas (never leaves 0 rooms if user hid all)
+  const visible3DAreas = rawEffectiveAreas.filter(area => !hidden3DAreas.has(area.area_id));
+  const effectiveAreas = visible3DAreas.length > 0 ? visible3DAreas : rawEffectiveAreas;
+
+  // Group by resolved floor level (honors custom.floor override BEFORE packing rooms!)
   const floorMeta = new Map<number, string>();
   const areasByFloor = new Map<number, typeof effectiveAreas>();
 
   for (const area of effectiveAreas) {
     const floorObj = area.floor_id ? hass.floors?.[area.floor_id] : undefined;
-    const level = typeof floorObj?.level === 'number' && Number.isFinite(floorObj.level) ? floorObj.level : 1;
-    const floorName = floorObj?.name || (level === 1 ? '1F' : `${level}F`);
+    const custom = customByArea.get(area.area_id);
+    const haLevel = typeof floorObj?.level === 'number' && Number.isFinite(floorObj.level) ? floorObj.level : undefined;
+    const level = custom?.floor ?? inferFloorLevel(area.name, area.area_id, haLevel);
+    const useHaFloorName = floorObj?.name && (haLevel === undefined || Math.round(haLevel) === level);
+    const floorName = formatFloorLabel(level, useHaFloorName ? floorObj!.name : undefined);
     if (!floorMeta.has(level)) floorMeta.set(level, floorName);
     const list = areasByFloor.get(level) || [];
     list.push(area);
     areasByFloor.set(level, list);
-  }
-
-  const customByArea = new Map<string, Scene3DRoomLayout>();
-  for (const customRoom of sceneCfg.rooms || []) {
-    customByArea.set(customRoom.area_id, customRoom);
   }
 
   const rooms: Scene3DRoomModel[] = [];
@@ -410,7 +496,7 @@ export function buildScene3DSnapshot(
 
   for (const level of sortedFloorLevels) {
     const floorAreas = areasByFloor.get(level) || [];
-    const floorName = floorMeta.get(level) || `${level}F`;
+    const floorName = floorMeta.get(level) || formatFloorLabel(level);
 
     const autoPacked = autoPackFloorRooms(
       floorAreas.map(area => {
@@ -496,7 +582,7 @@ export function buildScene3DSnapshot(
 
   const weather = getWeather(hass, effective?.header?.weather_entity);
   const sun = extractSunSnapshot(hass);
-  const floors = sortedFloorLevels.map(level => ({ level, name: floorMeta.get(level) || `${level}F` }));
+  const floors = sortedFloorLevels.map(level => ({ level, name: floorMeta.get(level) || formatFloorLabel(level) }));
 
   return {
     config: sceneCfg,
@@ -504,6 +590,7 @@ export function buildScene3DSnapshot(
     weather_condition: weather.has_data ? weather.condition : '',
     floors,
     rooms,
+    all_areas: allAreasMeta,
     bounds: {
       minX,
       minY,

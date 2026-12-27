@@ -1,13 +1,19 @@
 import { escapeAttribute, escapeHTML } from '../utils/html';
+import { buildFloorplanAIPrompt, parseFloorplanJSON, serializeFloorplanJSON } from './floorplan-ai-prompt';
+import { applyDetectedRectsToRooms, detectRoomsFromImageUrl } from './floorplan-image-detect';
+import { formatFloorLabel, isLikelyVirtualArea, isSafeModelUrl } from './floorplan-layout';
+import { parseGLBArrayBuffer, type ParsedGLBMesh } from './glb-loader';
 import type {
+  Scene3DAreaOption,
   Scene3DCameraPreset,
   Scene3DConfig,
-  Scene3DRoomLayout,
   Scene3DRoomModel,
   Scene3DRoomType,
   Scene3DStyle,
   Scene3DWallSide,
 } from './types';
+
+const FLOOR_PRESETS = [-2, -1, 0, 1, 2, 3, 4];
 
 const STYLE_OPTIONS: Array<{ id: Scene3DStyle; name: string; desc: string; swatch: string }> = [
   { id: 'architectural', name: '极简白模', desc: '苹果建筑沙盘质感', swatch: 'linear-gradient(135deg,#F7F6F2 0%,#DEDBD2 55%,#4F6EF7 100%)' },
@@ -34,10 +40,81 @@ const WALL_LABELS: Array<{ id: Scene3DWallSide; label: string }> = [
 ];
 
 const MODAL_ID = 'hdp-scene3d-customizer-modal';
+const UNDERLAY_STORAGE_KEY = 'hdp_s3d_underlay';
+
+interface FloorplanUnderlayState {
+  url: string;
+  opacity: number;
+  community: string;
+}
+
+export function isSafeUnderlayUrl(raw: string): boolean {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  if (s.startsWith('/')) return !s.startsWith('//');
+  if (s.startsWith('data:image/')) return true;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function buildCommunitySearchUrl(provider: 'baidu' | 'bing' | 'ke', query: string): string {
+  const trimmed = String(query || '').trim();
+  const baseQuery = trimmed ? `${trimmed} 户型图` : '小区 户型图';
+  if (provider === 'baidu') {
+    return `https://image.baidu.com/search/index?tn=baiduimage&word=${encodeURIComponent(baseQuery)}`;
+  }
+  if (provider === 'bing') {
+    return `https://www.bing.com/images/search?q=${encodeURIComponent(baseQuery)}`;
+  }
+  return `https://www.ke.com/xiaoqu/rs${encodeURIComponent(trimmed || '户型')}/`;
+}
+
+function loadUnderlayState(): FloorplanUnderlayState {
+  try {
+    const raw = localStorage.getItem(UNDERLAY_STORAGE_KEY);
+    if (!raw) return { url: '', opacity: 45, community: '' };
+    const parsed = JSON.parse(raw) as Partial<FloorplanUnderlayState>;
+    const url = typeof parsed.url === 'string' && isSafeUnderlayUrl(parsed.url) ? parsed.url : '';
+    const opacity = Math.max(0, Math.min(90, Number.isFinite(Number(parsed.opacity)) ? Number(parsed.opacity) : 45));
+    const community = typeof parsed.community === 'string' ? parsed.community : '';
+    return { url, opacity, community };
+  } catch {
+    return { url: '', opacity: 45, community: '' };
+  }
+}
+
+function saveUnderlayState(state: FloorplanUnderlayState): boolean {
+  try {
+    if (!state.url && !state.community) {
+      localStorage.removeItem(UNDERLAY_STORAGE_KEY);
+      return true;
+    }
+    localStorage.setItem(UNDERLAY_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findThemeHost(): Element | null {
+  const hdpRoot = typeof (window as any).hdpGetRoot === 'function' ? (window as any).hdpGetRoot() : null;
+  if (hdpRoot) return hdpRoot;
+  const v6Host = document.querySelector('hdp-v6-app');
+  if (v6Host?.shadowRoot) {
+    return v6Host.shadowRoot.querySelector('.app') || v6Host;
+  }
+  return document.documentElement;
+}
 
 export interface Scene3DCustomizerCallbacks {
   initialConfig: Scene3DConfig;
   currentRooms: Scene3DRoomModel[];
+  allAreas?: Scene3DAreaOption[];
+  onCustomModelParsed?: (mesh: ParsedGLBMesh | null, url: string) => void;
   onPreview: (draft: Scene3DConfig) => void;
   onSave: (draft: Scene3DConfig) => void;
   onResetAuto: () => Scene3DConfig;
@@ -215,9 +292,114 @@ function buildModalCSS(): string {
     @media (max-width: 720px) {
       #${MODAL_ID} .s3c-editor-grid { grid-template-columns: 1fr; }
     }
+    #${MODAL_ID} .s3c-underlay-panel {
+      display: grid;
+      gap: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.1));
+      background: var(--hdp-surface-muted, rgba(127,127,127,0.05));
+    }
+    #${MODAL_ID} .s3c-underlay-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    #${MODAL_ID} .s3c-input {
+      flex: 1 1 200px;
+      min-width: 0;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.15));
+      background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+      color: inherit;
+      font: inherit;
+      font-size: 12px;
+    }
+    #${MODAL_ID} .s3c-file-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.14));
+      background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+      color: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #${MODAL_ID} .s3c-file-label input[type="file"] {
+      display: none;
+    }
+    #${MODAL_ID} .s3c-underlay-note {
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--hdp-text-muted, #6B7280);
+    }
+    #${MODAL_ID} .s3c-pill--accent {
+      background: color-mix(in srgb, var(--hdp-primary, #4F6EF7) 14%, transparent);
+      border-color: color-mix(in srgb, var(--hdp-primary, #4F6EF7) 42%, transparent);
+      color: var(--hdp-primary, #4F6EF7);
+    }
+    #${MODAL_ID} .s3c-json-area {
+      width: 100%;
+      min-height: 92px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.15));
+      background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+      color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      resize: vertical;
+    }
+    #${MODAL_ID} .s3c-area-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    #${MODAL_ID} .s3c-area-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.14));
+      background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+      color: inherit;
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #${MODAL_ID} .s3c-area-chip[data-hidden="true"] {
+      opacity: 0.48;
+      text-decoration: line-through;
+      border-style: dashed;
+    }
+    #${MODAL_ID} .s3c-area-chip small {
+      font-size: 10px;
+      color: var(--hdp-text-muted, #6B7280);
+    }
+    #${MODAL_ID} .s3c-underlay-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 0;
+    }
     #${MODAL_ID} .s3c-plan-canvas {
       position: relative;
-      min-height: 220px;
+      min-height: 260px;
       border-radius: 12px;
       border: 1px solid var(--hdp-border, rgba(0,0,0,0.1));
       background:
@@ -230,6 +412,7 @@ function buildModalCSS(): string {
     }
     #${MODAL_ID} .s3c-room-block {
       position: absolute;
+      z-index: 1;
       border-radius: 8px;
       border: 1.5px solid var(--hdp-border, rgba(79,110,247,0.28));
       background: var(--hdp-surface-card, rgba(255,255,255,0.9));
@@ -244,7 +427,12 @@ function buildModalCSS(): string {
       cursor: pointer;
       padding: 4px;
       text-align: center;
-      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+    }
+    #${MODAL_ID} .s3c-plan-canvas[data-has-underlay="true"] .s3c-room-block {
+      background: color-mix(in srgb, var(--hdp-surface-card, #ffffff) 62%, transparent);
+      border-color: color-mix(in srgb, var(--hdp-primary, #4F6EF7) 68%, transparent);
+      backdrop-filter: blur(2px);
     }
     #${MODAL_ID} .s3c-room-block[data-selected="true"] {
       border-color: var(--hdp-primary, #4F6EF7);
@@ -323,26 +511,78 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
   if (existing) existing.remove();
 
   // Clone draft from initial config + current resolved rooms
+  const initialHidden = new Set(callbacks.initialConfig.hidden_areas || []);
+  const roomById = new Map(callbacks.currentRooms.map(r => [r.area_id, r]));
+  const allAreasList: Scene3DAreaOption[] = (callbacks.allAreas && callbacks.allAreas.length > 0)
+    ? callbacks.allAreas.map(a => ({ ...a, hidden: initialHidden.has(a.area_id) || a.hidden }))
+    : callbacks.currentRooms.map(r => ({
+      area_id: r.area_id,
+      name: r.name,
+      floor: r.floor,
+      hidden: initialHidden.has(r.area_id),
+      virtual_hint: isLikelyVirtualArea(r.name, r.area_id),
+    }));
+
   const draft: Scene3DConfig = {
     style: callbacks.initialConfig.style || 'architectural',
     north_angle: Number(callbacks.initialConfig.north_angle || 0),
     camera_preset: callbacks.initialConfig.camera_preset || 'iso',
     show_labels: callbacks.initialConfig.show_labels !== false,
     show_time_scrubber: callbacks.initialConfig.show_time_scrubber !== false,
-    rooms: callbacks.currentRooms.map(r => ({
-      area_id: r.area_id,
-      label: r.name,
-      room_type: r.room_type,
-      floor: r.floor,
-      x: r.x,
-      y: r.y,
-      w: r.w,
-      h: r.h,
-      windows: [...r.windows],
-    })),
+    hidden_areas: Array.from(initialHidden),
+    custom_model_url: callbacks.initialConfig.custom_model_url || '',
+    rooms: allAreasList.map(a => {
+      const existing = roomById.get(a.area_id);
+      if (existing) {
+        return {
+          area_id: existing.area_id,
+          label: existing.name,
+          room_type: existing.room_type,
+          floor: existing.floor,
+          x: existing.x,
+          y: existing.y,
+          w: existing.w,
+          h: existing.h,
+          windows: [...existing.windows],
+        };
+      }
+      return {
+        area_id: a.area_id,
+        label: a.name,
+        room_type: 'living' as Scene3DRoomType,
+        floor: a.floor,
+        x: 0,
+        y: 0,
+        w: 2.5,
+        h: 2,
+        windows: ['south'] as Scene3DWallSide[],
+      };
+    }),
   };
 
-  let selectedAreaId = draft.rooms?.[0]?.area_id || '';
+  const defaultEditFloor = (() => {
+    const visibleInit = callbacks.currentRooms;
+    const levels = Array.from(new Set(visibleInit.map(r => r.floor))).sort((a, b) => a - b);
+    if (levels.includes(1)) return 1;
+    const counts = new Map<number, number>();
+    for (const r of visibleInit) counts.set(r.floor, (counts.get(r.floor) || 0) + 1);
+    let best = levels[0] ?? 1;
+    let bestCount = -1;
+    for (const lvl of levels) {
+      const c = counts.get(lvl) || 0;
+      if (c > bestCount) { bestCount = c; best = lvl; }
+    }
+    return best;
+  })();
+
+  let editingFloor = defaultEditFloor;
+  let selectedAreaId = callbacks.currentRooms.find(r => r.floor === defaultEditFloor)?.area_id || callbacks.currentRooms[0]?.area_id || draft.rooms?.[0]?.area_id || '';
+  const underlay: FloorplanUnderlayState = loadUnderlayState();
+  let underlayHint = '';
+  let modelHint = '';
+  let aiJsonHint = '';
+  let aiJsonText = '';
+  let detecting = false;
 
   const overlay = document.createElement('div');
   overlay.id = MODAL_ID;
@@ -350,10 +590,10 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', '定制 3D 光影户型');
 
-  // Copy computed HDP CSS variables from #hdp-root so modal matches user's active theme (light/dark/custom)
-  const hdpRoot = typeof (window as any).hdpGetRoot === 'function' ? (window as any).hdpGetRoot() : null;
-  if (hdpRoot && typeof getComputedStyle === 'function') {
-    const cs = getComputedStyle(hdpRoot);
+  // Copy computed HDP CSS variables from v5 #hdp-root or v6 <hdp-v6-app> shadow host
+  const themeHost = findThemeHost();
+  if (themeHost && typeof getComputedStyle === 'function') {
+    const cs = getComputedStyle(themeHost);
     for (const token of [
       '--hdp-modal-bg', '--hdp-card-bg', '--hdp-surface-card', '--hdp-surface-muted',
       '--hdp-control-bg', '--hdp-text', '--hdp-text-secondary', '--hdp-text-muted',
@@ -385,11 +625,18 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
   };
 
   const renderModal = () => {
-    const rooms = draft.rooms || [];
-    const selected = rooms.find(r => r.area_id === selectedAreaId) || rooms[0];
+    const hiddenSet = new Set(draft.hidden_areas || []);
+    const allDraftRooms = draft.rooms || [];
+    const visibleRooms = allDraftRooms.filter(r => !hiddenSet.has(r.area_id));
+    const availableFloors = Array.from(new Set(visibleRooms.map(r => r.floor ?? 1))).sort((a, b) => a - b);
+    if (!availableFloors.includes(editingFloor)) {
+      editingFloor = availableFloors[0] ?? 1;
+    }
+    const rooms = visibleRooms.filter(r => (r.floor ?? 1) === editingFloor);
+    const selected = rooms.find(r => r.area_id === selectedAreaId) || rooms[0] || visibleRooms[0];
     if (selected) selectedAreaId = selected.area_id;
 
-    // Fit rooms into 2D preview canvas
+    // Fit rooms on the active editing floor into 2D preview canvas
     let maxX = 4;
     let maxY = 3;
     for (const r of rooms) {
@@ -420,21 +667,45 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       </button>
     `).join('');
 
+    const floorFilterHTML = availableFloors.length > 0
+      ? `<div class="s3c-row" style="margin-bottom:8px;">
+          <span style="font-size:11px;font-weight:700;color:var(--hdp-text-secondary,#4B5563);">当前编辑楼层：</span>
+          ${availableFloors.map(lvl => `<button type="button" class="s3c-pill" data-s3c-edit-floor="${lvl}" data-active="${editingFloor === lvl ? 'true' : 'false'}">${escapeHTML(formatFloorLabel(lvl))}</button>`).join('')}
+        </div>`
+      : '';
+
+    const areaChipsHTML = allAreasList.map(a => {
+      const isHidden = hiddenSet.has(a.area_id);
+      const tag = a.virtual_hint ? '<small>· 虚拟</small>' : '';
+      return `<button type="button" class="s3c-area-chip" data-s3c-toggle-area="${escapeAttribute(a.area_id)}" data-hidden="${isHidden ? 'true' : 'false'}" title="点击切换该空间是否在 3D 户型中显示">
+        <span>${isHidden ? '✕' : '✓'} ${escapeHTML(a.name)}</span>${tag}
+      </button>`;
+    }).join('');
+
     const northAngle = Number(draft.north_angle || 0);
+    const floorOptions = Array.from(new Set([...FLOOR_PRESETS, ...(availableFloors || [])])).sort((a, b) => a - b);
     const inspectorHTML = selected
       ? `
         <div style="font-size:13px;font-weight:800;">选中房间：${escapeHTML(selected.label || selected.area_id)}</div>
-        <div class="s3c-field">
-          <span>房间类型（自动匹配 3D 家具）</span>
-          <select data-s3c-room-type>
-            ${ROOM_TYPE_LABELS.map(t => `<option value="${t.id}"${selected.room_type === t.id ? ' selected' : ''}>${t.label}</option>`).join('')}
-          </select>
+        <div class="s3c-num-grid">
+          <div class="s3c-field">
+            <span>房间类型（家具）</span>
+            <select data-s3c-room-type>
+              ${ROOM_TYPE_LABELS.map(t => `<option value="${t.id}"${selected.room_type === t.id ? ' selected' : ''}>${t.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="s3c-field">
+            <span>所属楼层</span>
+            <select data-s3c-room-floor>
+              ${floorOptions.map(lvl => `<option value="${lvl}"${(selected.floor ?? 1) === lvl ? ' selected' : ''}>${escapeHTML(formatFloorLabel(lvl))}</option>`).join('')}
+            </select>
+          </div>
         </div>
         <div class="s3c-num-grid">
-          <label class="s3c-field"><span>位置 X (m)</span><input type="number" step="0.5" min="0" max="20" value="${selected.x}" data-s3c-dim="x"></label>
-          <label class="s3c-field"><span>位置 Y (m)</span><input type="number" step="0.5" min="0" max="20" value="${selected.y}" data-s3c-dim="y"></label>
-          <label class="s3c-field"><span>宽度 W (m)</span><input type="number" step="0.5" min="1.5" max="10" value="${selected.w}" data-s3c-dim="w"></label>
-          <label class="s3c-field"><span>进深 H (m)</span><input type="number" step="0.5" min="1.5" max="10" value="${selected.h}" data-s3c-dim="h"></label>
+          <label class="s3c-field"><span>位置 X (m)</span><input type="number" step="0.1" min="0" max="24" value="${selected.x}" data-s3c-dim="x"></label>
+          <label class="s3c-field"><span>位置 Y (m)</span><input type="number" step="0.1" min="0" max="24" value="${selected.y}" data-s3c-dim="y"></label>
+          <label class="s3c-field"><span>宽度 W (m)</span><input type="number" step="0.1" min="1.5" max="10" value="${selected.w}" data-s3c-dim="w"></label>
+          <label class="s3c-field"><span>进深 H (m)</span><input type="number" step="0.1" min="1.5" max="10" value="${selected.h}" data-s3c-dim="h"></label>
         </div>
         <div>
           <div style="font-size:11px;font-weight:600;color:var(--hdp-text-secondary,#4B5563);margin-bottom:6px;">开窗墙面（影响阳光射入与窗帘）</div>
@@ -446,7 +717,7 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
           </div>
         </div>
       `
-      : '<div style="font-size:12px;color:var(--hdp-text-muted)">暂无房间可编辑</div>';
+      : '<div style="font-size:12px;color:var(--hdp-text-muted)">暂无可编辑房间</div>';
 
     overlay.innerHTML = `
       <style>${buildModalCSS()}</style>
@@ -482,14 +753,96 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
             </div>
           </div>
           <div>
-            <div class="s3c-section-title">3. 可视化户型编排（点击房间调整位置、尺寸、家具与窗户）</div>
+            <div class="s3c-section-title">3. 可视化户型编排（支持小区搜索、底图描图、自动识别生成布局与多楼层）</div>
+            <div class="s3c-underlay-panel">
+              <div class="s3c-underlay-row">
+                <input
+                  type="search"
+                  class="s3c-input"
+                  data-s3c-community
+                  placeholder="输入小区名/户型，如：万科翡翠公园 3室2厅"
+                  value="${escapeAttribute(underlay.community)}"
+                >
+                <button type="button" class="s3c-pill" data-s3c-search="baidu">百度图片</button>
+                <button type="button" class="s3c-pill" data-s3c-search="bing">必应图片</button>
+                <button type="button" class="s3c-pill" data-s3c-search="ke">贝壳找房</button>
+              </div>
+              <div class="s3c-underlay-row">
+                <label class="s3c-file-label">
+                  导入本地户型图
+                  <input type="file" accept="image/*" data-s3c-underlay-file>
+                </label>
+                <input
+                  type="url"
+                  class="s3c-input"
+                  data-s3c-underlay-url
+                  placeholder="或粘贴图片链接（https:// 或 /local/...）"
+                  value="${escapeAttribute(underlay.url.startsWith('data:') ? '' : underlay.url)}"
+                >
+                <label class="s3c-underlay-row" style="gap:6px;font-size:11px;font-weight:600;color:var(--hdp-text-secondary,#4B5563);">
+                  <span>透明度</span>
+                  <input type="range" min="0" max="90" step="5" value="${underlay.opacity}" data-s3c-underlay-opacity style="width:76px;accent-color:var(--hdp-primary,#4F6EF7);">
+                  <span data-s3c-underlay-opacity-val style="min-width:28px;font-variant-numeric:tabular-nums;">${underlay.opacity}%</span>
+                </label>
+                ${underlay.url ? `<button type="button" class="s3c-pill s3c-pill--accent" data-s3c-detect-rooms${detecting ? ' disabled' : ''}>${detecting ? '识别中…' : '✦ 从底图生成布局'}</button>` : ''}
+                ${underlay.url ? '<button type="button" class="s3c-pill" data-s3c-underlay-clear>清除底图</button>' : ''}
+              </div>
+              ${underlayHint ? `<div class="s3c-underlay-note">${escapeHTML(underlayHint)}</div>` : ''}
+            </div>
+            ${floorFilterHTML}
             <div class="s3c-editor-grid">
-              <div class="s3c-plan-canvas">${blocksHTML}</div>
+              <div class="s3c-plan-canvas" data-has-underlay="${underlay.url ? 'true' : 'false'}">
+                ${underlay.url ? `<img class="s3c-underlay-img" src="${escapeAttribute(underlay.url)}" alt="户型底图" style="opacity:${(underlay.opacity / 100).toFixed(2)};">` : ''}
+                ${blocksHTML}
+              </div>
               <div class="s3c-inspector">${inspectorHTML}</div>
+            </div>
+            <div class="s3c-underlay-panel" style="margin-top:10px;margin-bottom:0;">
+              <div class="s3c-underlay-row" style="justify-content:space-between;">
+                <span style="font-size:12px;font-weight:700;">AI 读图生成精确户型 / JSON 导入导出</span>
+                <div class="s3c-underlay-row" style="gap:6px;">
+                  <button type="button" class="s3c-pill s3c-pill--accent" data-s3c-copy-ai-prompt>✦ 复制 AI 读图提示词</button>
+                  <button type="button" class="s3c-pill" data-s3c-export-json>导出当前 JSON</button>
+                  <button type="button" class="s3c-pill" data-s3c-import-json>导入并预览</button>
+                </div>
+              </div>
+              <textarea
+                class="s3c-json-area"
+                data-s3c-json-input
+                placeholder="将 AI 识别户型图返回的 JSON（支持直接粘贴 json 代码块）粘贴到此，点击「导入并预览」即可 1:1 还原比例与朝向…"
+              >${escapeHTML(aiJsonText)}</textarea>
+              <div class="s3c-underlay-note">${escapeHTML(aiJsonHint || '推荐：复制提示词后与 CAD / 贝壳户型图一并发给 Gemini、ChatGPT 或豆包，无需裁剪修图即可生成精确房间比例。')}</div>
             </div>
           </div>
           <div>
-            <div class="s3c-section-title">4. 默认视角与显示项</div>
+            <div class="s3c-row" style="justify-content:space-between;margin-bottom:8px;">
+              <div class="s3c-section-title" style="margin-bottom:0;">4. 空间显示（可隐藏机柜/弱电等虚拟空间）</div>
+              <button type="button" class="s3c-pill" data-s3c-auto-hide-virtual>一键隐藏虚拟空间</button>
+            </div>
+            <div class="s3c-area-grid">${areaChipsHTML}</div>
+          </div>
+          <div>
+            <div class="s3c-section-title">5. 第三方 3D 户型模型（可选，支持 .glb 二进制格式）</div>
+            <div class="s3c-underlay-panel" style="margin-bottom:0;">
+              <div class="s3c-underlay-row">
+                <label class="s3c-file-label">
+                  本地预览 .glb
+                  <input type="file" accept=".glb,model/gltf-binary" data-s3c-glb-file>
+                </label>
+                <input
+                  type="url"
+                  class="s3c-input"
+                  data-s3c-glb-url
+                  placeholder="填写持久化模型路径（如 /local/home.glb 或 https://...）"
+                  value="${escapeAttribute(draft.custom_model_url || '')}"
+                >
+                ${draft.custom_model_url ? '<button type="button" class="s3c-pill" data-s3c-glb-clear>恢复程序户型</button>' : ''}
+              </div>
+              <div class="s3c-underlay-note">${escapeHTML(modelHint || '支持 Sweet Home 3D / Blender / 酷家乐导出的 glTF 2.0 (.glb) 文件；加载后自动接收实时太阳光影与房间灯光。')}</div>
+            </div>
+          </div>
+          <div>
+            <div class="s3c-section-title">6. 默认视角与显示项</div>
             <div class="s3c-row">
               ${([
                 { id: 'iso', label: '斜45° 沙盘' },
@@ -538,10 +891,156 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
         draft.camera_preset = fresh.camera_preset || 'iso';
         draft.show_labels = fresh.show_labels !== false;
         draft.show_time_scrubber = fresh.show_time_scrubber !== false;
+        draft.hidden_areas = [];
+        draft.custom_model_url = '';
         draft.rooms = fresh.rooms ? fresh.rooms.map(r => ({ ...r, windows: r.windows ? [...r.windows] : [] })) : undefined;
+        modelHint = '';
         renderModal();
         emitPreview();
       }
+      return;
+    }
+
+    const editFloorBtn = target.closest('[data-s3c-edit-floor]') as HTMLElement | null;
+    if (editFloorBtn) {
+      editingFloor = Number(editFloorBtn.getAttribute('data-s3c-edit-floor') || 1);
+      const firstOnFloor = (draft.rooms || []).find(r => !(draft.hidden_areas || []).includes(r.area_id) && (r.floor ?? 1) === editingFloor);
+      if (firstOnFloor) selectedAreaId = firstOnFloor.area_id;
+      renderModal();
+      return;
+    }
+
+    const areaToggleBtn = target.closest('[data-s3c-toggle-area]') as HTMLElement | null;
+    if (areaToggleBtn) {
+      const aid = areaToggleBtn.getAttribute('data-s3c-toggle-area') || '';
+      const set = new Set(draft.hidden_areas || []);
+      if (set.has(aid)) set.delete(aid);
+      else if (set.size < allAreasList.length - 1) set.add(aid);
+      draft.hidden_areas = Array.from(set);
+      renderModal();
+      emitPreview();
+      return;
+    }
+
+    if (target.closest('[data-s3c-auto-hide-virtual]')) {
+      const set = new Set(draft.hidden_areas || []);
+      for (const a of allAreasList) {
+        if ((a.virtual_hint || isLikelyVirtualArea(a.name, a.area_id)) && set.size < allAreasList.length - 1) {
+          set.add(a.area_id);
+        }
+      }
+      draft.hidden_areas = Array.from(set);
+      renderModal();
+      emitPreview();
+      return;
+    }
+
+    if (target.closest('[data-s3c-detect-rooms]') && underlay.url && !detecting) {
+      detecting = true;
+      underlayHint = '正在分析户型图墙体与封闭空间…';
+      renderModal();
+      detectRoomsFromImageUrl(underlay.url).then(result => {
+        detecting = false;
+        if (result.error || !result.rooms.length) {
+          underlayHint = result.error || '未能从该图片识别出封闭房间。';
+          renderModal();
+          return;
+        }
+        const applied = applyDetectedRectsToRooms(draft.rooms || [], result, editingFloor);
+        draft.rooms = applied.nextRooms;
+        underlayHint = `已识别 ${applied.detectedCount} 个空间，并自动对齐当前楼层 ${applied.matchedCount} 个房间（可继续手动微调位置与窗户）。`;
+        renderModal();
+        emitPreview();
+      });
+      return;
+    }
+
+    if (target.closest('[data-s3c-glb-clear]')) {
+      draft.custom_model_url = '';
+      modelHint = '已恢复为程序化 3D 光影户型。';
+      callbacks.onCustomModelParsed?.(null, '');
+      renderModal();
+      emitPreview();
+      return;
+    }
+
+    if (target.closest('[data-s3c-copy-ai-prompt]')) {
+      const prompt = buildFloorplanAIPrompt(allAreasList, editingFloor);
+      aiJsonHint = '提示词已生成：请连同户型图发给多模态 AI（Gemini / ChatGPT / 豆包等），再把返回的 JSON 粘贴到上方并点击「导入并预览」。';
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(prompt)
+          .then(() => {
+            aiJsonHint = '已复制 AI 读图提示词！请连同户型图发给多模态 AI，再把返回的 JSON 粘贴到上方点击「导入并预览」。';
+            const note = overlay.querySelector('[data-s3c-json-input]')?.nextElementSibling;
+            if (note) note.textContent = aiJsonHint;
+          })
+          .catch(() => {
+            aiJsonText = prompt;
+            aiJsonHint = '当前环境无法自动写入剪贴板，已填入文本框，请全选复制（Ctrl+C）。';
+            renderModal();
+          });
+      } else {
+        aiJsonText = prompt;
+        aiJsonHint = '已将提示词填入文本框，请全选复制（Ctrl+C）。';
+      }
+      renderModal();
+      return;
+    }
+
+    if (target.closest('[data-s3c-export-json]')) {
+      aiJsonText = serializeFloorplanJSON(draft);
+      aiJsonHint = '已导出当前户型配置 JSON（含朝向、隐藏空间与全部房间坐标）。';
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(aiJsonText).then(() => {
+          aiJsonHint = '已导出并复制当前户型 JSON 到剪贴板，可用于备份或分享。';
+          const note = overlay.querySelector('[data-s3c-json-input]')?.nextElementSibling;
+          if (note) note.textContent = aiJsonHint;
+        }).catch(() => {});
+      }
+      renderModal();
+      return;
+    }
+
+    if (target.closest('[data-s3c-import-json]')) {
+      const ta = overlay.querySelector('[data-s3c-json-input]') as HTMLTextAreaElement | null;
+      aiJsonText = ta?.value ?? aiJsonText;
+      const res = parseFloorplanJSON(aiJsonText, allAreasList.map(a => a.area_id));
+      if (!res.ok || !res.config) {
+        aiJsonHint = res.error || '导入失败，请检查 JSON 格式。';
+        renderModal();
+        return;
+      }
+      const cfg = res.config;
+      if (cfg.style) draft.style = cfg.style;
+      if (cfg.north_angle !== undefined) draft.north_angle = cfg.north_angle;
+      if (cfg.hidden_areas !== undefined) {
+        const knownIds = new Set(allAreasList.map(a => a.area_id));
+        draft.hidden_areas = cfg.hidden_areas.filter(id => knownIds.has(id));
+      }
+      if (cfg.rooms && cfg.rooms.length) {
+        const incoming = new Map(cfg.rooms.map(r => [r.area_id, r]));
+        draft.rooms = (draft.rooms || []).map(existing => {
+          const hit = incoming.get(existing.area_id);
+          if (!hit) return existing;
+          return {
+            ...existing,
+            label: hit.label || existing.label,
+            room_type: hit.room_type || existing.room_type,
+            floor: hit.floor !== undefined ? hit.floor : existing.floor,
+            x: hit.x,
+            y: hit.y,
+            w: hit.w,
+            h: hit.h,
+            windows: hit.windows !== undefined ? [...hit.windows] : existing.windows,
+          };
+        });
+      }
+      const unmatchedNote = res.unmatchedIds.length
+        ? `（已忽略 ${res.unmatchedIds.length} 个未匹配区域：${res.unmatchedIds.slice(0, 3).join(', ')}）`
+        : '';
+      aiJsonHint = `已导入并实时预览 ${res.matchedCount} 个房间${unmatchedNote}。确认无误后点击右下角「保存并应用」。`;
+      renderModal();
+      emitPreview();
       return;
     }
 
@@ -585,6 +1084,26 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       return;
     }
 
+    const searchBtn = target.closest('[data-s3c-search]') as HTMLElement | null;
+    if (searchBtn) {
+      const provider = searchBtn.getAttribute('data-s3c-search') as 'baidu' | 'bing' | 'ke';
+      const inputEl = overlay.querySelector('[data-s3c-community]') as HTMLInputElement | null;
+      underlay.community = (inputEl?.value || underlay.community).trim();
+      saveUnderlayState(underlay);
+      const url = buildCommunitySearchUrl(provider, underlay.community);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    const clearUnderlayBtn = target.closest('[data-s3c-underlay-clear]') as HTMLElement | null;
+    if (clearUnderlayBtn) {
+      underlay.url = '';
+      underlayHint = '';
+      saveUnderlayState(underlay);
+      renderModal();
+      return;
+    }
+
     const wallBtn = target.closest('[data-s3c-wall]') as HTMLElement | null;
     if (wallBtn) {
       const side = wallBtn.getAttribute('data-s3c-wall') as Scene3DWallSide;
@@ -610,12 +1129,113 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       if (dial) dial.textContent = `${draft.north_angle}°`;
       if (needle) needle.style.transform = `rotate(${draft.north_angle}deg)`;
       emitPreview();
+      return;
+    }
+    if (target.hasAttribute('data-s3c-underlay-opacity')) {
+      underlay.opacity = Math.max(0, Math.min(90, Number(target.value || 45)));
+      const label = overlay.querySelector('[data-s3c-underlay-opacity-val]');
+      if (label) label.textContent = `${underlay.opacity}%`;
+      const img = overlay.querySelector('.s3c-underlay-img') as HTMLImageElement | null;
+      if (img) img.style.opacity = (underlay.opacity / 100).toFixed(2);
+      saveUnderlayState(underlay);
+      return;
+    }
+    if (target.hasAttribute('data-s3c-community')) {
+      underlay.community = target.value;
+      return;
+    }
+    if (target.hasAttribute('data-s3c-json-input')) {
+      aiJsonText = target.value;
     }
   });
 
   overlay.addEventListener('change', e => {
     const target = e.target as HTMLInputElement | HTMLSelectElement | null;
     if (!target) return;
+    if (target.hasAttribute('data-s3c-community')) {
+      underlay.community = target.value.trim();
+      saveUnderlayState(underlay);
+      return;
+    }
+    if (target.hasAttribute('data-s3c-underlay-file')) {
+      const file = (target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        underlayHint = '请选择图片格式的户型图（PNG / JPG / WebP 等）。';
+        renderModal();
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!isSafeUnderlayUrl(result)) return;
+        underlay.url = result;
+        const saved = saveUnderlayState(underlay);
+        underlayHint = saved
+          ? `已加载本地底图：${file.name}（仅保存在当前浏览器 localStorage，不会增加 HA 存储负担）`
+          : `已加载本地底图：${file.name}（图片较大，仅本次编辑有效；建议压缩或使用 /local/ 链接持久化）`;
+        renderModal();
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    if (target.hasAttribute('data-s3c-underlay-url')) {
+      const raw = target.value.trim();
+      if (!raw) {
+        underlay.url = '';
+        underlayHint = '';
+        saveUnderlayState(underlay);
+        renderModal();
+        return;
+      }
+      if (!isSafeUnderlayUrl(raw)) {
+        underlayHint = '无效的图片链接：仅支持 https://、http:// 或 /local/... 路径。';
+        renderModal();
+        return;
+      }
+      underlay.url = raw;
+      underlayHint = '已应用底图链接，调节透明度即可在上方对照调整房间位置与尺寸。';
+      saveUnderlayState(underlay);
+      renderModal();
+      return;
+    }
+    if (target.hasAttribute('data-s3c-glb-file')) {
+      const file = (target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      file.arrayBuffer()
+        .then(buf => {
+          const mesh = parseGLBArrayBuffer(buf);
+          callbacks.onCustomModelParsed?.(mesh, file.name);
+          modelHint = `已预览本地模型：${file.name}（${mesh.triangleCount} 三角面）。如需持久保存，请上传到 HA /config/www/ 后在右侧填入 /local/... 链接。`;
+          renderModal();
+        })
+        .catch((err: Error) => {
+          modelHint = `模型解析失败：${err.message}`;
+          renderModal();
+        });
+      return;
+    }
+    if (target.hasAttribute('data-s3c-glb-url')) {
+      const raw = target.value.trim();
+      if (!raw) {
+        draft.custom_model_url = '';
+        modelHint = '';
+        callbacks.onCustomModelParsed?.(null, '');
+        renderModal();
+        emitPreview();
+        return;
+      }
+      if (!isSafeModelUrl(raw)) {
+        modelHint = '无效的模型路径：仅支持 /local/... 或 https://... / http://...';
+        renderModal();
+        return;
+      }
+      draft.custom_model_url = raw;
+      modelHint = `已关联 3D 模型：${raw}（保存后将在主卡片实时加载）。`;
+      renderModal();
+      emitPreview();
+      return;
+    }
     const room = (draft.rooms || []).find(r => r.area_id === selectedAreaId);
     if (!room) return;
     if (target.hasAttribute('data-s3c-room-type')) {
@@ -624,12 +1244,22 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       emitPreview();
       return;
     }
+    if (target.hasAttribute('data-s3c-room-floor')) {
+      const lvl = Math.max(-5, Math.min(20, Math.round(Number(target.value))));
+      if (Number.isFinite(lvl)) {
+        room.floor = lvl;
+        editingFloor = lvl;
+        renderModal();
+        emitPreview();
+      }
+      return;
+    }
     const dim = target.getAttribute('data-s3c-dim') as 'x' | 'y' | 'w' | 'h' | null;
     if (dim) {
       const val = Number(target.value);
       if (Number.isFinite(val)) {
-        if (dim === 'w' || dim === 'h') room[dim] = Math.max(1.5, Math.min(10, Math.round(val * 2) / 2));
-        else room[dim] = Math.max(0, Math.min(20, Math.round(val * 2) / 2));
+        if (dim === 'w' || dim === 'h') room[dim] = Math.max(1.5, Math.min(10, Math.round(val * 10) / 10));
+        else room[dim] = Math.max(0, Math.min(24, Math.round(val * 10) / 10));
         renderModal();
         emitPreview();
       }

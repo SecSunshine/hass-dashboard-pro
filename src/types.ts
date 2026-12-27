@@ -623,8 +623,10 @@ export interface Scene3DConfig {
   camera_preset?: Scene3DCameraPreset;
   show_labels?: boolean;
   show_time_scrubber?: boolean;
+  /** Area IDs hidden strictly from the 3D scene (e.g. virtual spaces like server racks). */
+  hidden_areas?: string[];
   rooms?: Scene3DRoomLayout[];
-  /** Reserved extension slot for future external .glb architectural models. */
+  /** Optional external or /local/ .glb 3D model URL. */
   custom_model_url?: string;
 }
 

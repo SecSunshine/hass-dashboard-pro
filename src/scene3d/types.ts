@@ -85,8 +85,17 @@ export interface Scene3DSunSnapshot {
   next_setting?: string;
 }
 
+export interface Scene3DAreaOption {
+  area_id: string;
+  name: string;
+  floor: number;
+  hidden: boolean;
+  virtual_hint?: boolean;
+}
+
 export interface Scene3DSnapshot {
   config: Required<Pick<Scene3DConfig, 'style' | 'north_angle' | 'camera_preset' | 'show_labels' | 'show_time_scrubber'>> & {
+    hidden_areas?: string[];
     rooms?: Scene3DRoomLayout[];
     custom_model_url?: string;
   };
@@ -94,6 +103,8 @@ export interface Scene3DSnapshot {
   weather_condition: string;
   floors: Array<{ level: number; name: string }>;
   rooms: Scene3DRoomModel[];
+  /** All dashboard areas (including 3D-hidden areas) so users can toggle visibility. */
+  all_areas?: Scene3DAreaOption[];
   /** Total bounds in grid units for camera framing */
   bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; depth: number };
   dark_mode: boolean;

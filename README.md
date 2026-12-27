@@ -5,9 +5,9 @@
   <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro (v5.1)
+# Hass Dashboard Pro (v6.0)
 
-A zero-config Lovelace dashboard strategy for Home Assistant powered by `custom:html-pro-card`. It builds a monolithic, Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, rich per-domain controls, a visual Bento/Freeform layout editor, Theme Studio, and shareable Blueprints.
+A zero-config Lovelace dashboard strategy for Home Assistant with a **Dual-Engine v6 architecture**: native Lit Web Components shell & default cards (`custom:hass-dashboard-pro-v6`) alongside full compatibility with the classic `custom:html-pro-card` monolithic engine (`custom:hass-dashboard-pro`). It builds a Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, an interactive 3D smart-home floorplan card, an AI Card Studio, Theme Studio, and shareable Blueprints.
 
 ## Requirements
 
@@ -48,6 +48,20 @@ strategy:
 3. Click **Save**.
 
 > The strategy type is `custom:hass-dashboard-pro` (`custom:` prefix is required by HA 2026.5+).
+
+### Option C — Dual-Engine v6 (`custom:hass-dashboard-pro-v6`)
+
+Add `/local/community/hass-dashboard-pro/hass-dashboard-pro-v6.js` as a Lovelace module resource, then create a blank dashboard and paste:
+
+```yaml
+strategy:
+  type: custom:hass-dashboard-pro-v6
+```
+
+v6 highlights:
+- **Native Lit Shell & Paired Bento Home**: Flush-left docked sidebar, theme-matched light/dark/auto hero & cards, fullscreen toggle (double-click brand/hero or press `Esc`), Chinese localization, and 5-tab Settings sheet (mood presets, random theme generator, wallpaper color extraction, 7 card skins, per-card backgrounds, and `HDP1.` share codes).
+- **AI Card Studio & Isolated `<hdp-ai-card>` Engine**: Auto-prioritizes live-state sensors into copy-ready prompts, safely strips `<script>` / `on*=` handlers, supports live declarative bindings (`data-entity`, `data-bar-entity`, `data-ratio-pct`, `data-active-entity`, `data-action`), and embeds native HA Lovelace cards via `<hdp-ha-card-slot>`.
+- **Upgraded Interactive 3D Smart Home**: Multi-floor stacking (`B1/B2/1F/2F+` & `全部`), virtual-space hiding (e.g., server racks), appliance indicator-LED & LCD backlight filtering, `hdp-open-area` room drawer navigation, community search + blueprint underlay tracing, pure-browser room detection, zero-dependency `.glb` 3D model loading, and AI floorplan prompt + `0.1m`-precision JSON import/export.
 
 ## Key Features
 

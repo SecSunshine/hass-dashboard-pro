@@ -9,8 +9,21 @@ import {
   kelvinToRGB,
   lightAttributesToRGB,
 } from './solar-math';
-import { buildScene3DSnapshot, inferRoomType, sanitizeScene3DConfig } from './floorplan-layout';
+import {
+  buildScene3DSnapshot,
+  formatFloorLabel,
+  inferFloorLevel,
+  inferRoomType,
+  isIndicatorLightEntity,
+  isLikelyVirtualArea,
+  isSafeModelUrl,
+  sanitizeScene3DConfig,
+} from './floorplan-layout';
+import { buildFloorplanAIPrompt, parseFloorplanJSON, serializeFloorplanJSON } from './floorplan-ai-prompt';
+import { applyDetectedRectsToRooms, detectRoomRectsFromRGBA } from './floorplan-image-detect';
+import { fitGLBMeshToBounds, parseGLBArrayBuffer } from './glb-loader';
 import { buildHomeHTML } from '../templates/home-view';
+import { buildCommunitySearchUrl, isSafeUnderlayUrl } from './customizer-modal';
 import { createShareBundle, decodeShareCode, encodeShareCode, importShareBundle } from '../utils/share-code';
 
 function createRichHass(): Hass {
@@ -316,5 +329,221 @@ describe('Scene3D auto-floorplan, customization, and Home integration', () => {
     const realAc = living.climates.find(c => c.entity_id === 'climate.living_ac_real')!;
     expect(realAc.current_temp).toBeUndefined();
     expect(realAc.target_temp).toBe(26);
+  });
+
+  it('validates floorplan underlay URLs and builds safe community search links', () => {
+    expect(isSafeUnderlayUrl('https://example.com/plan.png')).toBe(true);
+    expect(isSafeUnderlayUrl('/local/floorplan.jpg')).toBe(true);
+    expect(isSafeUnderlayUrl('data:image/png;base64,abc')).toBe(true);
+    expect(isSafeUnderlayUrl('//evil.example.com/x.png')).toBe(false);
+    expect(isSafeUnderlayUrl('javascript:alert(1)')).toBe(false);
+
+    expect(buildCommunitySearchUrl('baidu', '万科翡翠 3室')).toContain(encodeURIComponent('万科翡翠 3室 户型图'));
+    expect(buildCommunitySearchUrl('bing', '万科翡翠')).toContain('bing.com/images/search');
+    expect(buildCommunitySearchUrl('ke', '万科翡翠')).toContain('ke.com/xiaoqu/rs');
+  });
+
+  it('supports basement/duplex floor overrides, floor labels, and virtual area hiding', () => {
+    expect(inferFloorLevel('地下车库')).toBe(-1);
+    expect(inferFloorLevel('负二层地库')).toBe(-2);
+    expect(inferFloorLevel('二楼卧室')).toBe(2);
+    expect(formatFloorLabel(-1)).toBe('B1 地下室');
+    expect(formatFloorLabel(-2)).toBe('B2 地库');
+    expect(formatFloorLabel(2)).toBe('2F 二楼');
+    expect(isLikelyVirtualArea('机柜')).toBe(true);
+    expect(isLikelyVirtualArea('客厅')).toBe(false);
+    expect(isSafeModelUrl('/local/home.glb')).toBe(true);
+    expect(isSafeModelUrl('javascript:alert(1)')).toBe(false);
+
+    const base = createRichHass();
+    const hass: Hass = {
+      ...base,
+      areas: {
+        ...base.areas,
+        garage: { area_id: 'garage', name: '地库', picture: null, floor_id: null },
+        rack: { area_id: 'rack', name: '机柜', picture: null, floor_id: null },
+      },
+    };
+    const snap = buildScene3DSnapshot(hass, {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: {
+        home: {
+          scene_3d: {
+            hidden_areas: ['rack'],
+            rooms: [{ area_id: 'study', floor: 2, x: 0, y: 0, w: 3, h: 2.5 }],
+          },
+        },
+      } as any,
+    });
+    expect(snap.floors.map(f => f.level)).toEqual([-1, 1, 2]);
+    expect(snap.rooms.some(r => r.area_id === 'rack')).toBe(false);
+    expect(snap.all_areas?.find(a => a.area_id === 'rack')?.hidden).toBe(true);
+    expect(snap.all_areas?.find(a => a.area_id === 'rack')?.virtual_hint).toBe(true);
+  });
+
+  it('detects enclosed room rectangles from a synthetic floorplan image', () => {
+    const w = 64;
+    const h = 48;
+    const data = new Uint8ClampedArray(w * h * 4);
+    data.fill(255); // white background
+    const drawLine = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const i = (y * w + x) * 4;
+          data[i] = 20; data[i + 1] = 20; data[i + 2] = 20; data[i + 3] = 255;
+        }
+      }
+    };
+    // Outer rectangle + vertical divider + horizontal divider -> 3 rooms
+    drawLine(6, 6, 57, 7);
+    drawLine(6, 40, 57, 41);
+    drawLine(6, 6, 7, 41);
+    drawLine(56, 6, 57, 41);
+    drawLine(30, 6, 31, 41);
+    drawLine(30, 23, 57, 24);
+
+    const detected = detectRoomRectsFromRGBA(data, w, h, 12);
+    expect(detected.error).toBeUndefined();
+    expect(detected.rooms.length).toBe(3);
+
+    const mapped = applyDetectedRectsToRooms([
+      { area_id: 'living', room_type: 'living', floor: 1, x: 0, y: 0, w: 3, h: 2 },
+      { area_id: 'bed', room_type: 'bedroom', floor: 1, x: 3, y: 0, w: 3, h: 2 },
+    ], detected, 1);
+    expect(mapped.matchedCount).toBe(2);
+    expect(mapped.nextRooms[0].w).toBeGreaterThanOrEqual(4);
+  });
+
+  it('parses and fits a minimal glTF 2.0 binary (.glb) triangle mesh', () => {
+    const positions = new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0]);
+    const indices = new Uint16Array([0, 1, 2]);
+    const binRaw = new Uint8Array(positions.byteLength + indices.byteLength);
+    binRaw.set(new Uint8Array(positions.buffer), 0);
+    binRaw.set(new Uint8Array(indices.buffer), positions.byteLength);
+    const binPad = (4 - (binRaw.byteLength % 4)) % 4;
+    const binLen = binRaw.byteLength + binPad;
+
+    const gltf = JSON.stringify({
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
+        { buffer: 0, byteOffset: positions.byteLength, byteLength: indices.byteLength },
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+        { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
+      ],
+    });
+    const jsonBytes = new TextEncoder().encode(gltf);
+    const jsonPad = (4 - (jsonBytes.byteLength % 4)) % 4;
+    const jsonLen = jsonBytes.byteLength + jsonPad;
+
+    const totalLen = 12 + 8 + jsonLen + 8 + binLen;
+    const buf = new ArrayBuffer(totalLen);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    dv.setUint32(0, 0x46546c67, true);
+    dv.setUint32(4, 2, true);
+    dv.setUint32(8, totalLen, true);
+    dv.setUint32(12, jsonLen, true);
+    dv.setUint32(16, 0x4e4f534a, true);
+    u8.set(jsonBytes, 20);
+    for (let i = 0; i < jsonPad; i++) u8[20 + jsonBytes.byteLength + i] = 0x20;
+    const binHeader = 20 + jsonLen;
+    dv.setUint32(binHeader, binLen, true);
+    dv.setUint32(binHeader + 4, 0x004e4942, true);
+    u8.set(binRaw, binHeader + 8);
+
+    const parsed = parseGLBArrayBuffer(buf);
+    expect(parsed.triangleCount).toBe(1);
+    expect(parsed.vertices.length).toBe(30);
+    const fitted = fitGLBMeshToBounds(parsed, { minX: 0, minY: 0, maxX: 6, maxY: 4, width: 6, depth: 4 });
+    expect(fitted.length).toBe(30);
+    expect(fitted[1]).toBeCloseTo(0.04, 2);
+  });
+
+  it('builds AI floorplan prompt, parses fenced JSON with 0.1m precision, and serializes cleanly', () => {
+    const prompt = buildFloorplanAIPrompt([
+      { area_id: 'ke_ting', name: '客厅', floor: 1, hidden: false },
+      { area_id: 'ji_ju', name: '机柜', floor: 1, hidden: false, virtual_hint: true },
+    ], 1);
+    expect(prompt).toContain('`ke_ting`');
+    expect(prompt).toContain('`ji_ju`');
+    expect(prompt).toContain('虚拟空间');
+
+    const aiResponse = [
+      '这是识别结果：',
+      '```json',
+      JSON.stringify({
+        north_angle: 180,
+        hidden_areas: ['ji_ju'],
+        rooms: [
+          { area_id: 'ke_ting', label: '客厅', room_type: 'living', floor: 1, x: 6.3, y: 1.8, w: 3.4, h: 5.2, windows: ['north'] },
+          { area_id: 'unknown_room', room_type: 'study', floor: 1, x: 0, y: 0, w: 2, h: 2 },
+        ],
+      }),
+      '```',
+    ].join('\n');
+
+    const parsed = parseFloorplanJSON(aiResponse, ['ke_ting', 'ji_ju']);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.matchedCount).toBe(1);
+    expect(parsed.unmatchedIds).toEqual(['unknown_room']);
+    expect(parsed.config?.north_angle).toBe(180);
+    expect(parsed.config?.hidden_areas).toEqual(['ji_ju']);
+    expect(parsed.config?.rooms?.[0].x).toBe(6.3);
+    expect(parsed.config?.rooms?.[0].h).toBe(5.2);
+
+    const exported = serializeFloorplanJSON(parsed.config!);
+    const roundTrip = parseFloorplanJSON(exported, ['ke_ting', 'ji_ju']);
+    expect(roundTrip.ok).toBe(true);
+    expect(roundTrip.config?.rooms?.[0].w).toBe(3.4);
+
+    // Invalid JSON returns descriptive error
+    expect(parseFloorplanJSON('{not valid json}').ok).toBe(false);
+  });
+
+  it('filters appliance indicator LEDs and LCD backlights out of 3D room lights', () => {
+    expect(isIndicatorLightEntity('light.xiaomi_mcn003_s_4_indicator_light', { attributes: { friendly_name: '墙壁插座 指示灯' } })).toBe(true);
+    expect(isIndicatorLightEntity('light.esp32_lcd_backlight', { attributes: { friendly_name: 'ESP32 LCD Backlight' } })).toBe(true);
+    expect(isIndicatorLightEntity('light.hub1_status_led', { attributes: { friendly_name: '中枢网关 状态灯' } })).toBe(true);
+    expect(isIndicatorLightEntity('light.lipro_living_main', { attributes: { friendly_name: '客厅吸顶灯 灯' } })).toBe(false);
+    expect(isIndicatorLightEntity('light.yeelink_lamp', { attributes: { friendly_name: '梳妆台台灯 灯' } })).toBe(false);
+    expect(isIndicatorLightEntity('light.midea_hood_common_light', { attributes: { friendly_name: '抽油烟机 照明' } })).toBe(false);
+
+    const base = createRichHass();
+    const now = '2026-12-27T12:00:00Z';
+    const hass: Hass = {
+      ...base,
+      states: {
+        ...base.states,
+        'light.living_socket_indicator_light': {
+          entity_id: 'light.living_socket_indicator_light',
+          state: 'on',
+          last_changed: now,
+          last_updated: now,
+          attributes: { friendly_name: '客厅墙壁插座 指示灯' },
+        },
+        'light.living_panel_lcd_backlight': {
+          entity_id: 'light.living_panel_lcd_backlight',
+          state: 'on',
+          last_changed: now,
+          last_updated: now,
+          attributes: { friendly_name: '控制屏 背光' },
+        },
+      },
+      entities: {
+        ...base.entities,
+        'light.living_socket_indicator_light': { entity_id: 'light.living_socket_indicator_light', device_id: null, area_id: 'living', platform: 'xiaomi', disabled_by: null, hidden_by: null },
+        'light.living_panel_lcd_backlight': { entity_id: 'light.living_panel_lcd_backlight', device_id: null, area_id: 'living', platform: 'esphome', disabled_by: null, hidden_by: null },
+      },
+    };
+    const snap = buildScene3DSnapshot(hass, { type: 'custom:hass-dashboard-pro' });
+    const living = snap.rooms.find(r => r.area_id === 'living')!;
+    expect(living.lights.map(l => l.entity_id)).toEqual(['light.living_main']);
   });
 });

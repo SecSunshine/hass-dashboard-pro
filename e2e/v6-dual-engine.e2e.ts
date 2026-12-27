@@ -1,0 +1,461 @@
+import { expect, test } from '@playwright/test';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+const V6_BUNDLE = path.resolve(process.cwd(), 'dist/hass-dashboard-pro-v6.js');
+
+async function mountV6(page: import('@playwright/test').Page) {
+  const bundle = fs.readFileSync(V6_BUNDLE, 'utf8');
+  await page.route('http://hdp.local/', (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><head><meta charset="utf-8" /></head><body style="margin:0;background:#090C12;"></body></html>',
+    });
+  });
+  await page.goto('http://hdp.local/', { waitUntil: 'domcontentloaded' });
+  await page.addScriptTag({ content: bundle, type: 'module' });
+  await page.waitForFunction(() => Boolean(customElements.get('hdp-v6-app')));
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('hdp_v6_theme_mode', 'dark');
+    const calls: Array<{ domain: string; service: string; data: unknown }> = [];
+    (window as any).__CALLS__ = calls;
+
+    const hass = {
+      user: { name: 'Tester', is_admin: true },
+      themes: { darkMode: true },
+      areas: {
+        living: { area_id: 'living', name: '客厅', picture: null },
+        rack: { area_id: 'rack', name: '机柜', picture: null },
+      },
+      floors: {},
+      devices: {
+        nas_1: { id: 'nas_1', area_id: 'rack', name: 'Test NAS', manufacturer: 'UGREEN', model: 'DXP4800' },
+      },
+      entities: {
+        'light.living_main': { entity_id: 'light.living_main', device_id: null, area_id: 'living', platform: 'hue', disabled_by: null, hidden_by: null },
+        'sensor.living_temp': { entity_id: 'sensor.living_temp', device_id: null, area_id: 'living', platform: 'aqara', disabled_by: null, hidden_by: null },
+        'sensor.living_hum': { entity_id: 'sensor.living_hum', device_id: null, area_id: 'living', platform: 'aqara', disabled_by: null, hidden_by: null },
+        'sensor.living_power': { entity_id: 'sensor.living_power', device_id: null, area_id: 'living', platform: 'aqara', disabled_by: null, hidden_by: null },
+        'sensor.nas_cpu': { entity_id: 'sensor.nas_cpu', device_id: 'nas_1', area_id: 'rack', platform: 'ugreen', disabled_by: null, hidden_by: null },
+        'sensor.nas_used': { entity_id: 'sensor.nas_used', device_id: 'nas_1', area_id: 'rack', platform: 'ugreen', disabled_by: null, hidden_by: null },
+        'sensor.nas_total': { entity_id: 'sensor.nas_total', device_id: 'nas_1', area_id: 'rack', platform: 'ugreen', disabled_by: null, hidden_by: null },
+        'switch.nas_sync': { entity_id: 'switch.nas_sync', device_id: 'nas_1', area_id: 'rack', platform: 'ugreen', disabled_by: null, hidden_by: null },
+      },
+      states: {
+        'sun.sun': { entity_id: 'sun.sun', state: 'below_horizon', attributes: { azimuth: 25, elevation: -30 }, last_changed: '', last_updated: '' },
+        'light.living_main': { entity_id: 'light.living_main', state: 'on', attributes: { friendly_name: '客厅主灯', brightness: 128, supported_color_modes: ['brightness'] }, last_changed: '', last_updated: '' },
+        'sensor.living_temp': { entity_id: 'sensor.living_temp', state: '22.5', attributes: { friendly_name: '客厅温度', device_class: 'temperature', unit_of_measurement: '°C' }, last_changed: '', last_updated: '' },
+        'sensor.living_hum': { entity_id: 'sensor.living_hum', state: '48', attributes: { friendly_name: '客厅湿度', device_class: 'humidity', unit_of_measurement: '%' }, last_changed: '', last_updated: '' },
+        'sensor.living_power': { entity_id: 'sensor.living_power', state: '120', attributes: { friendly_name: '客厅功率', device_class: 'power', unit_of_measurement: 'W' }, last_changed: '', last_updated: '' },
+        'sensor.nas_cpu': { entity_id: 'sensor.nas_cpu', state: '35', attributes: { friendly_name: 'CPU 使用率', unit_of_measurement: '%' }, last_changed: '', last_updated: '' },
+        'sensor.nas_used': { entity_id: 'sensor.nas_used', state: '2.5', attributes: { friendly_name: '已用容量', unit_of_measurement: 'TB' }, last_changed: '', last_updated: '' },
+        'sensor.nas_total': { entity_id: 'sensor.nas_total', state: '10', attributes: { friendly_name: '总容量', unit_of_measurement: 'TB' }, last_changed: '', last_updated: '' },
+        'switch.nas_sync': { entity_id: 'switch.nas_sync', state: 'on', attributes: { friendly_name: '同步开关' }, last_changed: '', last_updated: '' },
+      },
+      callService(domain: string, service: string, data: unknown) {
+        calls.push({ domain, service, data });
+      },
+    };
+
+    const config = {
+      type: 'custom:hass-dashboard-pro-v6',
+      hdp_config: {
+        dashboard: { name: '测试之家', icon: 'mdi:home' },
+        home: {
+          section_order: ['status_badges', 'environment', 'power_usage', 'favorites', 'summary'],
+          hidden_sections: ['scene_3d'],
+          hidden_info_cards: [],
+        },
+        visual: { theme: 'dark', border_radius: 20, colors: { primary: '#10B981' } },
+        cards: {
+          slots: {
+            'home.custom.empty_slot': { order: 5 },
+            'home.custom.nas': {
+              order: 5,
+              kind: 'custom',
+              title: 'NAS 监控',
+              yaml: [
+                'type: custom:html-pro-card',
+                'do_not_parse: true',
+                'content: |',
+                '  <style>.m{width:360px}</style>',
+                '  <script>window.__XSS__ = true;</script>',
+                '  <div class="m" onclick="window.__XSS__=true">',
+                '    <span id="cpu" data-entity="sensor.nas_cpu" data-state-text data-unit="%"></span>',
+                '    <span id="ratio" data-ratio-pct data-num-entity="sensor.nas_used" data-den-entity="sensor.nas_total"></span>',
+                '    <div id="bar" data-bar-entity="sensor.nas_cpu" data-bar-max="100" data-bar-auto-color style="width:0%"></div>',
+                '    <div id="pool" data-bar-num-entity="sensor.nas_used" data-bar-den-entity="sensor.nas_total" style="width:0%"></div>',
+                '    <button id="tgl" data-entity="switch.nas_sync" data-action="toggle">切换</button>',
+                '  </div>',
+              ].join('\n'),
+            },
+          },
+        },
+      },
+    };
+
+    const app = document.createElement('hdp-v6-app') as any;
+    app.config = config;
+    app.hass = hass;
+    document.body.appendChild(app);
+    (window as any).__APP__ = app;
+  });
+  await page.waitForTimeout(200);
+}
+
+test.describe('v6 Dual-Engine Shell & AI Card Studio', () => {
+  test('dashboard strategy preserves custom:hdp-v6-app card type after spreading config', async ({ page }) => {
+    const bundle = fs.readFileSync(V6_BUNDLE, 'utf8');
+    await page.setContent('<!doctype html><html><head><meta charset="utf-8" /></head><body></body></html>');
+    await page.addScriptTag({ content: bundle, type: 'module' });
+    await page.waitForFunction(() => Boolean(customElements.get('ll-strategy-dashboard-hass-dashboard-pro-v6')));
+    const cardType = await page.evaluate(async () => {
+      const ctor = customElements.get('ll-strategy-dashboard-hass-dashboard-pro-v6') as any;
+      const result = await ctor.generate({ type: 'custom:hass-dashboard-pro-v6', hdp_config: { dashboard: { name: '测试' } } });
+      return result?.views?.[0]?.cards?.[0]?.type || null;
+    });
+    expect(cardType).toBe('custom:hdp-v6-app');
+  });
+
+  test('renders paired Bento home, skips empty slots, and drives declarative AI card bindings safely', async ({ page }) => {
+    await mountV6(page);
+    const result = await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      const sr = app.shadowRoot;
+      const aiCards = sr.querySelectorAll('hdp-ai-card');
+      const aiSr = aiCards[0].shadowRoot;
+      const powerWrap = sr.querySelector('hdp-power-card').parentElement;
+      const summaryWrap = sr.querySelector('hdp-summary-card').parentElement;
+      return {
+        welcomeText: sr.querySelector('hdp-welcome-card').shadowRoot.querySelector('.greeting').textContent.trim(),
+        powerPaired: powerWrap.classList.contains('span-6'),
+        summaryPaired: summaryWrap.classList.contains('span-6'),
+        aiCount: aiCards.length,
+        cpuText: aiSr.querySelector('#cpu').textContent.trim(),
+        ratioText: aiSr.querySelector('#ratio').textContent.trim(),
+        barWidth: aiSr.querySelector('#bar').style.width,
+        poolWidth: aiSr.querySelector('#pool').style.width,
+        xssRan: Boolean((window as any).__XSS__),
+        hasScriptTag: Boolean(aiSr.querySelector('script')),
+        hasOnclick: Boolean(aiSr.querySelector('[onclick]')),
+      };
+    });
+
+    expect(result.welcomeText).toContain('测试之家');
+    expect(result.powerPaired).toBe(true);
+    expect(result.summaryPaired).toBe(true);
+    expect(result.aiCount).toBe(1);
+    expect(result.cpuText).toBe('35 %');
+    expect(result.ratioText).toBe('25.0%');
+    expect(result.barWidth).toBe('35%');
+    expect(result.poolWidth).toBe('25%');
+    expect(result.xssRan).toBe(false);
+    expect(result.hasScriptTag).toBe(false);
+    expect(result.hasOnclick).toBe(false);
+
+    // Clicking AI card button invokes HA toggle service cleanly
+    await page.evaluate(() => {
+      const aiSr = (window as any).__APP__.shadowRoot.querySelector('hdp-ai-card').shadowRoot;
+      aiSr.querySelector('#tgl').click();
+    });
+    const calls = await page.evaluate(() => (window as any).__CALLS__);
+    expect(calls).toEqual([{ domain: 'switch', service: 'toggle', data: { entity_id: 'switch.nas_sync' } }]);
+  });
+
+  test('opens quick-control drawer, dims light, and closes with Escape', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(() => {
+      const pills = (window as any).__APP__.shadowRoot.querySelector('hdp-status-pills').shadowRoot.querySelectorAll('.pill');
+      pills[0].click();
+    });
+    await page.waitForTimeout(150);
+
+    const drawerVisible = await page.evaluate(() => Boolean((window as any).__APP__.shadowRoot.querySelector('.drawer')));
+    expect(drawerVisible).toBe(true);
+
+    await page.evaluate(() => {
+      const tileSr = (window as any).__APP__.shadowRoot.querySelector('.drawer hdp-entity-tile').shadowRoot;
+      const slider = tileSr.querySelector('input.slider') as HTMLInputElement;
+      slider.value = '80';
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const calls = await page.evaluate(() => (window as any).__CALLS__);
+    expect(calls).toContainEqual({ domain: 'light', service: 'turn_on', data: { entity_id: 'light.living_main', brightness_pct: 80 } });
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    const closed = await page.evaluate(() => !((window as any).__APP__.shadowRoot.querySelector('.drawer')));
+    expect(closed).toBe(true);
+  });
+
+  test('AI Studio lists devices, prioritizes sensors in prompt, and saves a new HTML card live', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(() => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('AI 卡片工坊'))?.click();
+    });
+    await page.waitForTimeout(150);
+
+    const promptText = await page.evaluate(() => {
+      const studioSr = (window as any).__APP__.shadowRoot.querySelector('hdp-ai-studio').shadowRoot;
+      return studioSr.querySelector('textarea').value;
+    });
+    expect(promptText).toContain('Test NAS');
+    expect(promptText.indexOf('sensor.nas_cpu')).toBeLessThan(promptText.indexOf('switch.nas_sync'));
+
+    // Switch to Tab 2, paste raw HTML, save
+    await page.evaluate(() => {
+      const studioSr = (window as any).__APP__.shadowRoot.querySelector('hdp-ai-studio').shadowRoot;
+      (studioSr.querySelectorAll('.seg-btn')[1] as HTMLElement).click();
+    });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const studioSr = (window as any).__APP__.shadowRoot.querySelector('hdp-ai-studio').shadowRoot;
+      const titleInput = studioSr.querySelector('input.input') as HTMLInputElement;
+      titleInput.value = '新卡片';
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      const ta = studioSr.querySelector('textarea.textarea') as HTMLTextAreaElement;
+      ta.value = '<div class="new-ai" data-entity="sensor.living_temp" data-state-text data-unit="°C"></div>';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      (studioSr.querySelector('.btn-primary') as HTMLElement).click();
+    });
+    await page.waitForTimeout(200);
+
+    const aiCountAfter = await page.evaluate(() => (window as any).__APP__.shadowRoot.querySelectorAll('hdp-ai-card').length);
+    expect(aiCountAfter).toBe(2);
+  });
+
+  test('Settings sheet generates themes, sets card skins/backgrounds, exports HDP1 share code, and filters Devices view', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(() => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('设置'))?.click();
+    });
+    await page.waitForTimeout(150);
+
+    // Tab 1: Pick mood preset (极夜靛蓝 -> #6366F1 + glass) + Neon skin + custom card background
+    await page.evaluate(() => {
+      const s = (window as any).__APP__.shadowRoot.querySelector('hdp-settings-sheet').shadowRoot;
+      const indigo = Array.from(s.querySelectorAll('.mood-card')).find((b: any) => b.textContent?.includes('极夜靛蓝')) as HTMLElement;
+      indigo.click();
+      const neon = Array.from(s.querySelectorAll('.pill-btn')).find((b: any) => b.textContent?.trim() === '霓虹') as HTMLElement;
+      neon.click();
+      const bgSelect = s.querySelector('select.select') as HTMLSelectElement;
+      bgSelect.value = 'home.power_usage';
+      bgSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      const inputs = Array.from(s.querySelectorAll('input.input')) as HTMLInputElement[];
+      const bgInput = inputs.find((i) => i.placeholder.includes('独立背景图'));
+      if (bgInput) {
+        bgInput.value = 'https://example.com/power-bg.jpg';
+        bgInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await page.waitForTimeout(100);
+
+    // Tab 5: Export HDP1 share code then save
+    const shareCode = await page.evaluate(async () => {
+      const s = (window as any).__APP__.shadowRoot.querySelector('hdp-settings-sheet').shadowRoot;
+      (s.querySelector('.tab-btn[data-tab="advanced"]') as HTMLElement).click();
+      await new Promise((r) => setTimeout(r, 80));
+      const buttons = Array.from(s.querySelectorAll('button')) as HTMLElement[];
+      buttons.find((b) => b.textContent?.includes('导出分享码'))?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const code = (s.querySelector('textarea') as HTMLTextAreaElement).value;
+      (s.querySelector('.btn-primary') as HTMLElement).click();
+      return code;
+    });
+    await page.waitForTimeout(200);
+    expect(shareCode.startsWith('HDP1.')).toBe(true);
+
+    const applied = await page.evaluate(() => {
+      const sr = (window as any).__APP__.shadowRoot;
+      const appEl = sr.querySelector('.app');
+      return {
+        primary: appEl.style.getPropertyValue('--hdp-primary'),
+        skin: appEl.getAttribute('data-card-style'),
+        hasCardBg: Boolean(sr.querySelector('.slot-bg-layer')),
+      };
+    });
+    expect(applied.primary).toBe('#6366F1');
+    expect(applied.skin).toBe('neon');
+    expect(applied.hasCardBg).toBe(true);
+
+    // Switch to Devices view and search
+    await page.evaluate(() => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('设备'))?.click();
+    });
+    await page.waitForTimeout(150);
+    await page.evaluate(() => {
+      const sr = (window as any).__APP__.shadowRoot;
+      const search = sr.querySelector('input.search-input') as HTMLInputElement;
+      search.value = '客厅';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForTimeout(100);
+    const matched = await page.evaluate(() => (window as any).__APP__.shadowRoot.querySelectorAll('main hdp-entity-tile').length);
+    expect(matched).toBeGreaterThanOrEqual(3);
+  });
+
+  test('docks sidebar flush-left on ultrawide, localizes device chips in Chinese, and toggles fullscreen on double-click', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await mountV6(page);
+
+    const sidebarLeft = await page.evaluate(() => {
+      const sb = (window as any).__APP__.shadowRoot.querySelector('hdp-sidebar');
+      return Math.round(sb.getBoundingClientRect().left);
+    });
+    expect(sidebarLeft).toBe(0);
+
+    // Double-click welcome hero to enter fullscreen
+    await page.evaluate(() => {
+      const hero = (window as any).__APP__.shadowRoot.querySelector('hdp-welcome-card').shadowRoot.querySelector('.hero');
+      hero.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true }));
+    });
+    await page.waitForTimeout(100);
+    const fsActive = await page.evaluate(() => (window as any).__APP__.shadowRoot.querySelector('.app').getAttribute('data-fullscreen'));
+    expect(fsActive).toBe('true');
+
+    // Escape exits fullscreen
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    const fsAfterEsc = await page.evaluate(() => (window as any).__APP__.shadowRoot.querySelector('.app').getAttribute('data-fullscreen'));
+    expect(fsAfterEsc).toBe('false');
+
+    // Double-click sidebar brand also enters fullscreen
+    await page.evaluate(() => {
+      const brand = (window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelector('.brand');
+      brand.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true }));
+    });
+    await page.waitForTimeout(100);
+    const fsFromBrand = await page.evaluate(() => (window as any).__APP__.shadowRoot.querySelector('.app').getAttribute('data-fullscreen'));
+    expect(fsFromBrand).toBe('true');
+
+    // Switch to Devices view and verify domain filter chips are Chinese (not raw English)
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('设备'))?.click();
+    });
+    await page.waitForTimeout(150);
+    const chipTexts = await page.evaluate(() => {
+      return Array.from((window as any).__APP__.shadowRoot.querySelectorAll('.chip-row .chip')).map((el: any) => el.textContent.trim());
+    });
+    expect(chipTexts.some((t: string) => t.startsWith('传感器'))).toBe(true);
+    expect(chipTexts.some((t: string) => t.startsWith('开关'))).toBe(true);
+    expect(chipTexts.some((t: string) => t.startsWith('灯光'))).toBe(true);
+    expect(chipTexts.some((t: string) => /^sensor\s*\(/i.test(t))).toBe(false);
+    expect(chipTexts.some((t: string) => /^switch\s*\(/i.test(t))).toBe(false);
+  });
+
+  test('3D room "进入房间" opens the room drawer and customizer supports floorplan underlay tracing', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.config = {
+        ...app.config,
+        hdp_config: {
+          ...app.config.hdp_config,
+          home: {
+            ...app.config.hdp_config.home,
+            section_order: ['welcome', 'scene_3d', 'status_badges'],
+            hidden_sections: [],
+          },
+        },
+      };
+    });
+    await page.waitForTimeout(350);
+
+    // Click a room pill inside <hdp-scene3d-card> to open its popover
+    const pillClicked = await page.evaluate(() => {
+      const s3d = (window as any).__APP__.shadowRoot.querySelector('hdp-scene3d-card');
+      const pill = s3d?.shadowRoot?.querySelector('[data-s3d-label]') as HTMLElement | null;
+      if (!pill) return null;
+      const areaId = pill.getAttribute('data-s3d-label');
+      pill.click();
+      return areaId;
+    });
+    expect(pillClicked).toBeTruthy();
+    await page.waitForTimeout(150);
+
+    // Click "进入房间" button in popover -> must open the <hdp-v6-app> room drawer
+    const openClicked = await page.evaluate(() => {
+      const s3d = (window as any).__APP__.shadowRoot.querySelector('hdp-scene3d-card');
+      const btn = s3d?.shadowRoot?.querySelector('[data-s3d-open-area]') as HTMLElement | null;
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    expect(openClicked).toBe(true);
+    await page.waitForTimeout(180);
+
+    const drawerTitle = await page.evaluate(() => {
+      return (window as any).__APP__.shadowRoot.querySelector('.drawer .drawer-title')?.textContent?.trim() || '';
+    });
+    expect(drawerTitle.length).toBeGreaterThan(0);
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+
+    // Open 定制户型 modal and verify community search + underlay URL input + opacity
+    await page.evaluate(() => {
+      const s3d = (window as any).__APP__.shadowRoot.querySelector('hdp-scene3d-card');
+      (s3d?.shadowRoot?.querySelector('[data-s3d-action="open-customizer"]') as HTMLElement)?.click();
+    });
+    await page.waitForTimeout(150);
+
+    const modalInfo = await page.evaluate(() => {
+      const modal = document.getElementById('hdp-scene3d-customizer-modal');
+      if (!modal) return null;
+      const urlInput = modal.querySelector('[data-s3c-underlay-url]') as HTMLInputElement;
+      urlInput.value = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>';
+      urlInput.dispatchEvent(new Event('change', { bubbles: true }));
+      const img = modal.querySelector('.s3c-underlay-img') as HTMLImageElement | null;
+      return {
+        hasCommunitySearch: Boolean(modal.querySelector('[data-s3c-community]')),
+        searchBtns: modal.querySelectorAll('[data-s3c-search]').length,
+        hasUnderlayImg: Boolean(img),
+        hasClearBtn: Boolean(modal.querySelector('[data-s3c-underlay-clear]')),
+        hasDetectBtn: Boolean(modal.querySelector('[data-s3c-detect-rooms]')),
+        hasFloorSelect: Boolean(modal.querySelector('[data-s3c-room-floor]')),
+        hasVirtualBtn: Boolean(modal.querySelector('[data-s3c-auto-hide-virtual]')),
+        hasGlbInput: Boolean(modal.querySelector('[data-s3c-glb-url]')),
+        hasAiPromptBtn: Boolean(modal.querySelector('[data-s3c-copy-ai-prompt]')),
+        hasJsonImportBtn: Boolean(modal.querySelector('[data-s3c-import-json]')),
+        hasClosedSourceNote: modal.textContent?.includes('闭源商业接口') || false,
+      };
+    });
+    expect(modalInfo).toEqual({
+      hasCommunitySearch: true,
+      searchBtns: 3,
+      hasUnderlayImg: true,
+      hasClearBtn: true,
+      hasDetectBtn: true,
+      hasFloorSelect: true,
+      hasVirtualBtn: true,
+      hasGlbInput: true,
+      hasAiPromptBtn: true,
+      hasJsonImportBtn: true,
+      hasClosedSourceNote: false,
+    });
+
+    // Test importing a fenced JSON response directly in the modal
+    const importResult = await page.evaluate(() => {
+      const modal = document.getElementById('hdp-scene3d-customizer-modal')!;
+      const ta = modal.querySelector('[data-s3c-json-input]') as HTMLTextAreaElement;
+      ta.value = '```json\n{"north_angle":90,"rooms":[{"area_id":"living","room_type":"living","floor":1,"x":0,"y":0,"w":4.2,"h":3.6,"windows":["south","east"]}]}\n```';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      (modal.querySelector('[data-s3c-import-json]') as HTMLElement).click();
+      return {
+        northDial: modal.querySelector('.s3c-compass-dial span:last-child')?.textContent?.trim(),
+        blockMeta: modal.querySelector('[data-s3c-room="living"] small')?.textContent?.trim(),
+      };
+    });
+    expect(importResult).toEqual({
+      northDial: '90°',
+      blockMeta: '4.2×3.6m · 2窗',
+    });
+  });
+});

@@ -1,5 +1,7 @@
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { openScene3DCustomizerModal } from './customizer-modal';
+import { ALL_FLOORS_LEVEL, formatFloorLabel } from './floorplan-layout';
+import { fitGLBMeshToBounds, loadGLBMeshFromUrl, type ParsedGLBMesh } from './glb-loader';
 import { getPresetCameraAngles, Scene3DRenderer, type CameraState } from './renderer';
 import { computeSolarLighting, formatHourToClock, lightAttributesToRGB } from './solar-math';
 import type {
@@ -33,6 +35,8 @@ interface MountedSceneInstance {
   lastFrameMs: number;
   elapsedSec: number;
   visible: boolean;
+  customModelVertices: Float32Array | null;
+  loadedModelUrl: string;
   resizeObserver: ResizeObserver | null;
   intersectionObserver: IntersectionObserver | null;
   requestRender: () => void;
@@ -92,8 +96,15 @@ function canUseLocalStorage(): boolean {
   }
 }
 
-function persistScene3DConfig(nextCfg: Scene3DConfig): void {
+function persistScene3DConfig(nextCfg: Scene3DConfig, container?: HTMLElement): void {
   const win = window as any;
+  if (container) {
+    container.dispatchEvent(new CustomEvent('hdp-scene3d-save', {
+      detail: JSON.parse(JSON.stringify(nextCfg)),
+      bubbles: true,
+      composed: true,
+    }));
+  }
   try {
     if (typeof win.hdpGetSettingsDraft === 'function') {
       const draft = win.hdpGetSettingsDraft();
@@ -205,12 +216,27 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     animatedLights[r.area_id] = activePower > 0 ? Math.min(1.2, 0.45 + activePower * 0.45) : 0;
   }
 
+  const defaultActiveFloor = (() => {
+    const levels = snapshot.floors.map(f => f.level);
+    if (levels.includes(1)) return 1;
+    // Otherwise pick the floor with the most rooms
+    const counts = new Map<number, number>();
+    for (const r of snapshot.rooms) counts.set(r.floor, (counts.get(r.floor) || 0) + 1);
+    let best = levels[0] ?? 1;
+    let bestCount = -1;
+    for (const lvl of levels) {
+      const c = counts.get(lvl) || 0;
+      if (c > bestCount) { bestCount = c; best = lvl; }
+    }
+    return best;
+  })();
+
   const inst: MountedSceneInstance = {
     container,
     renderer,
     snapshot,
     baseRooms: cloneRooms(snapshot.rooms),
-    activeFloor: snapshot.floors[0]?.level ?? 1,
+    activeFloor: defaultActiveFloor,
     style: snapshot.config.style || 'architectural',
     northAngle: snapshot.config.north_angle || 0,
     showLabels: snapshot.config.show_labels !== false,
@@ -228,6 +254,8 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     lastFrameMs: 0,
     elapsedSec: 0,
     visible: true,
+    customModelVertices: null,
+    loadedModelUrl: '',
     resizeObserver: null,
     intersectionObserver: null,
     requestRender: () => {},
@@ -235,9 +263,71 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     dispose: () => {},
   };
 
+  const floorTabsWrap = container.querySelector('[data-s3d-floor-tabs]') as HTMLElement | null;
+
   const getFloorRooms = () => {
+    if (inst.activeFloor === ALL_FLOORS_LEVEL) return inst.snapshot.rooms;
     const list = inst.snapshot.rooms.filter(r => r.floor === inst.activeFloor);
     return list.length ? list : inst.snapshot.rooms;
+  };
+
+  const syncFloorTabs = () => {
+    if (!floorTabsWrap) return;
+    const floorMap = new Map<number, string>();
+    for (const r of inst.snapshot.rooms) {
+      if (!floorMap.has(r.floor)) floorMap.set(r.floor, formatFloorLabel(r.floor, r.floor_name));
+    }
+    const levels = Array.from(floorMap.keys()).sort((a, b) => a - b);
+    inst.snapshot.floors = levels.map(level => ({ level, name: floorMap.get(level) || formatFloorLabel(level) }));
+    if (levels.length <= 1) {
+      floorTabsWrap.style.display = 'none';
+      floorTabsWrap.innerHTML = '';
+      if (levels.length === 1 && inst.activeFloor !== levels[0]) {
+        inst.activeFloor = levels[0];
+      }
+      return;
+    }
+    floorTabsWrap.style.display = '';
+    const tabsMarkup = [
+      `<button type="button" class="s3d-hud-btn" data-s3d-floor="${ALL_FLOORS_LEVEL}" data-active="${inst.activeFloor === ALL_FLOORS_LEVEL ? 'true' : 'false'}">全部</button>`,
+      ...levels.map(lvl => {
+        const label = formatFloorLabel(lvl, floorMap.get(lvl));
+        const short = label.replace(/\s.*$/, '');
+        return `<button type="button" class="s3d-hud-btn" data-s3d-floor="${lvl}" data-active="${inst.activeFloor === lvl ? 'true' : 'false'}" title="${escapeAttribute(label)}">${escapeHTML(short)}</button>`;
+      }),
+    ].join('');
+    if (floorTabsWrap.innerHTML !== tabsMarkup) floorTabsWrap.innerHTML = tabsMarkup;
+  };
+
+  const syncCustomModel = (url?: string, preParsed?: ParsedGLBMesh | null) => {
+    const cleanUrl = (url || '').trim();
+    if (preParsed) {
+      inst.customModelVertices = fitGLBMeshToBounds(preParsed, inst.snapshot.bounds);
+      inst.loadedModelUrl = cleanUrl || '__local_glb__';
+      inst.requestRender();
+      return;
+    }
+    if (!cleanUrl) {
+      inst.customModelVertices = null;
+      inst.loadedModelUrl = '';
+      inst.requestRender();
+      return;
+    }
+    if (cleanUrl === inst.loadedModelUrl) return;
+    inst.loadedModelUrl = cleanUrl;
+    loadGLBMeshFromUrl(cleanUrl)
+      .then(mesh => {
+        if (inst.loadedModelUrl !== cleanUrl) return;
+        inst.customModelVertices = fitGLBMeshToBounds(mesh, inst.snapshot.bounds);
+        inst.requestRender();
+      })
+      .catch(err => {
+        console.warn('[HDP Scene3D] failed to load GLB model:', err);
+        if (inst.loadedModelUrl === cleanUrl) {
+          inst.customModelVertices = null;
+          inst.requestRender();
+        }
+      });
   };
 
   const computeCurrentSolar = () =>
@@ -252,8 +342,21 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
   const syncHeaderHUD = () => {
     const solar = computeCurrentSolar();
     if (stage) {
-      const skyTop = inst.style === 'midnight_glass' ? '#090E1A' : inst.style === 'blueprint_cad' ? '#071326' : solar.skyTop;
-      const skyBot = inst.style === 'midnight_glass' ? '#172033' : inst.style === 'blueprint_cad' ? '#102A4C' : solar.skyBottom;
+      const isLightStudio = !inst.snapshot.dark_mode && inst.style !== 'midnight_glass' && inst.style !== 'blueprint_cad';
+      const skyTop = inst.style === 'midnight_glass'
+        ? '#090E1A'
+        : inst.style === 'blueprint_cad'
+          ? '#071326'
+          : isLightStudio
+            ? (solar.elevation < 0 ? '#E8EFF8' : solar.skyTop)
+            : solar.skyTop;
+      const skyBot = inst.style === 'midnight_glass'
+        ? '#172033'
+        : inst.style === 'blueprint_cad'
+          ? '#102A4C'
+          : isLightStudio
+            ? (solar.elevation < 0 ? '#D4DFEE' : solar.skyBottom)
+            : solar.skyBottom;
       stage.style.background = `linear-gradient(180deg, ${skyTop} 0%, ${skyBot} 100%)`;
     }
     if (solarPhaseEl) solarPhaseEl.textContent = solar.phaseLabel;
@@ -298,7 +401,8 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     container.querySelectorAll('[data-s3d-cam]').forEach(btn => {
       btn.setAttribute('data-active', btn.getAttribute('data-s3d-cam') === inst.cameraPreset ? 'true' : 'false');
     });
-    // Sync floor tabs
+    // Sync dynamic multi-floor tabs
+    syncFloorTabs();
     container.querySelectorAll('[data-s3d-floor]').forEach(btn => {
       btn.setAttribute('data-active', Number(btn.getAttribute('data-s3d-floor')) === inst.activeFloor ? 'true' : 'false');
     });
@@ -568,6 +672,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       animatedCovers: inst.animatedCovers,
       animatedLights: inst.animatedLights,
       elapsedSec: inst.elapsedSec,
+      customModelVertices: inst.customModelVertices,
     });
     renderRoomLabels(projections);
 
@@ -602,6 +707,17 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     }
   };
 
+  const getCurrentFloorOffsets = () => {
+    const map = new Map<number, number>();
+    if (inst.activeFloor !== ALL_FLOORS_LEVEL) {
+      map.set(inst.activeFloor, 0);
+      return map;
+    }
+    const levels = Array.from(new Set(inst.snapshot.rooms.map(r => r.floor))).sort((a, b) => a - b);
+    levels.forEach((lvl, idx) => map.set(lvl, idx * 2.15));
+    return map;
+  };
+
   const onPointerMove = (e: PointerEvent) => {
     if (isCardEditActive(container)) return;
     if (dragging) {
@@ -615,7 +731,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       inst.requestRender();
       return;
     }
-    const hovered = inst.renderer.pickRoomAt(e.clientX, e.clientY, getFloorRooms());
+    const hovered = inst.renderer.pickRoomAt(e.clientX, e.clientY, getFloorRooms(), getCurrentFloorOffsets());
     if (hovered !== inst.hoveredAreaId) {
       inst.hoveredAreaId = hovered;
       canvas.style.cursor = hovered ? 'pointer' : 'grab';
@@ -630,7 +746,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     }
     if (movedPx < 6) {
-      const picked = inst.renderer.pickRoomAt(e.clientX, e.clientY, getFloorRooms());
+      const picked = inst.renderer.pickRoomAt(e.clientX, e.clientY, getFloorRooms(), getCurrentFloorOffsets());
       inst.selectedAreaId = picked === inst.selectedAreaId ? null : picked;
       renderRoomPopover();
       inst.requestRender();
@@ -662,14 +778,26 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     }
     if (draft.show_labels != null) inst.showLabels = draft.show_labels;
     if (draft.show_time_scrubber != null) inst.showScrubber = draft.show_time_scrubber;
+    if (draft.custom_model_url !== undefined) {
+      inst.snapshot.config.custom_model_url = draft.custom_model_url || undefined;
+      syncCustomModel(draft.custom_model_url);
+    }
+    const hiddenSet = new Set(draft.hidden_areas || []);
+    inst.snapshot.config.hidden_areas = hiddenSet.size ? Array.from(hiddenSet) : undefined;
+
     if (Array.isArray(draft.rooms) && draft.rooms.length) {
       const map = new Map(draft.rooms.map(r => [r.area_id, r]));
-      inst.snapshot.rooms = inst.snapshot.rooms.map(r => {
+      const visibleBase = inst.baseRooms.filter(r => !hiddenSet.has(r.area_id));
+      const pool = visibleBase.length ? visibleBase : inst.baseRooms;
+      inst.snapshot.rooms = pool.map(r => {
         const over = map.get(r.area_id);
         if (!over) return r;
+        const floor = over.floor !== undefined ? over.floor : r.floor;
         return {
           ...r,
           room_type: over.room_type || r.room_type,
+          floor,
+          floor_name: formatFloorLabel(floor, floor === r.floor ? r.floor_name : undefined),
           x: over.x,
           y: over.y,
           w: over.w,
@@ -755,6 +883,8 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
           camera_preset: inst.cameraPreset,
           show_labels: inst.showLabels,
           show_time_scrubber: inst.showScrubber,
+          hidden_areas: inst.snapshot.config.hidden_areas ? [...inst.snapshot.config.hidden_areas] : undefined,
+          custom_model_url: inst.snapshot.config.custom_model_url,
           rooms: inst.snapshot.rooms.map(r => ({
             area_id: r.area_id,
             label: r.name,
@@ -770,20 +900,25 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
         openScene3DCustomizerModal({
           initialConfig: snapshotBefore,
           currentRooms: inst.snapshot.rooms,
+          allAreas: inst.snapshot.all_areas,
+          onCustomModelParsed: (mesh, url) => syncCustomModel(url, mesh),
           onPreview: draft => applyConfigDraft(draft),
           onSave: draft => {
             applyConfigDraft(draft);
-            persistScene3DConfig(draft);
+            persistScene3DConfig(draft, container);
           },
           onResetAuto: () => {
             inst.snapshot.rooms = cloneRooms(inst.baseRooms);
             inst.snapshot.bounds = computeBounds(inst.snapshot.rooms);
+            syncCustomModel('');
             return {
               style: 'architectural',
               north_angle: 0,
               camera_preset: 'iso',
               show_labels: true,
               show_time_scrubber: true,
+              hidden_areas: [],
+              custom_model_url: '',
               rooms: inst.baseRooms.map(r => ({
                 area_id: r.area_id,
                 label: r.name,
@@ -807,8 +942,21 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     const openArea = target.closest('[data-s3d-open-area]') as HTMLElement | null;
     if (openArea) {
       const areaId = openArea.getAttribute('data-s3d-open-area');
-      const win = window as any;
-      if (areaId && typeof win.hdpShowView === 'function') win.hdpShowView(areaId, false);
+      if (areaId) {
+        const win = window as any;
+        openArea.dispatchEvent(new CustomEvent('hdp-open-area', {
+          detail: { areaId },
+          bubbles: true,
+          composed: true,
+        }));
+        if (typeof win.hdpShowView === 'function') {
+          win.hdpShowView(areaId, false);
+        } else {
+          inst.selectedAreaId = null;
+          renderRoomPopover();
+          inst.requestRender();
+        }
+      }
       return;
     }
 
@@ -1128,6 +1276,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
   activeInstances.add(inst);
   syncSize();
   syncHeaderHUD();
+  if (snapshot.config.custom_model_url) syncCustomModel(snapshot.config.custom_model_url);
   inst.requestRender();
 
   return inst.dispose;
