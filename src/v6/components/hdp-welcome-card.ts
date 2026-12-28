@@ -2,6 +2,7 @@ import { LitElement, css, html } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { Hass, StrategyConfig } from '../../types';
 import { getClimateSummary, getWeather } from '../../utils/home-data';
+import { isIndicatorLightEntity } from '../../utils/light-filters';
 import { buildHousePowerUsage } from '../../utils/power-usage';
 import { collectVisibleEntities, getDashboardFilters } from '../../utils/dashboard-model';
 import { hdpSharedStyles } from '../styles/tokens';
@@ -290,10 +291,22 @@ export class HdpWelcomeCard extends LitElement {
     return 3;
   }
 
+  private _getActiveLightIds(): string[] {
+    if (!this.hass) return [];
+    const cfg = this.config || { type: 'custom:hass-dashboard-pro' };
+    const hideIndicators = cfg.hdp_config?.devices?.hide_indicator_lights !== false;
+    return collectVisibleEntities(this.hass, getDashboardFilters(cfg))
+      .filter((e) => e.domain === 'light' && e.state === 'on')
+      .filter((e) => !hideIndicators || !isIndicatorLightEntity(e.entity_id, this.hass?.states?.[e.entity_id]))
+      .map((e) => e.entity_id);
+  }
+
   private _turnOffAllLights(): void {
     const h = this.hass as HassWithServices | undefined;
     if (!h?.callService) return;
-    h.callService('light', 'turn_off', { entity_id: 'all' });
+    const ids = this._getActiveLightIds();
+    if (!ids.length) return;
+    h.callService('light', 'turn_off', { entity_id: ids });
   }
 
   override render() {
@@ -309,10 +322,7 @@ export class HdpWelcomeCard extends LitElement {
     const weather = this.hass ? getWeather(this.hass, weatherEntity) : null;
     const climate = this.hass ? getClimateSummary(this.hass, this.config) : null;
     const power = this.hass ? buildHousePowerUsage(this.hass, this.config) : null;
-    const lightsOn = this.hass
-      ? collectVisibleEntities(this.hass, getDashboardFilters(this.config || { type: 'custom:hass-dashboard-pro' }))
-        .filter((e) => e.domain === 'light' && e.state === 'on').length
-      : 0;
+    const lightsOn = this._getActiveLightIds().length;
 
     return html`
       <section

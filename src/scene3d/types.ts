@@ -93,8 +93,23 @@ export interface Scene3DAreaOption {
   virtual_hint?: boolean;
 }
 
+export interface Scene3DEntityOption {
+  entity_id: string;
+  name: string;
+  area_id: string;
+  state?: string;
+}
+
+export interface Scene3DAvailableEntities {
+  lights: Scene3DEntityOption[];
+  covers: Scene3DEntityOption[];
+  climates: Scene3DEntityOption[];
+  fans: Scene3DEntityOption[];
+}
+
 export interface Scene3DSnapshot {
   config: Required<Pick<Scene3DConfig, 'style' | 'north_angle' | 'camera_preset' | 'show_labels' | 'show_time_scrubber'>> & {
+    floor_spacing?: number;
     hidden_areas?: string[];
     rooms?: Scene3DRoomLayout[];
     custom_model_url?: string;
@@ -105,6 +120,8 @@ export interface Scene3DSnapshot {
   rooms: Scene3DRoomModel[];
   /** All dashboard areas (including 3D-hidden areas) so users can toggle visibility. */
   all_areas?: Scene3DAreaOption[];
+  /** Available controllable entities for optional per-room manual binding overrides. */
+  available_entities?: Scene3DAvailableEntities;
   /** Total bounds in grid units for camera framing */
   bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; depth: number };
   dark_mode: boolean;

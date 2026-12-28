@@ -148,18 +148,26 @@ export function serializeFloorplanJSON(config: Scene3DConfig): string {
   const payload: Record<string, unknown> = {
     style: config.style || 'architectural',
     north_angle: Number(config.north_angle || 0),
+    floor_spacing: config.floor_spacing ?? 2.9,
     hidden_areas: config.hidden_areas || [],
-    rooms: (config.rooms || []).map(r => ({
-      area_id: r.area_id,
-      label: r.label,
-      room_type: r.room_type,
-      floor: r.floor ?? 1,
-      x: r.x,
-      y: r.y,
-      w: r.w,
-      h: r.h,
-      windows: r.windows || [],
-    })),
+    rooms: (config.rooms || []).map(r => {
+      const entry: Record<string, unknown> = {
+        area_id: r.area_id,
+        label: r.label,
+        room_type: r.room_type,
+        floor: r.floor ?? 1,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        windows: r.windows || [],
+      };
+      if (r.light_entities?.length) entry.light_entities = r.light_entities;
+      if (r.cover_entities?.length) entry.cover_entities = r.cover_entities;
+      if (r.climate_entities?.length) entry.climate_entities = r.climate_entities;
+      if (r.fan_entities?.length) entry.fan_entities = r.fan_entities;
+      return entry;
+    }),
   };
   return JSON.stringify(payload, null, 2);
 }

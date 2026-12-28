@@ -391,13 +391,17 @@ test.describe('v6 Dual-Engine Shell & AI Card Studio', () => {
     expect(openClicked).toBe(true);
     await page.waitForTimeout(180);
 
-    const drawerTitle = await page.evaluate(() => {
-      return (window as any).__APP__.shadowRoot.querySelector('.drawer .drawer-title')?.textContent?.trim() || '';
+    const areaHeading = await page.evaluate(() => {
+      return (window as any).__APP__.shadowRoot.querySelector('main h1')?.textContent?.trim() || '';
     });
-    expect(drawerTitle.length).toBeGreaterThan(0);
+    expect(areaHeading.length).toBeGreaterThan(0);
 
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    // Return to home view
+    await page.evaluate(() => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('首页'))?.click();
+    });
+    await page.waitForTimeout(150);
 
     // Open 定制户型 modal and verify community search + underlay URL input + opacity
     await page.evaluate(() => {
@@ -456,6 +460,137 @@ test.describe('v6 Dual-Engine Shell & AI Card Studio', () => {
     expect(importResult).toEqual({
       northDial: '90°',
       blockMeta: '4.2×3.6m · 2窗',
+    });
+
+    // v6.1: verify resize handle, floor spacing slider, entity picker, and direct drag update
+    const v61Info = await page.evaluate(() => {
+      const modal = document.getElementById('hdp-scene3d-customizer-modal')!;
+      const spacing = modal.querySelector('[data-s3c-floor-spacing]') as HTMLInputElement;
+      spacing.value = '3.6';
+      spacing.dispatchEvent(new Event('input', { bubbles: true }));
+      const details = modal.querySelector('[data-s3c-bind-details]') as HTMLDetailsElement;
+      details.open = true;
+      const checkbox = modal.querySelector('[data-s3c-bind-entity="light.living_main"]') as HTMLInputElement | null;
+      if (checkbox) {
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return {
+        hasResizeHandle: Boolean(modal.querySelector('[data-s3c-resize="living"]')),
+        spacingText: modal.querySelector('[data-s3c-floor-spacing-val]')?.textContent?.trim(),
+        hasEntityPicker: Boolean(modal.querySelector('[data-s3c-bind-details]')),
+        pinnedLightChecked: Boolean((modal.querySelector('[data-s3c-bind-entity="light.living_main"]') as HTMLInputElement | null)?.checked),
+      };
+    });
+    expect(v61Info).toEqual({
+      hasResizeHandle: true,
+      spacingText: '3.6m',
+      hasEntityPicker: true,
+      pinnedLightChecked: true,
+    });
+  });
+
+  test('Settings indicator-light toggle filters indicator LEDs from Home light pill and drawer', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.hass = {
+        ...app.hass,
+        entities: {
+          ...app.hass.entities,
+          'light.living_socket_indicator_light': { entity_id: 'light.living_socket_indicator_light', device_id: null, area_id: 'living', platform: 'xiaomi', disabled_by: null, hidden_by: null },
+        },
+        states: {
+          ...app.hass.states,
+          'light.living_socket_indicator_light': { entity_id: 'light.living_socket_indicator_light', state: 'on', attributes: { friendly_name: '插座 指示灯' }, last_changed: '', last_updated: '' },
+        },
+      };
+    });
+    await page.waitForTimeout(150);
+
+    // Open Settings -> 设备过滤 -> save (defaults to hiding indicator lights = true)
+    await page.evaluate(async () => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('设置'))?.click();
+      await new Promise((r) => setTimeout(r, 100));
+      const s = (window as any).__APP__.shadowRoot.querySelector('hdp-settings-sheet').shadowRoot;
+      (s.querySelector('.tab-btn[data-tab="devices"]') as HTMLElement).click();
+      await new Promise((r) => setTimeout(r, 80));
+      (s.querySelector('.btn-primary') as HTMLElement).click();
+    });
+    await page.waitForTimeout(180);
+
+    const lightCountHidden = await page.evaluate(() => {
+      const pills = (window as any).__APP__.shadowRoot.querySelector('hdp-status-pills').shadowRoot.querySelectorAll('.pill');
+      return pills[0]?.querySelector('.count')?.textContent?.trim();
+    });
+    expect(lightCountHidden).toBe('1');
+
+    // Welcome hero must also exclude indicator light and safely call turn_off with explicit entity_id list
+    const heroInfo = await page.evaluate(() => {
+      const heroSr = (window as any).__APP__.shadowRoot.querySelector('hdp-welcome-card').shadowRoot;
+      const btn = heroSr.querySelector('.pill-btn') as HTMLButtonElement | null;
+      const text = btn?.textContent?.trim() || '';
+      btn?.click();
+      return { text, calls: (window as any).__CALLS__.slice(-1) };
+    });
+    expect(heroInfo.text).toContain('1 盏灯开启');
+    expect(heroInfo.calls[0]).toEqual({
+      domain: 'light',
+      service: 'turn_off',
+      data: { entity_id: ['light.living_main'] },
+    });
+
+    // Devices view: area select & status filter pills
+    const deviceFilters = await page.evaluate(async () => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('设备'))?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const sr = (window as any).__APP__.shadowRoot;
+      const areaSelect = sr.querySelector('select[aria-label="按区域筛选"]') as HTMLSelectElement;
+      areaSelect.value = 'living';
+      areaSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 80));
+      const livingCount = sr.querySelectorAll('main hdp-entity-tile').length;
+      const activeChip = Array.from(sr.querySelectorAll('.toolbar .chip')).find((b: any) => b.textContent?.trim() === '运行中') as HTMLElement;
+      activeChip.click();
+      await new Promise((r) => setTimeout(r, 80));
+      return { livingCount, livingActiveCount: sr.querySelectorAll('main hdp-entity-tile').length };
+    });
+    expect(deviceFilters.livingCount).toBeGreaterThanOrEqual(4);
+    expect(deviceFilters.livingActiveCount).toBeGreaterThanOrEqual(1);
+    expect(deviceFilters.livingActiveCount).toBeLessThan(deviceFilters.livingCount);
+  });
+
+  test('Blueprints view installs a starter template, persists it, and renders it as a dedicated page', async ({ page }) => {
+    await mountV6(page);
+    await page.evaluate(async () => {
+      const navBtns = Array.from((window as any).__APP__.shadowRoot.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')) as HTMLElement[];
+      navBtns.find((b) => b.textContent?.includes('蓝图'))?.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const bpSr = (window as any).__APP__.shadowRoot.querySelector('hdp-blueprints-view').shadowRoot;
+      const useBtn = Array.from(bpSr.querySelectorAll('button')).find((b: any) => b.textContent?.includes('使用此模板')) as HTMLElement;
+      useBtn.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const saveBtn = Array.from(bpSr.querySelectorAll('button')).find((b: any) => b.textContent?.includes('保存并打开页面')) as HTMLElement;
+      saveBtn.click();
+    });
+    await page.waitForTimeout(220);
+
+    const bpCheck = await page.evaluate(() => {
+      const sr = (window as any).__APP__.shadowRoot;
+      const bpSr = sr.querySelector('hdp-blueprints-view')?.shadowRoot;
+      const sidebarHasBp = Boolean(Array.from(sr.querySelector('hdp-sidebar').shadowRoot.querySelectorAll('.nav-item')).find((b: any) => b.textContent?.includes('环境监测看板')));
+      return {
+        pageTitle: bpSr?.querySelector('.title')?.textContent?.trim() || '',
+        hasAiCard: Boolean(bpSr?.querySelector('hdp-ai-card')),
+        sidebarHasBp,
+      };
+    });
+    expect(bpCheck).toEqual({
+      pageTitle: '环境监测看板',
+      hasAiCard: true,
+      sidebarHasBp: true,
     });
   });
 });

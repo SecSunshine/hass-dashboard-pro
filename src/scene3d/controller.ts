@@ -2,7 +2,7 @@ import { escapeAttribute, escapeHTML } from '../utils/html';
 import { openScene3DCustomizerModal } from './customizer-modal';
 import { ALL_FLOORS_LEVEL, formatFloorLabel } from './floorplan-layout';
 import { fitGLBMeshToBounds, loadGLBMeshFromUrl, type ParsedGLBMesh } from './glb-loader';
-import { getPresetCameraAngles, Scene3DRenderer, type CameraState } from './renderer';
+import { DEFAULT_FLOOR_STACK_STEP, getPresetCameraAngles, Scene3DRenderer, type CameraState } from './renderer';
 import { computeSolarLighting, formatHourToClock, lightAttributesToRGB } from './solar-math';
 import type {
   Scene3DCameraPreset,
@@ -22,6 +22,7 @@ interface MountedSceneInstance {
   northAngle: number;
   showLabels: boolean;
   showScrubber: boolean;
+  floorSpacing: number;
   cameraPreset: Scene3DCameraPreset;
   camera: CameraState;
   targetCamera: CameraState;
@@ -241,6 +242,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     northAngle: snapshot.config.north_angle || 0,
     showLabels: snapshot.config.show_labels !== false,
     showScrubber: snapshot.config.show_time_scrubber !== false,
+    floorSpacing: snapshot.config.floor_spacing ?? DEFAULT_FLOOR_STACK_STEP,
     cameraPreset: initialPreset,
     camera: { ...initialCam },
     targetCamera: { ...initialCam },
@@ -456,7 +458,11 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       if (fanActive) badges.push('<span class="s3d-dot s3d-dot--fan" title="风扇运行中"></span>');
       if (room.temp) badges.push(`<span class="s3d-pill-meta">${escapeHTML(room.temp)}</span>`);
 
-      const nextMarkup = `<span class="s3d-pill-name">${escapeHTML(room.name)}</span>${badges.join('')}`;
+      const showFloorPrefix = inst.activeFloor === ALL_FLOORS_LEVEL && inst.snapshot.floors.length > 1;
+      const floorPrefix = showFloorPrefix
+        ? `<span class="s3d-pill-meta" style="opacity:0.78;font-weight:700;">${escapeHTML(formatFloorLabel(room.floor, room.floor_name).replace(/\s.*$/, ''))} ·</span>`
+        : '';
+      const nextMarkup = `${floorPrefix}<span class="s3d-pill-name">${escapeHTML(room.name)}</span>${badges.join('')}`;
       if (pill.innerHTML !== nextMarkup) pill.innerHTML = nextMarkup;
     }
 
@@ -672,6 +678,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       animatedCovers: inst.animatedCovers,
       animatedLights: inst.animatedLights,
       elapsedSec: inst.elapsedSec,
+      floorSpacing: inst.floorSpacing,
       customModelVertices: inst.customModelVertices,
     });
     renderRoomLabels(projections);
@@ -714,7 +721,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       return map;
     }
     const levels = Array.from(new Set(inst.snapshot.rooms.map(r => r.floor))).sort((a, b) => a - b);
-    levels.forEach((lvl, idx) => map.set(lvl, idx * 2.15));
+    levels.forEach((lvl, idx) => map.set(lvl, idx * inst.floorSpacing));
     return map;
   };
 
@@ -778,6 +785,9 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     }
     if (draft.show_labels != null) inst.showLabels = draft.show_labels;
     if (draft.show_time_scrubber != null) inst.showScrubber = draft.show_time_scrubber;
+    if (draft.floor_spacing != null && Number.isFinite(Number(draft.floor_spacing))) {
+      inst.floorSpacing = clamp(Number(draft.floor_spacing), 2.0, 5.0);
+    }
     if (draft.custom_model_url !== undefined) {
       inst.snapshot.config.custom_model_url = draft.custom_model_url || undefined;
       syncCustomModel(draft.custom_model_url);
@@ -789,6 +799,19 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       const map = new Map(draft.rooms.map(r => [r.area_id, r]));
       const visibleBase = inst.baseRooms.filter(r => !hiddenSet.has(r.area_id));
       const pool = visibleBase.length ? visibleBase : inst.baseRooms;
+      const allLightsById = new Map(inst.baseRooms.flatMap(r => r.lights.map(l => [l.entity_id, l] as const)));
+      const allCoversById = new Map(inst.baseRooms.flatMap(r => r.covers.map(c => [c.entity_id, c] as const)));
+      const allClimatesById = new Map(inst.baseRooms.flatMap(r => r.climates.map(c => [c.entity_id, c] as const)));
+      const allFansById = new Map(inst.baseRooms.flatMap(r => r.fans.map(f => [f.entity_id, f] as const)));
+      const pickByIds = <T>(ids: string[] | undefined, lookup: Map<string, T>, fallback: T[]): T[] => {
+        if (!Array.isArray(ids) || !ids.length) return fallback;
+        const out: T[] = [];
+        for (const id of ids) {
+          const item = lookup.get(id);
+          if (item) out.push(item);
+        }
+        return out;
+      };
       inst.snapshot.rooms = pool.map(r => {
         const over = map.get(r.area_id);
         if (!over) return r;
@@ -803,6 +826,10 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
           w: over.w,
           h: over.h,
           windows: over.windows ? [...over.windows] : r.windows,
+          lights: pickByIds(over.light_entities, allLightsById, r.lights),
+          covers: pickByIds(over.cover_entities, allCoversById, r.covers),
+          climates: pickByIds(over.climate_entities, allClimatesById, r.climates),
+          fans: pickByIds(over.fan_entities, allFansById, r.fans),
         };
       });
       inst.snapshot.bounds = computeBounds(inst.snapshot.rooms);
@@ -877,39 +904,52 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
         syncHeaderHUD();
         inst.requestRender();
       } else if (act === 'open-customizer') {
+        const roomOverrides = new Map((inst.snapshot.config.rooms || []).map(r => [r.area_id, r]));
         const snapshotBefore: Scene3DConfig = {
           style: inst.style,
           north_angle: inst.northAngle,
           camera_preset: inst.cameraPreset,
           show_labels: inst.showLabels,
           show_time_scrubber: inst.showScrubber,
+          floor_spacing: inst.floorSpacing,
           hidden_areas: inst.snapshot.config.hidden_areas ? [...inst.snapshot.config.hidden_areas] : undefined,
           custom_model_url: inst.snapshot.config.custom_model_url,
-          rooms: inst.snapshot.rooms.map(r => ({
-            area_id: r.area_id,
-            label: r.name,
-            room_type: r.room_type,
-            floor: r.floor,
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-            windows: [...r.windows],
-          })),
+          rooms: inst.snapshot.rooms.map(r => {
+            const ov = roomOverrides.get(r.area_id);
+            return {
+              area_id: r.area_id,
+              label: r.name,
+              room_type: r.room_type,
+              floor: r.floor,
+              x: r.x,
+              y: r.y,
+              w: r.w,
+              h: r.h,
+              windows: [...r.windows],
+              light_entities: ov?.light_entities ? [...ov.light_entities] : undefined,
+              cover_entities: ov?.cover_entities ? [...ov.cover_entities] : undefined,
+              climate_entities: ov?.climate_entities ? [...ov.climate_entities] : undefined,
+              fan_entities: ov?.fan_entities ? [...ov.fan_entities] : undefined,
+            };
+          }),
         };
         openScene3DCustomizerModal({
           initialConfig: snapshotBefore,
           currentRooms: inst.snapshot.rooms,
           allAreas: inst.snapshot.all_areas,
+          availableEntities: inst.snapshot.available_entities,
           onCustomModelParsed: (mesh, url) => syncCustomModel(url, mesh),
           onPreview: draft => applyConfigDraft(draft),
           onSave: draft => {
             applyConfigDraft(draft);
+            inst.snapshot.config.rooms = draft.rooms;
             persistScene3DConfig(draft, container);
           },
           onResetAuto: () => {
             inst.snapshot.rooms = cloneRooms(inst.baseRooms);
             inst.snapshot.bounds = computeBounds(inst.snapshot.rooms);
+            inst.snapshot.config.rooms = undefined;
+            inst.floorSpacing = DEFAULT_FLOOR_STACK_STEP;
             syncCustomModel('');
             return {
               style: 'architectural',
@@ -917,6 +957,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
               camera_preset: 'iso',
               show_labels: true,
               show_time_scrubber: true,
+              floor_spacing: DEFAULT_FLOOR_STACK_STEP,
               hidden_areas: [],
               custom_model_url: '',
               rooms: inst.baseRooms.map(r => ({

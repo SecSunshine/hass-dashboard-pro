@@ -25,6 +25,7 @@ import { fitGLBMeshToBounds, parseGLBArrayBuffer } from './glb-loader';
 import { buildHomeHTML } from '../templates/home-view';
 import { buildCommunitySearchUrl, isSafeUnderlayUrl } from './customizer-modal';
 import { createShareBundle, decodeShareCode, encodeShareCode, importShareBundle } from '../utils/share-code';
+import { getStatusDomains } from '../utils/home-data';
 
 function createRichHass(): Hass {
   return {
@@ -545,5 +546,37 @@ describe('Scene3D auto-floorplan, customization, and Home integration', () => {
     const snap = buildScene3DSnapshot(hass, { type: 'custom:hass-dashboard-pro' });
     const living = snap.rooms.find(r => r.area_id === 'living')!;
     expect(living.lights.map(l => l.entity_id)).toEqual(['light.living_main']);
+    expect(snap.available_entities?.lights.map(l => l.entity_id)).toEqual(['light.living_main', 'light.bedroom_lamp']);
+
+    // Opting out of hide_indicator_lights includes indicators consistently in Home pill & 3D
+    const shownSnap = buildScene3DSnapshot(hass, {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: { devices: { hidden_domains: [], hidden_device_types: [], hidden_keywords: [], visible_keywords: [], hide_indicator_lights: false } } as any,
+    });
+    expect(shownSnap.rooms.find(r => r.area_id === 'living')!.lights.length).toBe(3);
+
+    const hiddenPill = getStatusDomains(hass, {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: { devices: { hidden_domains: [], hidden_device_types: [], hidden_keywords: [], visible_keywords: [], hide_indicator_lights: true } } as any,
+    }).find(d => d.domain === 'light')!;
+    const shownPill = getStatusDomains(hass, {
+      type: 'custom:hass-dashboard-pro',
+      hdp_config: { devices: { hidden_domains: [], hidden_device_types: [], hidden_keywords: [], visible_keywords: [], hide_indicator_lights: false } } as any,
+    }).find(d => d.domain === 'light')!;
+    expect(hiddenPill.total).toBe(2);
+    expect(hiddenPill.active).toBe(1);
+    expect(shownPill.total).toBe(4);
+    expect(shownPill.active).toBe(3);
+
+    // Floor spacing sanitization & JSON round-trip with entity bindings
+    expect(sanitizeScene3DConfig({ floor_spacing: 9 }).floor_spacing).toBe(5);
+    expect(sanitizeScene3DConfig({ floor_spacing: 1 }).floor_spacing).toBe(2);
+    const jsonOut = serializeFloorplanJSON({
+      floor_spacing: 3.4,
+      rooms: [{ area_id: 'living', x: 0, y: 0, w: 3, h: 3, light_entities: ['light.living_main'] }],
+    });
+    const rt = parseFloorplanJSON(jsonOut, ['living']);
+    expect(rt.config?.floor_spacing).toBe(3.4);
+    expect(rt.config?.rooms?.[0].light_entities).toEqual(['light.living_main']);
   });
 });

@@ -8,9 +8,28 @@ import { hdpSharedStyles } from '../styles/tokens';
 import {
   fireMoreInfo,
   getDomainAccentColor,
+  safeImageUrl,
   toggleEntity,
   type HassWithServices,
 } from '../utils/card-helpers';
+
+const LIGHT_COLOR_PRESETS: Array<{ label: string; rgb: [number, number, number]; hex: string }> = [
+  { label: '暖白', rgb: [255, 224, 178], hex: '#FFE0B2' },
+  { label: '日光', rgb: [255, 250, 240], hex: '#FFFAF0' },
+  { label: '琥珀', rgb: [255, 171, 64], hex: '#FFAB40' },
+  { label: '冰蓝', rgb: [128, 216, 255], hex: '#80D8FF' },
+  { label: '柔紫', rgb: [206, 147, 216], hex: '#CE93D8' },
+];
+
+const CLIMATE_MODE_LABELS: Record<string, string> = {
+  cool: '制冷',
+  heat: '制热',
+  auto: '自动',
+  heat_cool: '冷暖',
+  dry: '除湿',
+  fan_only: '送风',
+  off: '关',
+};
 
 export class HdpEntityTile extends LitElement {
   static properties = {
@@ -18,9 +37,12 @@ export class HdpEntityTile extends LitElement {
     entityId: { type: String },
     areaName: { type: String },
     _dragBrightness: { state: true },
+    _dragKelvin: { state: true },
     _dragPosition: { state: true },
     _dragFanPct: { state: true },
     _dragVolume: { state: true },
+    _alarmPin: { state: true },
+    _confirmUnlock: { state: true },
   };
 
   hass?: Hass;
@@ -28,9 +50,12 @@ export class HdpEntityTile extends LitElement {
   areaName = '';
 
   private _dragBrightness: number | null = null;
+  private _dragKelvin: number | null = null;
   private _dragPosition: number | null = null;
   private _dragFanPct: number | null = null;
   private _dragVolume: number | null = null;
+  private _alarmPin = '';
+  private _confirmUnlock = false;
 
   static styles = [
     hdpSharedStyles,
@@ -138,6 +163,98 @@ export class HdpEntityTile extends LitElement {
 
       .tile[data-active="true"] .state-pill {
         color: var(--tile-accent, var(--hdp-primary));
+      }
+
+      .mini-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .mini-pill {
+        appearance: none;
+        border: 1px solid var(--hdp-border);
+        background: var(--hdp-surface-card);
+        color: var(--hdp-text-secondary);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+      }
+
+      .mini-pill:hover {
+        border-color: var(--hdp-border-strong);
+        color: var(--hdp-text);
+      }
+
+      .mini-pill[data-active="true"] {
+        background: var(--tile-accent, var(--hdp-primary));
+        border-color: var(--tile-accent, var(--hdp-primary));
+        color: #0B1120;
+      }
+
+      .mini-pill--danger {
+        color: #FB7185;
+        border-color: rgba(251, 113, 133, 0.42);
+      }
+
+      .swatch-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .swatch-dot {
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.45);
+        cursor: pointer;
+        padding: 0;
+        transition: transform 0.15s ease;
+      }
+
+      .swatch-dot:hover {
+        transform: scale(1.18);
+      }
+
+      .pin-input {
+        flex: 1 1 68px;
+        min-width: 0;
+        padding: 4px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--hdp-border);
+        background: var(--hdp-surface-card);
+        color: var(--hdp-text);
+        font: inherit;
+        font-size: 11.5px;
+      }
+
+      .cam-preview {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        object-fit: cover;
+        border-radius: 10px;
+        border: 1px solid var(--hdp-border);
+        cursor: pointer;
+        background: rgba(0, 0, 0, 0.2);
+      }
+
+      .select-ctrl {
+        width: 100%;
+        padding: 6px 9px;
+        border-radius: 9px;
+        border: 1px solid var(--hdp-border);
+        background: var(--hdp-surface-card);
+        color: var(--hdp-text);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
       }
 
       .slider-wrap {
@@ -280,6 +397,68 @@ export class HdpEntityTile extends LitElement {
     h.callService('media_player', 'volume_set', { entity_id: this.entityId, volume_level: Math.max(0, Math.min(1, val / 100)) });
   }
 
+  private _onLightKelvinCommit(kelvin: number): void {
+    const h = this.hass as HassWithServices | undefined;
+    this._dragKelvin = null;
+    if (!h?.callService) return;
+    h.callService('light', 'turn_on', { entity_id: this.entityId, color_temp_kelvin: kelvin });
+  }
+
+  private _onLightColorPreset(rgb: [number, number, number]): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    h.callService('light', 'turn_on', { entity_id: this.entityId, rgb_color: rgb });
+  }
+
+  private _setClimateMode(mode: string): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    h.callService('climate', 'set_hvac_mode', { entity_id: this.entityId, hvac_mode: mode });
+  }
+
+  private _callVacuum(service: 'start' | 'pause' | 'return_to_base'): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    h.callService('vacuum', service, { entity_id: this.entityId });
+  }
+
+  private _onLockAction(isLocked: boolean): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    if (!isLocked) {
+      this._confirmUnlock = false;
+      h.callService('lock', 'lock', { entity_id: this.entityId });
+      return;
+    }
+    if (!this._confirmUnlock) {
+      this._confirmUnlock = true;
+      return;
+    }
+    this._confirmUnlock = false;
+    h.callService('lock', 'unlock', { entity_id: this.entityId });
+  }
+
+  private _callAlarm(service: 'alarm_arm_away' | 'alarm_arm_home' | 'alarm_disarm'): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    const payload: Record<string, unknown> = { entity_id: this.entityId };
+    if (this._alarmPin.trim()) payload.code = this._alarmPin.trim();
+    h.callService('alarm_control_panel', service, payload);
+    this._alarmPin = '';
+  }
+
+  private _selectOption(domain: string, option: string): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService) return;
+    h.callService(domain, 'select_option', { entity_id: this.entityId, option });
+  }
+
+  private _setNumberValue(domain: string, value: number): void {
+    const h = this.hass as HassWithServices | undefined;
+    if (!h?.callService || !Number.isFinite(value)) return;
+    h.callService(domain, 'set_value', { entity_id: this.entityId, value });
+  }
+
   private _stepClimateTemp(delta: number): void {
     const h = this.hass as HassWithServices | undefined;
     const st = h?.states[this.entityId];
@@ -312,11 +491,27 @@ export class HdpEntityTile extends LitElement {
         ? `${st.state} ${unit}`
         : getStateLabelZh(st.state, domain);
 
+    const supportedModes = Array.isArray(attrs.supported_color_modes) ? attrs.supported_color_modes.map(String) : [];
     const supportsBrightness = domain === 'light' && (
       typeof attrs.brightness === 'number'
-      || Array.isArray(attrs.supported_color_modes)
-      && attrs.supported_color_modes.some((m) => ['brightness', 'color_temp', 'hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(String(m)))
+      || supportedModes.some((m) => ['brightness', 'color_temp', 'hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(m))
     );
+    const supportsColorTemp = domain === 'light' && (
+      typeof attrs.color_temp_kelvin === 'number' || supportedModes.includes('color_temp')
+    );
+    const supportsColor = domain === 'light' && (
+      Array.isArray(attrs.rgb_color) || supportedModes.some((m) => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(m))
+    );
+    const minKelvin = Number(attrs.min_color_temp_kelvin ?? 2700);
+    const maxKelvin = Number(attrs.max_color_temp_kelvin ?? 6500);
+    const curKelvin = this._dragKelvin !== null
+      ? this._dragKelvin
+      : Math.round(Number(attrs.color_temp_kelvin) || Math.round((minKelvin + maxKelvin) / 2));
+    const hvacModes = domain === 'climate' && Array.isArray(attrs.hvac_modes) && attrs.hvac_modes.length
+      ? attrs.hvac_modes.map(String).filter((m) => m in CLIMATE_MODE_LABELS)
+      : domain === 'climate'
+        ? ['cool', 'heat', 'auto', 'off']
+        : [];
     const brightnessPct = this._dragBrightness !== null
       ? this._dragBrightness
       : active && typeof attrs.brightness === 'number'
@@ -397,12 +592,171 @@ export class HdpEntityTile extends LitElement {
             `
           : null}
 
+        ${supportsColorTemp && active && !unavailable
+          ? html`
+              <div class="slider-wrap">
+                <input
+                  type="range"
+                  class="slider"
+                  style="background:linear-gradient(90deg,#F59E0B 0%,#FEF3C7 50%,#93C5FD 100%);"
+                  min="${minKelvin}"
+                  max="${maxKelvin}"
+                  step="100"
+                  .value=${String(curKelvin)}
+                  aria-label="${name} 色温"
+                  @input=${(ev: Event) => { this._dragKelvin = Number((ev.target as HTMLInputElement).value); }}
+                  @change=${(ev: Event) => this._onLightKelvinCommit(Number((ev.target as HTMLInputElement).value))}
+                />
+                <span class="slider-val tabular" style="min-width:44px;">${curKelvin}K</span>
+              </div>
+            `
+          : null}
+
+        ${supportsColor && active && !unavailable
+          ? html`
+              <div class="swatch-row" aria-label="${name} 预设色盘">
+                ${LIGHT_COLOR_PRESETS.map((p) => html`
+                  <button
+                    type="button"
+                    class="swatch-dot"
+                    title="${p.label}"
+                    style="background:${p.hex};"
+                    @click=${() => this._onLightColorPreset(p.rgb)}
+                  ></button>
+                `)}
+              </div>
+            `
+          : null}
+
         ${hasClimateTemp && !unavailable
           ? html`
               <div class="climate-ctrl">
                 <button type="button" class="step-btn" aria-label="降低温度" @click=${() => this._stepClimateTemp(-1)}>−</button>
                 <span class="target-temp tabular">目标 ${Number(attrs.temperature).toFixed(1)}°C</span>
                 <button type="button" class="step-btn" aria-label="升高温度" @click=${() => this._stepClimateTemp(1)}>+</button>
+              </div>
+            `
+          : null}
+
+        ${hvacModes.length > 0 && !unavailable
+          ? html`
+              <div class="mini-row" role="group" aria-label="${name} 模式">
+                ${hvacModes.slice(0, 6).map((m) => html`
+                  <button
+                    type="button"
+                    class="mini-pill"
+                    data-active="${st.state === m ? 'true' : 'false'}"
+                    @click=${() => this._setClimateMode(m)}
+                  >${CLIMATE_MODE_LABELS[m] || m}</button>
+                `)}
+              </div>
+            `
+          : null}
+
+        ${domain === 'vacuum' && !unavailable
+          ? html`
+              <div class="mini-row">
+                <button type="button" class="mini-pill" data-active="${st.state === 'cleaning' ? 'true' : 'false'}" @click=${() => this._callVacuum('start')}>清扫</button>
+                <button type="button" class="mini-pill" data-active="${st.state === 'paused' ? 'true' : 'false'}" @click=${() => this._callVacuum('pause')}>暂停</button>
+                <button type="button" class="mini-pill" data-active="${st.state === 'returning' ? 'true' : 'false'}" @click=${() => this._callVacuum('return_to_base')}>回充</button>
+              </div>
+            `
+          : null}
+
+        ${domain === 'lock' && !unavailable
+          ? html`
+              <div class="mini-row">
+                ${st.state === 'locked'
+                  ? html`
+                      <button type="button" class="mini-pill ${this._confirmUnlock ? 'mini-pill--danger' : ''}" @click=${() => this._onLockAction(true)}>
+                        ${this._confirmUnlock ? '确认解锁' : '解锁'}
+                      </button>
+                      ${this._confirmUnlock ? html`<button type="button" class="mini-pill" @click=${() => { this._confirmUnlock = false; }}>取消</button>` : null}
+                    `
+                  : html`<button type="button" class="mini-pill" data-active="true" @click=${() => this._onLockAction(false)}>立即上锁</button>`}
+              </div>
+            `
+          : null}
+
+        ${domain === 'alarm_control_panel' && !unavailable
+          ? html`
+              <div class="mini-row">
+                <input
+                  type="password"
+                  class="pin-input"
+                  inputmode="numeric"
+                  placeholder="PIN"
+                  .value=${this._alarmPin}
+                  @input=${(ev: Event) => { this._alarmPin = (ev.target as HTMLInputElement).value; }}
+                />
+                <button type="button" class="mini-pill" data-active="${st.state === 'armed_away' ? 'true' : 'false'}" @click=${() => this._callAlarm('alarm_arm_away')}>离家</button>
+                <button type="button" class="mini-pill" data-active="${st.state === 'armed_home' ? 'true' : 'false'}" @click=${() => this._callAlarm('alarm_arm_home')}>在家</button>
+                <button type="button" class="mini-pill" data-active="${st.state === 'disarmed' ? 'true' : 'false'}" @click=${() => this._callAlarm('alarm_disarm')}>撤防</button>
+              </div>
+            `
+          : null}
+
+        ${domain === 'camera' && !unavailable && safeImageUrl(attrs.entity_picture)
+          ? html`
+              <img
+                class="cam-preview"
+                src="${safeImageUrl(attrs.entity_picture)!}"
+                alt="${name}"
+                loading="lazy"
+                @click=${() => fireMoreInfo(this, this.entityId)}
+                @error=${(ev: Event) => { (ev.target as HTMLImageElement).style.display = 'none'; }}
+              />
+            `
+          : null}
+
+        ${(domain === 'select' || domain === 'input_select') && !unavailable && Array.isArray(attrs.options) && attrs.options.length > 0
+          ? html`
+              <select
+                class="select-ctrl"
+                aria-label="${name}"
+                .value=${st.state}
+                @change=${(ev: Event) => this._selectOption(domain, (ev.target as HTMLSelectElement).value)}
+              >
+                ${attrs.options.map((opt) => html`<option value="${String(opt)}" ?selected=${st.state === String(opt)}>${String(opt)}</option>`)}
+              </select>
+            `
+          : null}
+
+        ${(domain === 'number' || domain === 'input_number') && !unavailable
+          ? html`
+              <div class="climate-ctrl">
+                <button
+                  type="button"
+                  class="step-btn"
+                  aria-label="减小"
+                  @click=${() => {
+                    const step = Number(attrs.step ?? 1) || 1;
+                    const min = Number(attrs.min ?? -Infinity);
+                    const next = Math.max(min, Math.round(((Number(st.state) || 0) - step) * 100) / 100);
+                    this._setNumberValue(domain, next);
+                  }}
+                >−</button>
+                <input
+                  type="number"
+                  class="pin-input tabular"
+                  style="text-align:center;"
+                  min="${attrs.min ?? ''}"
+                  max="${attrs.max ?? ''}"
+                  step="${attrs.step ?? 1}"
+                  .value=${st.state}
+                  @change=${(ev: Event) => this._setNumberValue(domain, Number((ev.target as HTMLInputElement).value))}
+                />
+                <button
+                  type="button"
+                  class="step-btn"
+                  aria-label="增大"
+                  @click=${() => {
+                    const step = Number(attrs.step ?? 1) || 1;
+                    const max = Number(attrs.max ?? Infinity);
+                    const next = Math.min(max, Math.round(((Number(st.state) || 0) + step) * 100) / 100);
+                    this._setNumberValue(domain, next);
+                  }}
+                >+</button>
               </div>
             `
           : null}

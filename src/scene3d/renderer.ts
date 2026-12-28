@@ -509,20 +509,22 @@ export interface SceneRenderState {
   animatedLights: Record<string, number>;
   /** Elapsed time in seconds for rotating fans & subtle climate airflow */
   elapsedSec: number;
+  /** Vertical spacing (meters) between stacked floors in `全部` mode (default 2.9m) */
+  floorSpacing?: number;
   /** Optional normalized glTF 2.0 (.glb) triangle mesh vertices (10 floats/vert) */
   customModelVertices?: Float32Array | null;
 }
 
-const FLOOR_STACK_STEP = 2.15;
+export const DEFAULT_FLOOR_STACK_STEP = 2.9;
 
-function getFloorOffsets(snapshot: Scene3DSnapshot, activeFloor: number): Map<number, number> {
+function getFloorOffsets(snapshot: Scene3DSnapshot, activeFloor: number, floorSpacing = DEFAULT_FLOOR_STACK_STEP): Map<number, number> {
   const map = new Map<number, number>();
   if (activeFloor !== ALL_FLOORS_LEVEL) {
     map.set(activeFloor, 0);
     return map;
   }
   const levels = Array.from(new Set(snapshot.rooms.map(r => r.floor))).sort((a, b) => a - b);
-  levels.forEach((lvl, idx) => map.set(lvl, idx * FLOOR_STACK_STEP));
+  levels.forEach((lvl, idx) => map.set(lvl, idx * floorSpacing));
   return map;
 }
 
@@ -731,7 +733,7 @@ export class Scene3DRenderer {
 
   public render(state: SceneRenderState): RoomLabelProjection[] {
     const rooms = getVisibleRooms(state.snapshot, state.activeFloor);
-    const floorOffsets = getFloorOffsets(state.snapshot, state.activeFloor);
+    const floorOffsets = getFloorOffsets(state.snapshot, state.activeFloor, state.floorSpacing ?? DEFAULT_FLOOR_STACK_STEP);
     const maxOffset = Math.max(0, ...Array.from(floorOffsets.values()));
 
     const { camera } = state;

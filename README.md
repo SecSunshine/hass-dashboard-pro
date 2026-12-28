@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro (v6.0)
+# Hass Dashboard Pro (v6.1)
 
 A zero-config Lovelace dashboard strategy for Home Assistant with a **Dual-Engine v6 architecture**: native Lit Web Components shell & default cards (`custom:hass-dashboard-pro-v6`) alongside full compatibility with the classic `custom:html-pro-card` monolithic engine (`custom:hass-dashboard-pro`). It builds a Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, an interactive 3D smart-home floorplan card, an AI Card Studio, Theme Studio, and shareable Blueprints.
 

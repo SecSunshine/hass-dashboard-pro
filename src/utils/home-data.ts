@@ -9,6 +9,7 @@ import type { Hass, EntityInfo, StrategyConfig } from '../types';
 import { isEntityOn, isUnavailableState } from './area-entities';
 import { collectVisibleEntities, countVisibleDevices, getDashboardFilters } from './dashboard-model';
 import { getEffectiveHDPConfig } from './effective-config';
+import { isIndicatorLightEntity } from './light-filters';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, isTemperatureLikeEntity, isTemperatureUnit, normalizeTemperatureToCelsius } from './temperature';
 
 // ─── Person Tracking ───────────────────────────────────────────────────────
@@ -150,6 +151,7 @@ export interface DomainStatus {
 export function getStatusDomains(hass: Hass, config?: StrategyConfig): DomainStatus[] {
   const domains: DomainStatus[] = [];
   const visibleEntities = config ? collectVisibleEntities(hass, getDashboardFilters(config)) : null;
+  const hideIndicators = Boolean(config && getEffectiveHDPConfig(config)?.devices?.hide_indicator_lights !== false);
 
   // Controllable domains
   const domainDefs: Array<{
@@ -174,6 +176,9 @@ export function getStatusDomains(hass: Hass, config?: StrategyConfig): DomainSta
         .filter(([eid]) => eid.startsWith(`${def.domain}.`))
         .map(([entity_id, state]) => ({ entity_id, state: state.state, domain: def.domain }));
     for (const entity of entities) {
+      if (def.domain === 'light' && hideIndicators && isIndicatorLightEntity(entity.entity_id, hass.states[entity.entity_id])) {
+        continue;
+      }
       total++;
       if (isEntityOn(entity.state, def.domain)) active++;
     }

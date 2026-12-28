@@ -73,6 +73,7 @@ export class HdpSettingsSheet extends LitElement {
     _hiddenDomains: { state: true },
     _hiddenKeywordsText: { state: true },
     _visibleKeywordsText: { state: true },
+    _hideIndicatorLights: { state: true },
     _restrictNonAdmin: { state: true },
     _restrictSettings: { state: true },
     _shareInput: { state: true },
@@ -113,6 +114,7 @@ export class HdpSettingsSheet extends LitElement {
   private _hiddenDomains: string[] = [];
   private _hiddenKeywordsText = '';
   private _visibleKeywordsText = '';
+  private _hideIndicatorLights = true;
   private _restrictNonAdmin = false;
   private _restrictSettings = false;
   private _shareInput = '';
@@ -498,6 +500,7 @@ export class HdpSettingsSheet extends LitElement {
       this._hiddenDomains = getConfiguredHiddenDomains(cfg);
       this._hiddenKeywordsText = getConfiguredHiddenKeywords(cfg).join(', ');
       this._visibleKeywordsText = getConfiguredVisibleKeywords(cfg).join(', ');
+      this._hideIndicatorLights = cfg.hdp_config?.devices?.hide_indicator_lights !== false;
       this._restrictNonAdmin = Boolean(cfg.hdp_config?.permissions?.restrict_non_admin);
       this._restrictSettings = Boolean(cfg.hdp_config?.permissions?.restrict_settings);
       const bgs: Record<string, string> = {};
@@ -656,6 +659,7 @@ export class HdpSettingsSheet extends LitElement {
     this._hiddenDomains = [];
     this._hiddenKeywordsText = '';
     this._visibleKeywordsText = '';
+    this._hideIndicatorLights = true;
     await this._save();
   }
 
@@ -686,6 +690,7 @@ export class HdpSettingsSheet extends LitElement {
         hiddenDomains: this._hiddenDomains,
         hiddenKeywords: this._splitKeywords(this._hiddenKeywordsText),
         visibleKeywords: this._splitKeywords(this._visibleKeywordsText),
+        hideIndicatorLights: this._hideIndicatorLights,
         restrictNonAdmin: this._restrictNonAdmin,
         restrictSettings: this._restrictSettings,
         cardBackgrounds: this._cardBackgrounds,
@@ -951,6 +956,22 @@ export class HdpSettingsSheet extends LitElement {
     const domains = Array.from(domainCounts.entries()).sort((a, b) => b[1] - a[1]);
 
     return html`
+      <div class="group">
+        <div class="sec-row">
+          <div class="sec-meta">
+            <span class="sec-name">隐藏指示灯与屏幕背光</span>
+            <span class="sec-desc">从首页「灯光」徽章、快速控制抽屉与 3D 灯光统计中过滤插座/网关指示灯及屏幕背光</span>
+          </div>
+          <button
+            type="button"
+            class="switch"
+            data-testid="toggle-indicator-lights"
+            data-on="${this._hideIndicatorLights ? 'true' : 'false'}"
+            @click=${() => { this._hideIndicatorLights = !this._hideIndicatorLights; }}
+          ></button>
+        </div>
+      </div>
+
       <div class="group">
         <div class="group-title">隐藏实体域（点击切换隐藏）</div>
         <div class="chip-wrap">

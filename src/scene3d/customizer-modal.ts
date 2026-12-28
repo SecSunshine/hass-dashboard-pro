@@ -5,6 +5,7 @@ import { formatFloorLabel, isLikelyVirtualArea, isSafeModelUrl } from './floorpl
 import { parseGLBArrayBuffer, type ParsedGLBMesh } from './glb-loader';
 import type {
   Scene3DAreaOption,
+  Scene3DAvailableEntities,
   Scene3DCameraPreset,
   Scene3DConfig,
   Scene3DRoomModel,
@@ -12,6 +13,14 @@ import type {
   Scene3DStyle,
   Scene3DWallSide,
 } from './types';
+
+type EntityPickerDomain = 'lights' | 'covers' | 'climates' | 'fans';
+const ENTITY_PICKER_META: Array<{ key: EntityPickerDomain; field: 'light_entities' | 'cover_entities' | 'climate_entities' | 'fan_entities'; label: string }> = [
+  { key: 'lights', field: 'light_entities', label: '灯光' },
+  { key: 'covers', field: 'cover_entities', label: '窗帘' },
+  { key: 'climates', field: 'climate_entities', label: '空调' },
+  { key: 'fans', field: 'fan_entities', label: '风扇' },
+];
 
 const FLOOR_PRESETS = [-2, -1, 0, 1, 2, 3, 4];
 
@@ -114,6 +123,7 @@ export interface Scene3DCustomizerCallbacks {
   initialConfig: Scene3DConfig;
   currentRooms: Scene3DRoomModel[];
   allAreas?: Scene3DAreaOption[];
+  availableEntities?: Scene3DAvailableEntities;
   onCustomModelParsed?: (mesh: ParsedGLBMesh | null, url: string) => void;
   onPreview: (draft: Scene3DConfig) => void;
   onSave: (draft: Scene3DConfig) => void;
@@ -444,6 +454,64 @@ function buildModalCSS(): string {
       font-weight: 500;
       color: var(--hdp-text-muted, #6B7280);
     }
+    #${MODAL_ID} .s3c-room-block {
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    #${MODAL_ID} .s3c-room-block:active { cursor: grabbing; }
+    #${MODAL_ID} .s3c-room-resize {
+      position: absolute;
+      right: 1px;
+      bottom: 1px;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px 0 6px 0;
+      background: var(--hdp-primary, #4F6EF7);
+      opacity: 0.78;
+      cursor: nwse-resize;
+      border: 1px solid #fff;
+    }
+    #${MODAL_ID} .s3c-room-resize:hover { opacity: 1; }
+    #${MODAL_ID} .s3c-bind-box {
+      border-top: 1px dashed var(--hdp-border, rgba(0,0,0,0.12));
+      padding-top: 8px;
+    }
+    #${MODAL_ID} .s3c-bind-box summary {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--hdp-text-secondary, #4B5563);
+      cursor: pointer;
+      user-select: none;
+    }
+    #${MODAL_ID} .s3c-bind-list {
+      max-height: 132px;
+      overflow-y: auto;
+      display: grid;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    #${MODAL_ID} .s3c-bind-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 7px;
+      border: 1px solid var(--hdp-border, rgba(0,0,0,0.1));
+      background: var(--hdp-surface-card, var(--hdp-card-bg, #fff));
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #${MODAL_ID} .s3c-bind-item input { margin: 0; accent-color: var(--hdp-primary, #4F6EF7); }
+    #${MODAL_ID} .s3c-bind-badge {
+      margin-left: auto;
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--hdp-primary, #4F6EF7);
+      background: color-mix(in srgb, var(--hdp-primary, #4F6EF7) 14%, transparent);
+    }
     #${MODAL_ID} .s3c-inspector {
       padding: 12px;
       border-radius: 12px;
@@ -523,16 +591,19 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       virtual_hint: isLikelyVirtualArea(r.name, r.area_id),
     }));
 
+  const initialRoomsById = new Map((callbacks.initialConfig.rooms || []).map(r => [r.area_id, r]));
   const draft: Scene3DConfig = {
     style: callbacks.initialConfig.style || 'architectural',
     north_angle: Number(callbacks.initialConfig.north_angle || 0),
     camera_preset: callbacks.initialConfig.camera_preset || 'iso',
     show_labels: callbacks.initialConfig.show_labels !== false,
     show_time_scrubber: callbacks.initialConfig.show_time_scrubber !== false,
+    floor_spacing: callbacks.initialConfig.floor_spacing ?? 2.9,
     hidden_areas: Array.from(initialHidden),
     custom_model_url: callbacks.initialConfig.custom_model_url || '',
     rooms: allAreasList.map(a => {
       const existing = roomById.get(a.area_id);
+      const ov = initialRoomsById.get(a.area_id);
       if (existing) {
         return {
           area_id: existing.area_id,
@@ -544,6 +615,10 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
           w: existing.w,
           h: existing.h,
           windows: [...existing.windows],
+          light_entities: ov?.light_entities ? [...ov.light_entities] : undefined,
+          cover_entities: ov?.cover_entities ? [...ov.cover_entities] : undefined,
+          climate_entities: ov?.climate_entities ? [...ov.climate_entities] : undefined,
+          fan_entities: ov?.fan_entities ? [...ov.fan_entities] : undefined,
         };
       }
       return {
@@ -583,6 +658,11 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
   let aiJsonHint = '';
   let aiJsonText = '';
   let detecting = false;
+  let pickerOpen = false;
+  let pickerDomain: EntityPickerDomain = 'lights';
+  let pickerQuery = '';
+  let activeCanvasScale = { padPct: 6, scaleX: 1, scaleY: 1, spanX: 4, spanY: 3 };
+  let suppressNextRoomClick = false;
 
   const overlay = document.createElement('div');
   overlay.id = MODAL_ID;
@@ -644,8 +724,11 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       maxY = Math.max(maxY, r.y + r.h);
     }
     const padPct = 6;
-    const scaleX = (100 - padPct * 2) / Math.max(4, maxX);
-    const scaleY = (100 - padPct * 2) / Math.max(3, maxY);
+    const spanX = Math.max(4, maxX);
+    const spanY = Math.max(3, maxY);
+    const scaleX = (100 - padPct * 2) / spanX;
+    const scaleY = (100 - padPct * 2) / spanY;
+    activeCanvasScale = { padPct, scaleX, scaleY, spanX, spanY };
 
     const blocksHTML = rooms.map(r => {
       const left = padPct + r.x * scaleX;
@@ -653,9 +736,12 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       const width = Math.max(10, r.w * scaleX);
       const height = Math.max(12, r.h * scaleY);
       const wins = (r.windows || []).length;
-      return `<button type="button" class="s3c-room-block" data-s3c-room="${escapeAttribute(r.area_id)}" data-selected="${r.area_id === selectedAreaId ? 'true' : 'false'}" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${width.toFixed(1)}%;height:${height.toFixed(1)}%;">
+      const isSel = r.area_id === selectedAreaId;
+      const handle = isSel ? `<span class="s3c-room-resize" data-s3c-resize="${escapeAttribute(r.area_id)}" title="拖动调整房间尺寸"></span>` : '';
+      return `<button type="button" class="s3c-room-block" data-s3c-room="${escapeAttribute(r.area_id)}" data-selected="${isSel ? 'true' : 'false'}" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${width.toFixed(1)}%;height:${height.toFixed(1)}%;">
         <span>${escapeHTML(r.label || r.area_id)}</span>
         <small>${r.w}×${r.h}m · ${wins}窗</small>
+        ${handle}
       </button>`;
     }).join('');
 
@@ -716,6 +802,41 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
             }).join('')}
           </div>
         </div>
+        ${callbacks.availableEntities ? (() => {
+          const meta = ENTITY_PICKER_META.find(m => m.key === pickerDomain) || ENTITY_PICKER_META[0];
+          const allOpts = callbacks.availableEntities![meta.key] || [];
+          const q = pickerQuery.trim().toLowerCase();
+          const filtered = allOpts
+            .filter(o => !q || o.name.toLowerCase().includes(q) || o.entity_id.toLowerCase().includes(q))
+            .sort((a, b) => Number(b.area_id === selected.area_id) - Number(a.area_id === selected.area_id) || a.name.localeCompare(b.name));
+          const pinnedIds = selected[meta.field] || [];
+          const totalPinned = ENTITY_PICKER_META.reduce((s, m) => s + ((selected[m.field] || []).length), 0);
+          const listHTML = filtered.slice(0, 60).map(opt => {
+            const checked = pinnedIds.includes(opt.entity_id);
+            const isLocal = opt.area_id === selected.area_id;
+            return `<label class="s3c-bind-item">
+              <input type="checkbox" data-s3c-bind-entity="${escapeAttribute(opt.entity_id)}" data-field="${meta.field}"${checked ? ' checked' : ''}>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(opt.name)}</span>
+              ${isLocal ? '<span class="s3c-bind-badge">本区</span>' : ''}
+            </label>`;
+          }).join('');
+          return `
+            <details class="s3c-bind-box" data-s3c-bind-details${pickerOpen ? ' open' : ''}>
+              <summary>绑定实体（可选${totalPinned ? ` · 已自定义 ${totalPinned} 项` : ' · 自动匹配'}）</summary>
+              <div style="display:grid;gap:6px;margin-top:8px;">
+                <div class="s3c-row" style="gap:4px;">
+                  ${ENTITY_PICKER_META.map(m => {
+                    const cnt = (selected[m.field] || []).length;
+                    return `<button type="button" class="s3c-pill" style="padding:3px 9px;font-size:11px;" data-s3c-picker-domain="${m.key}" data-active="${pickerDomain === m.key ? 'true' : 'false'}">${m.label}${cnt ? ` (${cnt})` : ''}</button>`;
+                  }).join('')}
+                  ${totalPinned ? '<button type="button" class="s3c-pill" style="padding:3px 9px;font-size:11px;margin-left:auto;" data-s3c-picker-reset>恢复自动</button>' : ''}
+                </div>
+                <input type="search" class="s3c-input" style="padding:5px 8px;font-size:11px;" data-s3c-picker-search placeholder="筛选${meta.label}名称或 ID…" value="${escapeAttribute(pickerQuery)}">
+                <div class="s3c-bind-list">${listHTML || '<div style="font-size:11px;color:var(--hdp-text-muted);padding:4px 0;">无匹配实体</div>'}</div>
+              </div>
+            </details>
+          `;
+        })() : ''}
       `
       : '<div style="font-size:12px;color:var(--hdp-text-muted)">暂无可编辑房间</div>';
 
@@ -842,7 +963,7 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
             </div>
           </div>
           <div>
-            <div class="s3c-section-title">6. 默认视角与显示项</div>
+            <div class="s3c-section-title">6. 默认视角、层间距与显示项</div>
             <div class="s3c-row">
               ${([
                 { id: 'iso', label: '斜45° 沙盘' },
@@ -853,6 +974,11 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
               ).join('')}
               <button type="button" class="s3c-pill" data-s3c-toggle="show_labels" data-active="${draft.show_labels !== false ? 'true' : 'false'}">房间浮动标签</button>
               <button type="button" class="s3c-pill" data-s3c-toggle="show_time_scrubber" data-active="${draft.show_time_scrubber !== false ? 'true' : 'false'}">24h 光影时间轴</button>
+              <label class="s3c-underlay-row" style="gap:6px;font-size:11px;font-weight:600;color:var(--hdp-text-secondary,#4B5563);">
+                <span>叠放层间距</span>
+                <input type="range" min="2.0" max="5.0" step="0.1" value="${draft.floor_spacing ?? 2.9}" data-s3c-floor-spacing style="width:92px;accent-color:var(--hdp-primary,#4F6EF7);">
+                <span data-s3c-floor-spacing-val style="min-width:34px;font-variant-numeric:tabular-nums;">${(draft.floor_spacing ?? 2.9).toFixed(1)}m</span>
+              </label>
             </div>
           </div>
         </div>
@@ -891,10 +1017,33 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
         draft.camera_preset = fresh.camera_preset || 'iso';
         draft.show_labels = fresh.show_labels !== false;
         draft.show_time_scrubber = fresh.show_time_scrubber !== false;
+        draft.floor_spacing = fresh.floor_spacing ?? 2.9;
         draft.hidden_areas = [];
         draft.custom_model_url = '';
         draft.rooms = fresh.rooms ? fresh.rooms.map(r => ({ ...r, windows: r.windows ? [...r.windows] : [] })) : undefined;
         modelHint = '';
+        renderModal();
+        emitPreview();
+      }
+      return;
+    }
+
+    const pickerDomBtn = target.closest('[data-s3c-picker-domain]') as HTMLElement | null;
+    if (pickerDomBtn) {
+      pickerOpen = true;
+      pickerDomain = (pickerDomBtn.getAttribute('data-s3c-picker-domain') || 'lights') as EntityPickerDomain;
+      renderModal();
+      return;
+    }
+
+    if (target.closest('[data-s3c-picker-reset]')) {
+      const room = (draft.rooms || []).find(r => r.area_id === selectedAreaId);
+      if (room) {
+        delete room.light_entities;
+        delete room.cover_entities;
+        delete room.climate_entities;
+        delete room.fan_entities;
+        pickerOpen = true;
         renderModal();
         emitPreview();
       }
@@ -1079,6 +1228,10 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
 
     const roomBtn = target.closest('[data-s3c-room]') as HTMLElement | null;
     if (roomBtn) {
+      if (suppressNextRoomClick) {
+        suppressNextRoomClick = false;
+        return;
+      }
       selectedAreaId = roomBtn.getAttribute('data-s3c-room') || '';
       renderModal();
       return;
@@ -1146,6 +1299,39 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
     }
     if (target.hasAttribute('data-s3c-json-input')) {
       aiJsonText = target.value;
+      return;
+    }
+    if (target.hasAttribute('data-s3c-floor-spacing')) {
+      const sp = Math.max(2.0, Math.min(5.0, Math.round(Number(target.value || 2.9) * 10) / 10));
+      draft.floor_spacing = sp;
+      const lbl = overlay.querySelector('[data-s3c-floor-spacing-val]');
+      if (lbl) lbl.textContent = `${sp.toFixed(1)}m`;
+      emitPreview();
+      return;
+    }
+    if (target.hasAttribute('data-s3c-picker-search')) {
+      pickerOpen = true;
+      pickerQuery = target.value;
+      const list = overlay.querySelector('.s3c-bind-list');
+      const selectedRoom = (draft.rooms || []).find(r => r.area_id === selectedAreaId);
+      if (list && selectedRoom && callbacks.availableEntities) {
+        const meta = ENTITY_PICKER_META.find(m => m.key === pickerDomain) || ENTITY_PICKER_META[0];
+        const q = pickerQuery.trim().toLowerCase();
+        const pinnedIds = selectedRoom[meta.field] || [];
+        const filtered = (callbacks.availableEntities[meta.key] || [])
+          .filter(o => !q || o.name.toLowerCase().includes(q) || o.entity_id.toLowerCase().includes(q))
+          .sort((a, b) => Number(b.area_id === selectedRoom.area_id) - Number(a.area_id === selectedRoom.area_id) || a.name.localeCompare(b.name));
+        list.innerHTML = filtered.slice(0, 60).map(opt => {
+          const checked = pinnedIds.includes(opt.entity_id);
+          const isLocal = opt.area_id === selectedRoom.area_id;
+          return `<label class="s3c-bind-item">
+            <input type="checkbox" data-s3c-bind-entity="${escapeAttribute(opt.entity_id)}" data-field="${meta.field}"${checked ? ' checked' : ''}>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(opt.name)}</span>
+            ${isLocal ? '<span class="s3c-bind-badge">本区</span>' : ''}
+          </label>`;
+        }).join('') || '<div style="font-size:11px;color:var(--hdp-text-muted);padding:4px 0;">无匹配实体</div>';
+      }
+      return;
     }
   });
 
@@ -1238,6 +1424,20 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
     }
     const room = (draft.rooms || []).find(r => r.area_id === selectedAreaId);
     if (!room) return;
+    if (target.hasAttribute('data-s3c-bind-entity')) {
+      const eid = target.getAttribute('data-s3c-bind-entity') || '';
+      const field = target.getAttribute('data-field') as 'light_entities' | 'cover_entities' | 'climate_entities' | 'fan_entities';
+      if (eid && field) {
+        const set = new Set<string>(room[field] || []);
+        if ((target as HTMLInputElement).checked) set.add(eid);
+        else set.delete(eid);
+        room[field] = set.size ? Array.from(set) : undefined;
+        pickerOpen = true;
+        renderModal();
+        emitPreview();
+      }
+      return;
+    }
     if (target.hasAttribute('data-s3c-room-type')) {
       room.room_type = target.value as Scene3DRoomType;
       renderModal();
@@ -1265,6 +1465,104 @@ export function openScene3DCustomizerModal(callbacks: Scene3DCustomizerCallbacks
       }
     }
   });
+
+  // ─── Direct 2D Pointer Drag & Resize on Floorplan Canvas ────────────────
+  let dragState: {
+    mode: 'move' | 'resize';
+    areaId: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+    moved: boolean;
+    canvasRect: DOMRect;
+    blockEl: HTMLElement;
+  } | null = null;
+
+  const snapTenth = (v: number) => Math.round(v * 10) / 10;
+
+  overlay.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const resizeEl = target.closest('[data-s3c-resize]') as HTMLElement | null;
+    const blockEl = target.closest('[data-s3c-room]') as HTMLElement | null;
+    if (!blockEl && !resizeEl) return;
+    const areaId = (resizeEl?.getAttribute('data-s3c-resize') || blockEl?.getAttribute('data-s3c-room')) || '';
+    const room = (draft.rooms || []).find(r => r.area_id === areaId);
+    const canvas = overlay.querySelector('.s3c-plan-canvas') as HTMLElement | null;
+    if (!room || !canvas || !blockEl) return;
+    e.preventDefault();
+    dragState = {
+      mode: resizeEl ? 'resize' : 'move',
+      areaId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: room.x,
+      origY: room.y,
+      origW: room.w,
+      origH: room.h,
+      moved: false,
+      canvasRect: canvas.getBoundingClientRect(),
+      blockEl,
+    };
+    blockEl.setPointerCapture?.(e.pointerId);
+  });
+
+  overlay.addEventListener('pointermove', (e: PointerEvent) => {
+    if (!dragState) return;
+    const dxPx = e.clientX - dragState.startX;
+    const dyPx = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dxPx, dyPx) < 4) return;
+    dragState.moved = true;
+    const room = (draft.rooms || []).find(r => r.area_id === dragState!.areaId);
+    if (!room) return;
+    const { padPct, scaleX, scaleY, spanX, spanY } = activeCanvasScale;
+    const dxMeters = (dxPx / Math.max(1, dragState.canvasRect.width)) * (100 - padPct * 2) / Math.max(0.01, scaleX);
+    const dyMeters = (dyPx / Math.max(1, dragState.canvasRect.height)) * (100 - padPct * 2) / Math.max(0.01, scaleY);
+    if (dragState.mode === 'move') {
+      room.x = Math.max(0, Math.min(24, snapTenth(dragState.origX + dxMeters)));
+      room.y = Math.max(0, Math.min(24, snapTenth(dragState.origY + dyMeters)));
+    } else {
+      room.w = Math.max(1.5, Math.min(10, snapTenth(dragState.origW + dxMeters)));
+      room.h = Math.max(1.5, Math.min(10, snapTenth(dragState.origH + dyMeters)));
+    }
+    dragState.blockEl.style.left = `${(padPct + room.x * ((100 - padPct * 2) / spanX)).toFixed(1)}%`;
+    dragState.blockEl.style.top = `${(padPct + room.y * ((100 - padPct * 2) / spanY)).toFixed(1)}%`;
+    dragState.blockEl.style.width = `${Math.max(10, room.w * ((100 - padPct * 2) / spanX)).toFixed(1)}%`;
+    dragState.blockEl.style.height = `${Math.max(12, room.h * ((100 - padPct * 2) / spanY)).toFixed(1)}%`;
+    const small = dragState.blockEl.querySelector('small');
+    if (small) small.textContent = `${room.w}×${room.h}m · ${(room.windows || []).length}窗`;
+    if (selectedAreaId === room.area_id) {
+      for (const dim of ['x', 'y', 'w', 'h'] as const) {
+        const inp = overlay.querySelector(`[data-s3c-dim="${dim}"]`) as HTMLInputElement | null;
+        if (inp) inp.value = String(room[dim]);
+      }
+    }
+  });
+
+  const endDrag = () => {
+    if (!dragState) return;
+    const finished = dragState;
+    dragState = null;
+    if (finished.moved) {
+      suppressNextRoomClick = true;
+      selectedAreaId = finished.areaId;
+      renderModal();
+      emitPreview();
+    }
+  };
+  overlay.addEventListener('pointerup', endDrag);
+  overlay.addEventListener('pointercancel', endDrag);
+
+  overlay.addEventListener('toggle', (e: Event) => {
+    const target = e.target as HTMLDetailsElement | null;
+    if (target?.hasAttribute?.('data-s3c-bind-details')) {
+      pickerOpen = target.open;
+    }
+  }, true);
 
   renderModal();
   document.body.appendChild(overlay);

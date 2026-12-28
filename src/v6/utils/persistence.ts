@@ -28,9 +28,9 @@ export function detectLovelaceUrlPath(pathname = typeof window !== 'undefined' ?
   return seg;
 }
 
-export function generateCustomSlotId(): string {
+export function generateCustomSlotId(prefix = 'home.custom.'): string {
   const rand = Math.random().toString(36).slice(2, 7);
-  return `home.custom.${Date.now().toString(36)}-${rand}`;
+  return `${prefix}${Date.now().toString(36)}-${rand}`;
 }
 
 function applySlotMutation(
@@ -95,9 +95,8 @@ export async function saveCustomAiCard(
   currentConfig: StrategyConfig,
   payload: SaveAiCardPayload,
 ): Promise<SaveAiCardResult> {
-  const slotId = payload.slotId && payload.slotId.startsWith('home.custom.')
-    ? payload.slotId
-    : generateCustomSlotId();
+  const isValidSlot = Boolean(payload.slotId && (payload.slotId.startsWith('home.custom.') || /^area\.[^.]+\.custom\./.test(payload.slotId)));
+  const slotId = isValidSlot ? payload.slotId! : generateCustomSlotId('home.custom.');
   const gridColumns = payload.spanMode === 'full' ? 4 : payload.spanMode === 'half' ? 2 : undefined;
 
   const slotValue: Record<string, unknown> = {
@@ -113,6 +112,49 @@ export async function saveCustomAiCard(
   writeLocalConfig(nextConfig);
   const persistedToLovelace = await persistToLovelace(hass, slotId, slotValue);
   return { slotId, persistedToLovelace, nextConfig };
+}
+
+export async function saveBlueprintsConfig(
+  hass: Hass | undefined,
+  currentConfig: StrategyConfig,
+  pages: Array<Record<string, unknown>>,
+): Promise<{ persistedToLovelace: boolean; nextConfig: StrategyConfig }> {
+  const nextConfig: StrategyConfig = JSON.parse(JSON.stringify(currentConfig || { type: 'custom:hass-dashboard-pro' }));
+  if (!nextConfig.hdp_config) nextConfig.hdp_config = {};
+  if (!nextConfig.hdp_config.blueprints) {
+    nextConfig.hdp_config.blueprints = { pages: [], replacements: {} };
+  }
+  nextConfig.hdp_config.blueprints.pages = JSON.parse(JSON.stringify(pages)) as any;
+  writeLocalConfig(nextConfig);
+
+  const wsHass = hass as HassWithWs | undefined;
+  const urlPath = detectLovelaceUrlPath();
+  let persistedToLovelace = false;
+  if (wsHass?.callWS && urlPath) {
+    try {
+      const currentCfg = await wsHass.callWS<{ strategy?: StrategyConfig }>({
+        type: 'lovelace/config',
+        url_path: urlPath,
+      });
+      if (currentCfg?.strategy) {
+        const nextStrategy: StrategyConfig = JSON.parse(JSON.stringify(currentCfg.strategy));
+        if (!nextStrategy.hdp_config) nextStrategy.hdp_config = {};
+        if (!nextStrategy.hdp_config.blueprints) {
+          nextStrategy.hdp_config.blueprints = { pages: [], replacements: {} };
+        }
+        nextStrategy.hdp_config.blueprints.pages = JSON.parse(JSON.stringify(pages)) as any;
+        await wsHass.callWS({
+          type: 'lovelace/config/save',
+          url_path: urlPath,
+          config: { ...currentCfg, strategy: nextStrategy },
+        });
+        persistedToLovelace = true;
+      }
+    } catch {
+      persistedToLovelace = false;
+    }
+  }
+  return { persistedToLovelace, nextConfig };
 }
 
 export async function saveScene3DConfig(
@@ -235,6 +277,7 @@ export interface HdpSettingsPatch {
   hiddenDomains?: string[];
   hiddenKeywords?: string[];
   visibleKeywords?: string[];
+  hideIndicatorLights?: boolean;
   restrictNonAdmin?: boolean;
   restrictSettings?: boolean;
   cardBackgrounds?: Record<string, string>;
@@ -310,6 +353,7 @@ export async function saveHdpSettings(
     if (Array.isArray(patch.hiddenDomains)) hdp.devices.hidden_domains = Array.from(new Set(patch.hiddenDomains));
     if (Array.isArray(patch.hiddenKeywords)) hdp.devices.hidden_keywords = Array.from(new Set(patch.hiddenKeywords));
     if (Array.isArray(patch.visibleKeywords)) hdp.devices.visible_keywords = Array.from(new Set(patch.visibleKeywords));
+    if (typeof patch.hideIndicatorLights === 'boolean') hdp.devices.hide_indicator_lights = patch.hideIndicatorLights;
 
     if (typeof patch.restrictNonAdmin === 'boolean') hdp.permissions.restrict_non_admin = patch.restrictNonAdmin;
     if (typeof patch.restrictSettings === 'boolean') hdp.permissions.restrict_settings = patch.restrictSettings;

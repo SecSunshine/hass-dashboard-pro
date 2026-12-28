@@ -11,9 +11,11 @@ import type {
 import { collectVisibleEntities, getConfiguredAreaOrder, getConfiguredHiddenAreas, getDashboardFilters, resolveEntityAreaId } from '../utils/dashboard-model';
 import { getEffectiveHDPConfig } from '../utils/effective-config';
 import { getWeather } from '../utils/home-data';
+import { isIndicatorLightEntity } from '../utils/light-filters';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, normalizeTemperatureToCelsius } from '../utils/temperature';
 import { extractSunSnapshot, lightAttributesToRGB } from './solar-math';
 import type {
+  Scene3DAvailableEntities,
   Scene3DClimateState,
   Scene3DCoverState,
   Scene3DFanState,
@@ -21,6 +23,8 @@ import type {
   Scene3DRoomModel,
   Scene3DSnapshot,
 } from './types';
+
+export { isIndicatorLightEntity };
 
 const ALLOWED_STYLES: Scene3DStyle[] = ['architectural', 'nordic_warm', 'midnight_glass', 'blueprint_cad'];
 const ALLOWED_PRESETS: Scene3DCameraPreset[] = ['iso', 'top', 'low'];
@@ -94,11 +98,16 @@ export function sanitizeScene3DRoomType(value: unknown, fallback: Scene3DRoomTyp
 }
 
 export function sanitizeScene3DConfig(raw?: Scene3DConfig): Required<Pick<Scene3DConfig, 'style' | 'north_angle' | 'camera_preset' | 'show_labels' | 'show_time_scrubber'>> & {
+  floor_spacing?: number;
   hidden_areas?: string[];
   rooms?: Scene3DRoomLayout[];
   custom_model_url?: string;
 } {
   const north = Number(raw?.north_angle);
+  const rawSpacing = Number(raw?.floor_spacing);
+  const floorSpacing = Number.isFinite(rawSpacing)
+    ? Math.max(2.0, Math.min(5.0, Math.round(rawSpacing * 10) / 10))
+    : undefined;
   const cleanHiddenAreas = Array.isArray(raw?.hidden_areas)
     ? Array.from(new Set(raw!.hidden_areas.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map(id => id.trim())))
     : undefined;
@@ -131,6 +140,7 @@ export function sanitizeScene3DConfig(raw?: Scene3DConfig): Required<Pick<Scene3
     camera_preset: sanitizeScene3DCameraPreset(raw?.camera_preset),
     show_labels: raw?.show_labels !== false,
     show_time_scrubber: raw?.show_time_scrubber !== false,
+    floor_spacing: floorSpacing,
     hidden_areas: cleanHiddenAreas && cleanHiddenAreas.length ? cleanHiddenAreas : undefined,
     rooms: cleanRooms && cleanRooms.length ? cleanRooms : undefined,
     custom_model_url: rawModelUrl && isSafeModelUrl(rawModelUrl) ? rawModelUrl : undefined,
@@ -326,16 +336,6 @@ function buildCoverState(entityId: string, stateObj: Hass['states'][string]): Sc
   };
 }
 
-const INDICATOR_LIGHT_PATTERN = /(?:^|[\s._-])(indicator[_-]?light|indicator|status[_-]?light|status[_-]?led|led[_-]?indicator|power[_-]?led|wifi[_-]?led|network[_-]?led|lcd[_-]?backlight|screen[_-]?backlight|backlight|panel[_-]?light|button[_-]?light|key[_-]?light)(?:$|[\s._-])|(指示灯|状态灯|屏幕背光|背光灯|背光|面板灯|按键灯|电源灯|信号灯|网络灯|wifi灯|呼吸灯)/i;
-
-export function isIndicatorLightEntity(
-  entityId: string,
-  stateObj?: Pick<Hass['states'][string], 'attributes'>,
-): boolean {
-  const friendly = String(stateObj?.attributes?.friendly_name || '');
-  return INDICATOR_LIGHT_PATTERN.test(`${entityId} ${friendly}`);
-}
-
 const NON_HVAC_CLIMATE_PATTERN = /(?:^|[\s._-])(fridge|refrigerator|storage[_-]?zone|freezing[_-]?zone|freezer|flex[_-]?zone|towel|blanket|water[_-]?heater|heater[_-]?pad)(?:$|[\s._-])|(冰箱|冷藏|冷冻|变温|毛巾架|电热毯|水暖毯|浴霸|热水器)/i;
 
 function isAmbientHVACClimate(entityId: string, stateObj: Hass['states'][string]): boolean {
@@ -401,22 +401,36 @@ export function buildScene3DSnapshot(
     map.set(key, arr);
   };
 
+  const hideIndicators = effective?.devices?.hide_indicator_lights !== false;
+  const availableEntities: Scene3DAvailableEntities = {
+    lights: [],
+    covers: [],
+    climates: [],
+    fans: [],
+  };
+
   for (const ent of visibleEntities) {
     const areaId = resolveEntityAreaId(hass, ent.entity_id) || '_default';
     const stateObj = hass.states[ent.entity_id];
     if (!stateObj) continue;
+    const friendly = String(stateObj.attributes?.friendly_name || ent.entity_id);
     if (ent.domain === 'light') {
-      if (!isIndicatorLightEntity(ent.entity_id, stateObj)) {
+      const isIndicator = isIndicatorLightEntity(ent.entity_id, stateObj);
+      if (!hideIndicators || !isIndicator) {
         pushMap(areaLights, areaId, buildLightState(ent.entity_id, stateObj));
+        availableEntities.lights.push({ entity_id: ent.entity_id, name: friendly, area_id: areaId, state: stateObj.state });
       }
     } else if (ent.domain === 'cover') {
       pushMap(areaCovers, areaId, buildCoverState(ent.entity_id, stateObj));
+      availableEntities.covers.push({ entity_id: ent.entity_id, name: friendly, area_id: areaId, state: stateObj.state });
     } else if (ent.domain === 'climate') {
       if (isAmbientHVACClimate(ent.entity_id, stateObj)) {
         pushMap(areaClimates, areaId, buildClimateState(ent.entity_id, stateObj));
+        availableEntities.climates.push({ entity_id: ent.entity_id, name: friendly, area_id: areaId, state: stateObj.state });
       }
     } else if (ent.domain === 'fan') {
       pushMap(areaFans, areaId, buildFanState(ent.entity_id, stateObj));
+      availableEntities.fans.push({ entity_id: ent.entity_id, name: friendly, area_id: areaId, state: stateObj.state });
     } else if (ent.domain === 'sensor' && !areaTemps.has(areaId)) {
       const attrs = stateObj.attributes || {};
       const rawState = stateObj.state;
@@ -591,6 +605,7 @@ export function buildScene3DSnapshot(
     floors,
     rooms,
     all_areas: allAreasMeta,
+    available_entities: availableEntities,
     bounds: {
       minX,
       minY,

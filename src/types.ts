@@ -433,6 +433,8 @@ export interface HDPConfig {
     hidden_device_types: string[];
     hidden_keywords: string[];
     visible_keywords: string[];
+    /** Hide appliance indicator LEDs & LCD backlights from Home light pills, drawer, and 3D scene. */
+    hide_indicator_lights?: boolean;
   };
   blueprints: {
     pages: BlueprintInstance[];
@@ -623,6 +625,8 @@ export interface Scene3DConfig {
   camera_preset?: Scene3DCameraPreset;
   show_labels?: boolean;
   show_time_scrubber?: boolean;
+  /** Vertical spacing (meters) between stacked floors in `全部` overview mode (default 2.9m). */
+  floor_spacing?: number;
   /** Area IDs hidden strictly from the 3D scene (e.g. virtual spaces like server racks). */
   hidden_areas?: string[];
   rooms?: Scene3DRoomLayout[];

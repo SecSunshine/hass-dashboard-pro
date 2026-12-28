@@ -12,6 +12,7 @@ import {
 import { getFavorites, getPersons } from '../../utils/home-data';
 import { getEffectiveStrategyConfig } from '../../utils/effective-config';
 import { getDomainLabel } from '../../utils/i18n';
+import { isIndicatorLightEntity } from '../../utils/light-filters';
 import { buildThemeInlineVars, hdpSharedStyles, resolveCardSkin, resolveThemeMode } from '../styles/tokens';
 import {
   extractHtmlProCardContent,
@@ -30,6 +31,7 @@ import './hdp-scene3d-card';
 import './hdp-ai-card';
 import './hdp-ai-studio';
 import './hdp-ha-card-slot';
+import './hdp-blueprints-view';
 import './hdp-settings-sheet';
 import type { AiStudioInitialCard } from './hdp-ai-studio';
 import { normalizeHomeSectionOrder, saveScene3DConfig, type AiCardSpanMode } from '../utils/persistence';
@@ -47,11 +49,17 @@ export class HdpV6App extends LitElement {
     hass: { attribute: false },
     config: { attribute: false },
     _view: { state: true },
+    _activeAreaId: { state: true },
+    _activeBlueprintId: { state: true },
+    _areaSearch: { state: true },
+    _areaStatus: { state: true },
     _drawer: { state: true },
     _drawerSearch: { state: true },
     _drawerActiveOnly: { state: true },
     _deviceSearch: { state: true },
     _deviceDomain: { state: true },
+    _deviceArea: { state: true },
+    _deviceStatus: { state: true },
     _deviceLimit: { state: true },
     _themeOverride: { state: true },
     _studioOpen: { state: true },
@@ -64,12 +72,18 @@ export class HdpV6App extends LitElement {
   hass?: Hass;
   config?: StrategyConfig;
 
-  private _view: 'home' | 'devices' = 'home';
+  private _view: 'home' | 'devices' | 'area' | 'blueprints' = 'home';
+  private _activeAreaId = '';
+  private _activeBlueprintId = '';
+  private _areaSearch = '';
+  private _areaStatus: 'all' | 'active' | 'unavailable' = 'all';
   private _drawer: DrawerState = null;
   private _drawerSearch = '';
   private _drawerActiveOnly = false;
   private _deviceSearch = '';
   private _deviceDomain = 'all';
+  private _deviceArea = 'all';
+  private _deviceStatus: 'all' | 'active' | 'unavailable' = 'all';
   private _deviceLimit = DEVICE_BATCH;
   private _themeOverride: 'auto' | 'dark' | 'light' = 'auto';
   private _studioOpen = false;
@@ -667,12 +681,12 @@ export class HdpV6App extends LitElement {
     this._drawerActiveOnly = false;
   }
 
-  private _openArea(areaId: string, areas: AreaSummary[]): void {
-    const matched = areas.find((a) => a.area_id === areaId);
-    const label = matched?.area_name || this.hass?.areas?.[areaId]?.name || areaId;
-    this._drawer = { kind: 'area', areaId, label };
-    this._drawerSearch = '';
-    this._drawerActiveOnly = false;
+  private _openArea(areaId: string, _areas: AreaSummary[]): void {
+    this._drawer = null;
+    this._activeAreaId = areaId;
+    this._areaSearch = '';
+    this._areaStatus = 'all';
+    this._view = 'area';
   }
 
   private _closeDrawer(): void {
@@ -690,7 +704,7 @@ export class HdpV6App extends LitElement {
     }
   }
 
-  private _getCustomCards(effectiveConfig: StrategyConfig): Array<{
+  private _getCustomCards(effectiveConfig: StrategyConfig, prefix = 'home.custom.'): Array<{
     id: string;
     kind: 'ai' | 'ha';
     title: string;
@@ -710,7 +724,7 @@ export class HdpV6App extends LitElement {
       spanMode: AiCardSpanMode;
     }> = [];
     for (const [id, slot] of Object.entries(slots)) {
-      if (!id.startsWith('home.custom.')) continue;
+      if (!id.startsWith(prefix)) continue;
       if (!slot || typeof slot !== 'object') continue;
       const yaml = typeof (slot as any).yaml === 'string' ? (slot as any).yaml.trim() : '';
       if (!yaml) continue;
@@ -939,7 +953,132 @@ export class HdpV6App extends LitElement {
     return html`<div class="bento">${nodes}</div>`;
   }
 
-  private _renderDevices(visible: DashboardEntity[]) {
+  private _renderAreaView(effectiveConfig: StrategyConfig, visible: DashboardEntity[], areas: AreaSummary[]) {
+    const areaId = this._activeAreaId;
+    const summary = areas.find((a) => a.area_id === areaId);
+    const areaName = summary?.area_name || this.hass?.areas?.[areaId]?.name || areaId;
+    const hideIndicators = effectiveConfig.hdp_config?.devices?.hide_indicator_lights !== false;
+
+    const areaEntities = visible.filter((e) => e.area_id === areaId && !(e.domain === 'light' && hideIndicators && isIndicatorLightEntity(e.entity_id, this.hass?.states?.[e.entity_id])));
+    const onLightIds = areaEntities
+      .filter((e) => e.domain === 'light' && e.active)
+      .map((e) => e.entity_id);
+
+    const q = this._areaSearch.trim().toLowerCase();
+    const filtered = areaEntities.filter((e) => {
+      if (this._areaStatus === 'active' && !e.active) return false;
+      if (this._areaStatus === 'unavailable' && e.state !== 'unavailable' && e.state !== 'unknown') return false;
+      if (!q) return true;
+      return e.name.toLowerCase().includes(q)
+        || e.entity_id.toLowerCase().includes(q)
+        || getDomainLabel(e.domain, e.domain).toLowerCase().includes(q);
+    });
+
+    const priority = ['light', 'cover', 'climate', 'fan', 'switch', 'media_player', 'vacuum', 'lock', 'camera', 'sensor', 'binary_sensor'];
+    const byDomain = new Map<string, DashboardEntity[]>();
+    for (const e of filtered) {
+      const list = byDomain.get(e.domain) || [];
+      list.push(e);
+      byDomain.set(e.domain, list);
+    }
+    const sortedDomains = Array.from(byDomain.entries()).sort((a, b) => {
+      const ia = priority.indexOf(a[0]);
+      const ib = priority.indexOf(b[0]);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      return b[1].length - a[1].length;
+    });
+
+    const areaCustomCards = this._getCustomCards(effectiveConfig, `area.${areaId}.custom.`);
+
+    return html`
+      <section class="card" style="padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <button type="button" class="chip" @click=${() => { this._view = 'home'; }}>← 首页</button>
+          <div>
+            <h1 style="margin:0;font-size:22px;font-weight:750;color:var(--hdp-text);">${areaName}</h1>
+            <div style="font-size:12.5px;color:var(--hdp-text-secondary);margin-top:2px;" class="tabular">
+              ${areaEntities.filter((e) => e.active).length} 运行中 / 共 ${areaEntities.length} 项
+              ${summary?.temp ? html` · 温度 ${summary.temp}` : null}
+              ${summary?.humidity ? html` · 湿度 ${summary.humidity}` : null}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${onLightIds.length > 0
+            ? html`<button type="button" class="chip" data-active="true" @click=${() => {
+                const h = this.hass as HassWithServices | undefined;
+                h?.callService?.('light', 'turn_off', { entity_id: onLightIds });
+              }}>关闭本区灯光 (${onLightIds.length})</button>`
+            : null}
+          <button type="button" class="new-ai-btn" @click=${() => this._openStudio({
+            slotId: `area.${areaId}.custom.${Date.now().toString(36)}`,
+            tab: 'prompt',
+          })}>✦ 新建本区卡片</button>
+        </div>
+      </section>
+
+      <div class="card toolbar" style="flex-wrap:wrap;margin-bottom:14px;">
+        <input
+          type="search"
+          class="search-input"
+          placeholder="搜索${areaName}内设备…"
+          .value=${this._areaSearch}
+          @input=${(ev: Event) => { this._areaSearch = (ev.target as HTMLInputElement).value; }}
+        />
+        <div class="chip-row" style="gap:6px;">
+          ${([
+            { id: 'all', label: '全部' },
+            { id: 'active', label: '运行中' },
+            { id: 'unavailable', label: '不可用' },
+          ] as const).map((s) => html`
+            <button type="button" class="chip" data-active="${this._areaStatus === s.id ? 'true' : 'false'}" @click=${() => { this._areaStatus = s.id; }}>${s.label}</button>
+          `)}
+        </div>
+      </div>
+
+      ${areaCustomCards.length > 0
+        ? html`
+            <div class="bento" style="margin-bottom:16px;">
+              ${areaCustomCards.map((card) => html`
+                <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
+                  <button
+                    type="button"
+                    class="ai-edit-btn"
+                    @click=${() => this._openStudio({
+                      slotId: card.id,
+                      title: card.title,
+                      code: card.kind === 'ai' ? card.html : card.yaml,
+                      spanMode: card.spanMode,
+                      tab: 'edit',
+                    })}
+                  >编辑</button>
+                  ${card.kind === 'ai'
+                    ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
+                    : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
+                </div>
+              `)}
+            </div>
+          `
+        : null}
+
+      ${sortedDomains.map(([domain, items]) => html`
+        <div class="section-block" style="margin-bottom:16px;">
+          <div class="section-heading">
+            <h2>${getDomainLabel(domain, domain)}</h2>
+            <span class="hint tabular">${items.filter((e) => e.active).length} 开 / ${items.length}</span>
+          </div>
+          <div class="tile-grid">
+            ${items
+              .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+              .slice(0, 60)
+              .map((entity) => html`<hdp-entity-tile .hass=${this.hass} .entityId=${entity.entity_id}></hdp-entity-tile>`)}
+          </div>
+        </div>
+      `)}
+    `;
+  }
+
+  private _renderDevices(visible: DashboardEntity[], areas: AreaSummary[]) {
     const domainCounts = new Map<string, number>();
     for (const e of visible) {
       domainCounts.set(e.domain, (domainCounts.get(e.domain) || 0) + 1);
@@ -951,6 +1090,9 @@ export class HdpV6App extends LitElement {
     const q = this._deviceSearch.trim().toLowerCase();
     const filtered = visible.filter((e) => {
       if (this._deviceDomain !== 'all' && e.domain !== this._deviceDomain) return false;
+      if (this._deviceArea !== 'all' && e.area_id !== this._deviceArea) return false;
+      if (this._deviceStatus === 'active' && !e.active) return false;
+      if (this._deviceStatus === 'unavailable' && e.state !== 'unavailable' && e.state !== 'unknown') return false;
       if (!q) return true;
       return e.name.toLowerCase().includes(q)
         || e.entity_id.toLowerCase().includes(q)
@@ -960,7 +1102,7 @@ export class HdpV6App extends LitElement {
     const slice = filtered.slice(0, this._deviceLimit);
 
     return html`
-      <div class="card toolbar">
+      <div class="card toolbar" style="flex-wrap:wrap;">
         <input
           type="search"
           class="search-input"
@@ -971,6 +1113,33 @@ export class HdpV6App extends LitElement {
             this._deviceLimit = DEVICE_BATCH;
           }}
         />
+        <select
+          class="search-input"
+          style="flex:0 0 auto;width:auto;min-width:112px;cursor:pointer;"
+          aria-label="按区域筛选"
+          .value=${this._deviceArea}
+          @change=${(ev: Event) => {
+            this._deviceArea = (ev.target as HTMLSelectElement).value;
+            this._deviceLimit = DEVICE_BATCH;
+          }}
+        >
+          <option value="all">全部区域</option>
+          ${areas.map((a) => html`<option value="${a.area_id}">${a.area_name}</option>`)}
+        </select>
+        <div class="chip-row" style="gap:6px;">
+          ${([
+            { id: 'all', label: '全部' },
+            { id: 'active', label: '运行中' },
+            { id: 'unavailable', label: '不可用' },
+          ] as const).map((s) => html`
+            <button
+              type="button"
+              class="chip"
+              data-active="${this._deviceStatus === s.id ? 'true' : 'false'}"
+              @click=${() => { this._deviceStatus = s.id; this._deviceLimit = DEVICE_BATCH; }}
+            >${s.label}</button>
+          `)}
+        </div>
         <span class="section-heading" style="padding:0;">
           <span class="hint tabular">${filtered.length} 个匹配实体</span>
         </span>
@@ -1021,12 +1190,16 @@ export class HdpV6App extends LitElement {
     const d = this._drawer;
     const q = this._drawerSearch.trim().toLowerCase();
 
+    const hideIndicators = this._getEffectiveConfig().hdp_config?.devices?.hide_indicator_lights !== false;
     const pool = visible.filter((e) => {
       if (d.kind === 'area') return e.area_id === d.areaId;
       if (d.domain.startsWith('binary_sensor.')) {
         const cls = d.domain.split('.')[1];
         const dc = this.hass?.states?.[e.entity_id]?.attributes?.device_class;
         return e.domain === 'binary_sensor' && dc === cls;
+      }
+      if (d.domain === 'light' && hideIndicators && isIndicatorLightEntity(e.entity_id, this.hass?.states?.[e.entity_id])) {
+        return false;
       }
       return e.domain === d.domain;
     });
@@ -1131,16 +1304,26 @@ export class HdpV6App extends LitElement {
         <div class="shell">
           <hdp-sidebar
             ?fullscreen=${this._fullscreen}
+            .hass=${this.hass}
             .config=${effectiveConfig}
             .areas=${areas}
+            .blueprints=${effectiveConfig.hdp_config?.blueprints?.pages || []}
             .activeView=${this._view}
-            .activeAreaId=${this._drawer?.kind === 'area' ? this._drawer.areaId : ''}
+            .activeAreaId=${this._view === 'area' ? this._activeAreaId : (this._drawer?.kind === 'area' ? this._drawer.areaId : '')}
+            .activeBlueprintId=${this._view === 'blueprints' ? this._activeBlueprintId : ''}
             .themeMode=${this._themeOverride}
             @hdp-nav=${(e: CustomEvent) => {
-              this._view = e.detail.view === 'devices' ? 'devices' : 'home';
+              const v = e.detail.view;
+              this._view = v === 'devices' ? 'devices' : v === 'blueprints' ? 'blueprints' : 'home';
+              if (v === 'blueprints') this._activeBlueprintId = '';
               this._drawer = null;
             }}
             @hdp-open-area=${(e: CustomEvent) => this._openArea(e.detail.areaId, areas)}
+            @hdp-open-blueprint=${(e: CustomEvent) => {
+              this._drawer = null;
+              this._activeBlueprintId = e.detail?.pageId || '';
+              this._view = 'blueprints';
+            }}
             @hdp-theme-mode=${(e: CustomEvent) => this._setThemeMode(e.detail.mode)}
             @hdp-open-studio=${() => this._openStudio({ tab: 'prompt' })}
             @hdp-open-settings=${() => { this._settingsOpen = true; }}
@@ -1150,7 +1333,23 @@ export class HdpV6App extends LitElement {
             <div class="main-inner">
               ${this._view === 'home'
                 ? this._renderHome(effectiveConfig, mode, visible, areas)
-                : this._renderDevices(visible)}
+                : this._view === 'area'
+                  ? this._renderAreaView(effectiveConfig, visible, areas)
+                  : this._view === 'blueprints'
+                    ? html`
+                        <hdp-blueprints-view
+                          .hass=${this.hass}
+                          .config=${effectiveConfig}
+                          .activePageId=${this._activeBlueprintId}
+                          @hdp-open-blueprint=${(e: CustomEvent) => {
+                            this._activeBlueprintId = e.detail?.pageId || '';
+                          }}
+                          @hdp-config-changed=${(e: CustomEvent) => {
+                            if (e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
+                          }}
+                        ></hdp-blueprints-view>
+                      `
+                    : this._renderDevices(visible, areas)}
             </div>
           </main>
         </div>

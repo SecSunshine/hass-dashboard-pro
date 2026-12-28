@@ -1,28 +1,46 @@
 import { LitElement, css, html } from 'lit';
-import type { AreaSummary, StrategyConfig } from '../../types';
+import type { AreaSummary, BlueprintInstance, Hass, StrategyConfig } from '../../types';
+import { formatFloorLabel, inferFloorLevel } from '../../scene3d/floorplan-layout';
 import { hdpSharedStyles } from '../styles/tokens';
 import { getInitials, safeImageUrl } from '../utils/card-helpers';
 
 export class HdpSidebar extends LitElement {
   static properties = {
+    hass: { attribute: false },
     config: { attribute: false },
     areas: { attribute: false },
+    blueprints: { attribute: false },
     activeView: { type: String },
     activeAreaId: { type: String },
+    activeBlueprintId: { type: String },
     themeMode: { type: String },
     fullscreen: { type: Boolean },
     _avatarFailed: { state: true },
+    _collapsed: { state: true },
+    _mobileAreasOpen: { state: true },
   };
 
+  hass?: Hass;
   config?: StrategyConfig;
   areas: AreaSummary[] = [];
+  blueprints: BlueprintInstance[] = [];
   activeView = 'home';
   activeAreaId = '';
+  activeBlueprintId = '';
   themeMode: 'auto' | 'dark' | 'light' = 'auto';
   fullscreen = false;
 
   private _avatarFailed = false;
   private _lastAvatarUrl: string | null = null;
+  private _collapsed = false;
+  private _mobileAreasOpen = false;
+
+  constructor() {
+    super();
+    try {
+      this._collapsed = localStorage.getItem('hdp_v6_sidebar_collapsed') === 'true';
+    } catch { /* ignore */ }
+  }
 
   static styles = [
     hdpSharedStyles,
@@ -32,6 +50,88 @@ export class HdpSidebar extends LitElement {
         width: 248px;
         flex-shrink: 0;
         align-self: stretch;
+        transition: width 0.2s var(--hdp-ease);
+      }
+
+      :host([data-collapsed="true"]) {
+        width: 72px;
+      }
+
+      :host([data-collapsed="true"]) .brand {
+        justify-content: center;
+        padding: 6px 0 12px;
+      }
+
+      :host([data-collapsed="true"]) .brand-meta,
+      :host([data-collapsed="true"]) .nav-label,
+      :host([data-collapsed="true"]) .areas-scroll,
+      :host([data-collapsed="true"]) .footer,
+      :host([data-collapsed="true"]) .nav-item .nav-left > span:last-child,
+      :host([data-collapsed="true"]) .fs-btn {
+        display: none;
+      }
+
+      :host([data-collapsed="true"]) .nav-item {
+        justify-content: center;
+        padding: 10px 0;
+      }
+
+      .collapse-btn {
+        appearance: none;
+        border: 1px solid var(--hdp-border);
+        background: var(--hdp-surface-tile);
+        color: var(--hdp-text-secondary);
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        font-size: 13px;
+        line-height: 1;
+      }
+      .collapse-btn:hover {
+        background: var(--hdp-surface-tile-hover);
+        color: var(--hdp-text);
+      }
+
+      .m-areas-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgba(6, 10, 20, 0.54);
+        backdrop-filter: blur(8px);
+        display: flex;
+        align-items: flex-end;
+        pointer-events: auto;
+      }
+      .m-areas-sheet {
+        width: 100%;
+        max-height: 70vh;
+        overflow-y: auto;
+        border-radius: 22px 22px 0 0;
+        background: var(--hdp-surface-card-strong);
+        border-top: 1px solid var(--hdp-border-strong);
+        padding: 16px 16px 26px;
+        display: grid;
+        gap: 8px;
+      }
+      .m-areas-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--hdp-text);
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--hdp-border);
+      }
+      .m-areas-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
       }
 
       .aside {
@@ -346,6 +446,55 @@ export class HdpSidebar extends LitElement {
     `,
   ];
 
+  private _renderAreaItem(area: AreaSummary) {
+    return html`
+      <button
+        type="button"
+        class="nav-item"
+        data-active="${this.activeAreaId === area.area_id ? 'true' : 'false'}"
+        @click=${() => this._emitArea(area.area_id)}
+      >
+        <span class="area-text">
+          <span class="area-name">${area.area_name}</span>
+          <span class="area-sub tabular">${area.entity_count} 实体</span>
+        </span>
+        <span class="area-right">
+          ${area.active_count > 0 ? html`<span class="badge tabular">${area.active_count} 开</span>` : null}
+          ${area.temp ? html`<span class="temp tabular">${area.temp}</span>` : null}
+        </span>
+      </button>
+    `;
+  }
+
+  private _renderAreaGroups() {
+    const customFloors = new Map<string, number>();
+    for (const r of this.config?.hdp_config?.home?.scene_3d?.rooms || []) {
+      if (typeof r.floor === 'number' && Number.isFinite(r.floor)) {
+        customFloors.set(r.area_id, Math.round(r.floor));
+      }
+    }
+    const groups = new Map<number, { label: string; items: AreaSummary[] }>();
+    for (const area of this.areas) {
+      const haArea = this.hass?.areas?.[area.area_id];
+      const haFloor = haArea?.floor_id ? this.hass?.floors?.[haArea.floor_id] : undefined;
+      const level = customFloors.get(area.area_id)
+        ?? inferFloorLevel(area.area_name, area.area_id, typeof haFloor?.level === 'number' ? haFloor.level : undefined);
+      const label = formatFloorLabel(level, haFloor?.name && haFloor.level === level ? haFloor.name : undefined);
+      const g = groups.get(level) || { label, items: [] };
+      g.items.push(area);
+      groups.set(level, g);
+    }
+    if (groups.size <= 1) {
+      return this.areas.map((a) => this._renderAreaItem(a));
+    }
+    // Sort main floor first (1F -> 2F -> ... -> B1), or descending top-to-bottom architectural order
+    const ordered = Array.from(groups.entries()).sort((a, b) => b[0] - a[0]);
+    return ordered.map(([, group]) => html`
+      <div class="nav-label" style="padding:8px 8px 3px;font-size:10px;opacity:0.78;">${group.label}</div>
+      ${group.items.map((a) => this._renderAreaItem(a))}
+    `);
+  }
+
   private _emitView(view: string): void {
     this.dispatchEvent(new CustomEvent('hdp-nav', {
       detail: { view },
@@ -377,6 +526,18 @@ export class HdpSidebar extends LitElement {
     }));
   }
 
+  private _toggleCollapse(): void {
+    this._collapsed = !this._collapsed;
+    if (this._collapsed) this.setAttribute('data-collapsed', 'true');
+    else this.removeAttribute('data-collapsed');
+    try { localStorage.setItem('hdp_v6_sidebar_collapsed', String(this._collapsed)); } catch { /* ignore */ }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this._collapsed) this.setAttribute('data-collapsed', 'true');
+  }
+
   override render() {
     const name = this.config?.hdp_config?.dashboard?.name || this.config?.title || '我的家';
     const rawAvatar = safeImageUrl(this.config?.hdp_config?.dashboard?.avatar_url);
@@ -401,6 +562,13 @@ export class HdpSidebar extends LitElement {
             <span class="brand-name">${name}</span>
             <span class="brand-sub">${this.fullscreen ? '全屏模式 · 双击退出' : '智能家居 · 双击全屏'}</span>
           </div>
+          <button
+            type="button"
+            class="collapse-btn"
+            aria-label="${this._collapsed ? '展开侧边栏' : '折叠侧边栏'}"
+            title="${this._collapsed ? '展开侧边栏' : '折叠侧边栏'}"
+            @click=${(ev: Event) => { ev.stopPropagation(); this._toggleCollapse(); }}
+          >${this._collapsed ? '»' : '«'}</button>
           <button
             type="button"
             class="fs-btn"
@@ -434,6 +602,14 @@ export class HdpSidebar extends LitElement {
               <span>设备</span>
             </span>
           </button>
+          <button type="button" class="nav-item" data-active="${this.activeView === 'blueprints' && !this.activeBlueprintId ? 'true' : 'false'}" @click=${() => this._emitView('blueprints')}>
+            <span class="nav-left">
+              <span class="icon-svg" style="width:17px;height:17px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+              </span>
+              <span>蓝图${this.blueprints.length ? ` (${this.blueprints.length})` : ''}</span>
+            </span>
+          </button>
           <button
             type="button"
             class="nav-item"
@@ -460,25 +636,27 @@ export class HdpSidebar extends LitElement {
           </button>
         </nav>
 
+        ${this.blueprints.length > 0
+          ? html`
+              <div class="nav-label">蓝图页面 (${this.blueprints.length})</div>
+              <div style="display:grid;gap:2px;">
+                ${this.blueprints.map((bp) => html`
+                  <button
+                    type="button"
+                    class="nav-item"
+                    data-active="${this.activeView === 'blueprints' && this.activeBlueprintId === bp.id ? 'true' : 'false'}"
+                    @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-blueprint', { detail: { pageId: bp.id }, bubbles: true, composed: true }))}
+                  >
+                    <span class="nav-left"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${bp.name}</span></span>
+                  </button>
+                `)}
+              </div>
+            `
+          : null}
+
         <div class="nav-label">区域 (${this.areas.length})</div>
         <div class="areas-scroll">
-          ${this.areas.map((area) => html`
-            <button
-              type="button"
-              class="nav-item"
-              data-active="${this.activeAreaId === area.area_id ? 'true' : 'false'}"
-              @click=${() => this._emitArea(area.area_id)}
-            >
-              <span class="area-text">
-                <span class="area-name">${area.area_name}</span>
-                <span class="area-sub tabular">${area.entity_count} 实体</span>
-              </span>
-              <span class="area-right">
-                ${area.active_count > 0 ? html`<span class="badge tabular">${area.active_count} 开</span>` : null}
-                ${area.temp ? html`<span class="temp tabular">${area.temp}</span>` : null}
-              </span>
-            </button>
-          `)}
+          ${this._renderAreaGroups()}
         </div>
 
         <div class="footer">
@@ -492,10 +670,40 @@ export class HdpSidebar extends LitElement {
 
       <nav class="mobile-bar" aria-label="底部导航">
         <button type="button" class="m-btn" data-active="${this.activeView === 'home' ? 'true' : 'false'}" @click=${() => this._emitView('home')}>首页</button>
+        <button type="button" class="m-btn" data-active="${this.activeView === 'area' ? 'true' : 'false'}" @click=${() => { this._mobileAreasOpen = true; }}>区域</button>
         <button type="button" class="m-btn" data-active="${this.activeView === 'devices' ? 'true' : 'false'}" @click=${() => this._emitView('devices')}>设备</button>
-        <button type="button" class="m-btn" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-studio', { bubbles: true, composed: true }))}>AI</button>
+        <button type="button" class="m-btn" data-active="${this.activeView === 'blueprints' ? 'true' : 'false'}" @click=${() => this._emitView('blueprints')}>蓝图</button>
         <button type="button" class="m-btn" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-settings', { bubbles: true, composed: true }))}>设置</button>
       </nav>
+
+      ${this._mobileAreasOpen
+        ? html`
+            <div class="m-areas-mask" @click=${(e: Event) => { if (e.target === e.currentTarget) this._mobileAreasOpen = false; }}>
+              <div class="m-areas-sheet" role="dialog" aria-label="选择区域">
+                <div class="m-areas-head">
+                  <span>选择区域 (${this.areas.length})</span>
+                  <button type="button" class="collapse-btn" aria-label="关闭" @click=${() => { this._mobileAreasOpen = false; }}>×</button>
+                </div>
+                <div class="m-areas-grid">
+                  ${this.areas.map((a) => html`
+                    <button
+                      type="button"
+                      class="nav-item"
+                      data-active="${this.activeAreaId === a.area_id ? 'true' : 'false'}"
+                      @click=${() => {
+                        this._mobileAreasOpen = false;
+                        this._emitArea(a.area_id);
+                      }}
+                    >
+                      <span class="area-name">${a.area_name}</span>
+                      ${a.temp ? html`<span class="temp tabular">${a.temp}</span>` : null}
+                    </button>
+                  `)}
+                </div>
+              </div>
+            </div>
+          `
+        : null}
     `;
   }
 }
