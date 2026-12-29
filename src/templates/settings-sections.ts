@@ -20,6 +20,7 @@
  */
 
 import type { Hass, StrategyConfig, BlueprintInstance, HomeSectionKey } from '../types';
+import { VERSION } from '../version';
 import { DOMAIN_GROUPS, HIDDEN_DOMAINS, HOME_SECTION_LABELS } from '../types';
 import { buildBlueprintGalleryHTML } from '../blueprints/blueprint-gallery';
 import { buildDashboardDesignPlan, buildPlanAlternatives, type DashboardDesignPlan } from '../utils/design-plan';
@@ -3205,7 +3206,7 @@ export function buildAboutSection(): string {
   return sectionCard('about', '关于', iconInfo(), `
     <div class="st-about-row">
       <span>版本</span>
-      <span class="st-about-val">v5.1.0</span>
+      <span class="st-about-val">v${VERSION}</span>
     </div>
     <div class="st-about-row">
       <span>架构</span>

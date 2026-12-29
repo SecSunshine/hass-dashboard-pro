@@ -22,7 +22,7 @@ import {
 import { findHdpRoot } from './dom-root';
 
 interface LazyGridState {
-  entities: EntityInfo[];
+  plan: EntityInfo[];
   rendered: number;
   scope: 'devices' | 'area';
   domain: string;
@@ -125,7 +125,7 @@ function getAreaEntities(hass: Hass, config: StrategyConfig, areaId: string): En
 
 function renderGridBatch(
   grid: LazyElement,
-  entities: EntityInfo[],
+  source: EntityInfo[] | LazyGridState,
   scope: 'devices' | 'area',
   domain: string,
   areaId: string,
@@ -139,8 +139,8 @@ function renderGridBatch(
   const tokens = resolveTokens(config, hass);
   const skin = sanitizeCardSkin(tokens.card_style);
   const batch = scope === 'devices'
-    ? buildDeviceDomainCardsHTML(domain, entities, skin, hass, config, offset, batchSize)
-    : buildAreaDomainCardsHTML(domain, entities, areaName, areaId, tokens, hass, config, offset, batchSize);
+    ? buildDeviceDomainCardsHTML(domain, source, skin, hass, config, offset, batchSize)
+    : buildAreaDomainCardsHTML(domain, source, areaName, areaId, tokens, hass, config, offset, batchSize);
 
   if (append) {
     const oldMore = grid.querySelector('[data-lazy-more-wrap]');
@@ -150,7 +150,7 @@ function renderGridBatch(
     grid.innerHTML = batch.html;
   }
   grid.__hdpLazyState = {
-    entities,
+    plan: batch.plan,
     rendered: batch.rendered,
     scope,
     domain,
@@ -270,7 +270,7 @@ export function loadMoreLazyGrid(
   if (state) {
     return renderGridBatch(
       grid,
-      state.entities,
+      state,
       state.scope,
       state.domain,
       state.areaId,

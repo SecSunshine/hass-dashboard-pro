@@ -1,3 +1,4 @@
+import { canEditDashboard, shouldShowSettings } from '../../utils/permissions';
 import type { Hass, StrategyConfig } from '../../types';
 
 export interface HassWithWs extends Hass {
@@ -77,7 +78,7 @@ async function persistToLovelace(
       type: 'lovelace/config',
       url_path: urlPath,
     });
-    if (!currentCfg?.strategy) return false;
+    if (!currentCfg?.strategy || !canEditDashboard(hass, currentCfg.strategy)) return false;
     const nextStrategy = applySlotMutation(currentCfg.strategy, slotId, slotValue);
     await wsHass.callWS({
       type: 'lovelace/config/save',
@@ -95,6 +96,7 @@ export async function saveCustomAiCard(
   currentConfig: StrategyConfig,
   payload: SaveAiCardPayload,
 ): Promise<SaveAiCardResult> {
+  if (!canEditDashboard(hass, currentConfig)) throw new Error('当前用户无权修改仪表盘');
   const isValidSlot = Boolean(payload.slotId && (payload.slotId.startsWith('home.custom.') || /^area\.[^.]+\.custom\./.test(payload.slotId)));
   const slotId = isValidSlot ? payload.slotId! : generateCustomSlotId('home.custom.');
   const gridColumns = payload.spanMode === 'full' ? 4 : payload.spanMode === 'half' ? 2 : undefined;
@@ -119,6 +121,7 @@ export async function saveBlueprintsConfig(
   currentConfig: StrategyConfig,
   pages: Array<Record<string, unknown>>,
 ): Promise<{ persistedToLovelace: boolean; nextConfig: StrategyConfig }> {
+  if (!canEditDashboard(hass, currentConfig)) throw new Error('当前用户无权修改仪表盘');
   const nextConfig: StrategyConfig = JSON.parse(JSON.stringify(currentConfig || { type: 'custom:hass-dashboard-pro' }));
   if (!nextConfig.hdp_config) nextConfig.hdp_config = {};
   if (!nextConfig.hdp_config.blueprints) {
@@ -136,7 +139,7 @@ export async function saveBlueprintsConfig(
         type: 'lovelace/config',
         url_path: urlPath,
       });
-      if (currentCfg?.strategy) {
+      if (currentCfg?.strategy && canEditDashboard(hass, currentCfg.strategy)) {
         const nextStrategy: StrategyConfig = JSON.parse(JSON.stringify(currentCfg.strategy));
         if (!nextStrategy.hdp_config) nextStrategy.hdp_config = {};
         if (!nextStrategy.hdp_config.blueprints) {
@@ -162,6 +165,7 @@ export async function saveScene3DConfig(
   currentConfig: StrategyConfig,
   scene3d: Record<string, unknown>,
 ): Promise<{ persistedToLovelace: boolean; nextConfig: StrategyConfig }> {
+  if (!shouldShowSettings(hass, currentConfig)) throw new Error('当前用户无权修改仪表盘');
   const nextConfig: StrategyConfig = JSON.parse(JSON.stringify(currentConfig || { type: 'custom:hass-dashboard-pro' }));
   if (!nextConfig.hdp_config) nextConfig.hdp_config = {};
   if (!nextConfig.hdp_config.home) {
@@ -179,7 +183,7 @@ export async function saveScene3DConfig(
         type: 'lovelace/config',
         url_path: urlPath,
       });
-      if (currentCfg?.strategy) {
+      if (currentCfg?.strategy && shouldShowSettings(hass, currentCfg.strategy)) {
         const nextStrategy: StrategyConfig = JSON.parse(JSON.stringify(currentCfg.strategy));
         if (!nextStrategy.hdp_config) nextStrategy.hdp_config = {};
         if (!nextStrategy.hdp_config.home) {
@@ -205,6 +209,7 @@ export async function deleteCustomAiCard(
   currentConfig: StrategyConfig,
   slotId: string,
 ): Promise<{ persistedToLovelace: boolean; nextConfig: StrategyConfig }> {
+  if (!canEditDashboard(hass, currentConfig)) throw new Error('当前用户无权修改仪表盘');
   const nextConfig = applySlotMutation(currentConfig, slotId, null);
   writeLocalConfig(nextConfig);
   const persistedToLovelace = await persistToLovelace(hass, slotId, null);
@@ -288,6 +293,7 @@ export async function saveHdpSettings(
   currentConfig: StrategyConfig,
   patch: HdpSettingsPatch,
 ): Promise<{ persistedToLovelace: boolean; nextConfig: StrategyConfig }> {
+  if (!shouldShowSettings(hass, currentConfig)) throw new Error('当前用户无权修改仪表盘');
   const applyPatch = (base: StrategyConfig): StrategyConfig => {
     const cloned: StrategyConfig = JSON.parse(JSON.stringify(base || { type: 'custom:hass-dashboard-pro' }));
     if (!cloned.hdp_config) cloned.hdp_config = {};
@@ -388,7 +394,7 @@ export async function saveHdpSettings(
         type: 'lovelace/config',
         url_path: urlPath,
       });
-      if (currentCfg?.strategy) {
+      if (currentCfg?.strategy && shouldShowSettings(hass, currentCfg.strategy)) {
         const nextStrategy = applyPatch(currentCfg.strategy);
         await wsHass.callWS({
           type: 'lovelace/config/save',

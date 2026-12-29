@@ -172,7 +172,7 @@ export function getEntityArea(hass: Hass, areaId: string): HassArea | null {
 export function createEntityInfo(
   entityId: string,
   stateObj: HassEntity | { state: string; attributes: Record<string, unknown> },
-  area: HassArea,
+  area: Pick<HassArea, 'name'>,
 ): EntityInfo {
   const domain = entityId.split('.')[0];
   const friendlyName = (stateObj.attributes.friendly_name as string)

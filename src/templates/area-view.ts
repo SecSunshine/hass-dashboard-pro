@@ -25,6 +25,7 @@ import { getDomainLabel } from '../utils/i18n';
 import { dedupeInlineStyles } from '../utils/style-dedupe';
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { cardSkinClass, sanitizeCardSkin } from '../utils/card-skin';
+import { planEntitySlots, renderEntityBatch } from './entity-batch';
 import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, normalizeTemperatureToCelsius } from '../utils/temperature';
 import { buildLoadMoreButtonHTML, LAZY_ENTITY_BATCH_SIZE, type LazyCardsBatchResult } from './devices-view';
@@ -214,7 +215,7 @@ export function getAreaViewCSS(): string {
 
 export function buildAreaDomainCardsHTML(
   domain: string,
-  entities: EntityInfo[],
+  source: EntityInfo[] | Pick<LazyCardsBatchResult, 'plan'>,
   areaName: string,
   areaId: string,
   tokens?: ResolvedTokens,
@@ -223,23 +224,13 @@ export function buildAreaDomainCardsHTML(
   offset = 0,
   limit = LAZY_ENTITY_BATCH_SIZE,
 ): LazyCardsBatchResult {
+  const plan = Array.isArray(source) ? planEntitySlots(source, config) : source.plan;
   const globalSkin = tokens?.card_style;
   const areaSkin = areaId ? resolveAreaSkin(areaId, areaName, tokens?.area_skins, globalSkin) : sanitizeCardSkin(globalSkin);
-  const slotted = sortSlottedCards(
-    entities.map((e, index) => buildEntityCardSlot(e, areaSkin, hass, config, index)),
-  );
-  const total = slotted.length;
-  const safeOffset = Math.max(0, Math.min(total, offset));
-  const safeLimit = limit > 0 ? limit : total;
-  const slice = slotted.slice(safeOffset, safeOffset + safeLimit);
-  const rendered = safeOffset + slice.length;
-  const remaining = Math.max(0, total - rendered);
-  return {
-    html: `${slice.map(slot => slot.html).join('')}${buildLoadMoreButtonHTML(remaining, 'area', domain, areaId)}`,
-    rendered,
-    remaining,
-    total,
-  };
+  const batch = renderEntityBatch(plan, offset, limit, hass,
+    (entity, index) => buildEntityCardSlot(entity, areaSkin, hass, config, index));
+  batch.html += buildLoadMoreButtonHTML(batch.remaining, 'area', domain, areaId);
+  return batch;
 }
 
 function extractAreaHTML(card: LovelaceCardConfig): string {
@@ -870,11 +861,10 @@ function buildDomainSection(
   let cards = '';
   let renderedCount = group.total;
   if (!lazyBody) {
-    const slotted = sortSlottedCards(group.entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)));
-    const slice = batched && slotted.length > batchSize ? slotted.slice(0, batchSize) : slotted;
-    renderedCount = slice.length;
-    const remaining = Math.max(0, slotted.length - slice.length);
-    cards = `${slice.map(slot => slot.html).join('')}${remaining > 0 ? buildLoadMoreButtonHTML(remaining, 'area', group.domain, areaId) : ''}`;
+    const batch = renderEntityBatch(planEntitySlots(group.entities, config), 0, batched ? batchSize : 0, hass,
+      (entity, index) => buildEntityCardSlot(entity, skin, hass, config, index));
+    renderedCount = batch.rendered;
+    cards = batch.html + buildLoadMoreButtonHTML(batch.remaining, 'area', group.domain, areaId);
   }
   const countBadge = group.active_count > 0
     ? `<span class="ds-cnt ds-cnt--${group.color_class}">${group.active_count}/${group.total}</span>`
@@ -922,12 +912,11 @@ function buildEntityGrid(
   domain = 'all',
 ): LovelaceCardConfig {
   const skin = areaSkin || tokens?.card_style;
-  const slotted = sortSlottedCards(entities.map((e, index) => buildEntityCardSlot(e, skin, hass, config, index)));
-  const slice = batched && slotted.length > batchSize ? slotted.slice(0, batchSize) : slotted;
-  const remaining = Math.max(0, slotted.length - slice.length);
-  const cards = `${slice.map(slot => slot.html).join('')}${remaining > 0 ? buildLoadMoreButtonHTML(remaining, 'area', domain, areaId) : ''}`;
-  const lazyAttrs = batched && remaining > 0 && areaId
-    ? ` data-lazy-area-domain="${escapeAttribute(domain)}" data-lazy-area-id="${escapeAttribute(areaId)}" data-lazy-count="${slotted.length}" data-lazy-rendered="${slice.length}" data-lazy-grid="true"`
+  const batch = renderEntityBatch(planEntitySlots(entities, config), 0, batched ? batchSize : 0, hass,
+    (entity, index) => buildEntityCardSlot(entity, skin, hass, config, index));
+  const cards = batch.html + buildLoadMoreButtonHTML(batch.remaining, 'area', domain, areaId);
+  const lazyAttrs = batched && batch.remaining > 0 && areaId
+    ? ` data-lazy-area-domain="${escapeAttribute(domain)}" data-lazy-area-id="${escapeAttribute(areaId)}" data-lazy-count="${batch.total}" data-lazy-rendered="${batch.rendered}" data-lazy-grid="true"`
     : '';
 
   return {

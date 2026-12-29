@@ -1,5 +1,5 @@
 /**
- * Hass Dashboard Pro v6.0 — Dual-Engine Preview Entry Point
+ * Hass Dashboard Pro v6 — Dual-Engine Preview Entry Point
  *
  * 1. Native Lit Shell & polished default Home cards (zero html-pro-card dependency).
  * 2. Preserved & enhanced <hdp-ai-card> engine for AI-generated HTML device cards.
@@ -20,7 +20,8 @@ import './components/hdp-entity-tile';
 import './components/hdp-scene3d-card';
 import './components/hdp-sidebar';
 
-const VERSION = '6.0.0-alpha.1';
+import { VERSION } from '../version';
+
 const STRATEGY_TYPE = 'hass-dashboard-pro-v6';
 const STRATEGY_TAG = `ll-strategy-dashboard-${STRATEGY_TYPE}`;
 

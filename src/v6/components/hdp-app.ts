@@ -1,3 +1,5 @@
+import { canEditDashboard, shouldShowSettings } from '../../utils/permissions';
+import { repeat } from 'lit/directives/repeat.js';
 import { LitElement, css, html } from 'lit';
 import type { AreaSummary, Hass, StrategyConfig } from '../../types';
 import {
@@ -36,6 +38,9 @@ import './hdp-settings-sheet';
 import type { AiStudioInitialCard } from './hdp-ai-studio';
 import { normalizeHomeSectionOrder, saveScene3DConfig, type AiCardSpanMode } from '../utils/persistence';
 
+const AREA_BATCH = 60;
+const DRAWER_BATCH = 120;
+
 type DrawerState =
   | { kind: 'domain'; domain: string; label: string }
   | { kind: 'area'; areaId: string; label: string }
@@ -51,6 +56,8 @@ export class HdpV6App extends LitElement {
     _view: { state: true },
     _activeAreaId: { state: true },
     _activeBlueprintId: { state: true },
+    _areaLimits: { state: true },
+    _drawerLimit: { state: true },
     _areaSearch: { state: true },
     _areaStatus: { state: true },
     _drawer: { state: true },
@@ -75,6 +82,8 @@ export class HdpV6App extends LitElement {
   private _view: 'home' | 'devices' | 'area' | 'blueprints' = 'home';
   private _activeAreaId = '';
   private _activeBlueprintId = '';
+  private _areaLimits: Record<string, number> = {};
+  private _drawerLimit = DRAWER_BATCH;
   private _areaSearch = '';
   private _areaStatus: 'all' | 'active' | 'unavailable' = 'all';
   private _drawer: DrawerState = null;
@@ -665,7 +674,25 @@ export class HdpV6App extends LitElement {
     return getEffectiveStrategyConfig(base);
   }
 
+  private _canEdit(): boolean {
+    return canEditDashboard(this.hass, this._getEffectiveConfig());
+  }
+
+  private _canConfigure(): boolean {
+    return shouldShowSettings(this.hass, this._getEffectiveConfig());
+  }
+
+  override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has('config')) this._configOverride = null;
+    if (this._settingsOpen && !this._canConfigure()) this._settingsOpen = false;
+    if (this._studioOpen && !this._canEdit()) {
+      this._studioOpen = false;
+      this._studioInitial = null;
+    }
+  }
+
   private _openStudio(initial: AiStudioInitialCard | null = null): void {
+    if (!this._canEdit()) return;
     this._studioInitial = initial || { tab: 'prompt' };
     this._studioOpen = true;
   }
@@ -677,6 +704,7 @@ export class HdpV6App extends LitElement {
 
   private _openDomain(domain: string, label: string): void {
     this._drawer = { kind: 'domain', domain, label };
+    this._drawerLimit = DRAWER_BATCH;
     this._drawerSearch = '';
     this._drawerActiveOnly = false;
   }
@@ -684,6 +712,7 @@ export class HdpV6App extends LitElement {
   private _openArea(areaId: string, _areas: AreaSummary[]): void {
     this._drawer = null;
     this._activeAreaId = areaId;
+    this._areaLimits = {};
     this._areaSearch = '';
     this._areaStatus = 'all';
     this._view = 'area';
@@ -867,7 +896,7 @@ export class HdpV6App extends LitElement {
                 }}
                 @hdp-scene3d-save=${async (e: CustomEvent) => {
                   const next3d = e.detail;
-                  if (!next3d || typeof next3d !== 'object') return;
+                  if (!this._canConfigure() || !next3d || typeof next3d !== 'object') return;
                   const res = await saveScene3DConfig(this.hass, this._getEffectiveConfig(), next3d);
                   this._configOverride = res.nextConfig;
                 }}
@@ -884,22 +913,23 @@ export class HdpV6App extends LitElement {
               <span class="hint tabular">${favorites.length} 项</span>
             </div>
             <div class="tile-grid">
-              ${favorites.map((fav) => html`
+              ${repeat(favorites, (fav) => fav.entity_id, (fav) => html`
                 <hdp-entity-tile .hass=${this.hass} .entityId=${fav.entity_id}></hdp-entity-tile>
               `)}
             </div>
           </div>
         `;
       case 'custom_ai':
+        if (!customCards.length && !canEditDashboard(this.hass, effectiveConfig)) return null;
         return html`
           <div class="span-12 section-heading">
             <h2>自定义与 AI 卡片</h2>
-            <button type="button" class="new-ai-btn" @click=${() => this._openStudio({ tab: 'prompt' })}>✦ 新建卡片</button>
+            ${canEditDashboard(this.hass, effectiveConfig) ? html`<button type="button" class="new-ai-btn" @click=${() => this._openStudio({ tab: 'prompt' })}>✦ 新建卡片</button>` : null}
           </div>
           ${customCards.length > 0
             ? customCards.map((card) => html`
                 <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
-                  <button
+                  ${canEditDashboard(this.hass, effectiveConfig) ? html`<button
                     type="button"
                     class="ai-edit-btn"
                     @click=${() => this._openStudio({
@@ -909,7 +939,7 @@ export class HdpV6App extends LitElement {
                       spanMode: card.spanMode,
                       tab: 'edit',
                     })}
-                  >编辑</button>
+                  >编辑</button>` : null}
                   ${card.kind === 'ai'
                     ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
                     : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
@@ -918,7 +948,7 @@ export class HdpV6App extends LitElement {
             : html`
                 <div class="span-12 card" style="padding:20px 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
                   <span style="font-size:13px;color:var(--hdp-text-secondary);">支持粘贴 AI 生成的 HTML 卡片，或任意第三方 Lovelace 卡片 YAML（如 mini-graph-card / Bubble-Card）。</span>
-                  <button type="button" class="new-ai-btn" @click=${() => this._openStudio({ tab: 'prompt' })}>打开 AI 卡片工坊</button>
+                  ${canEditDashboard(this.hass, effectiveConfig) ? html`<button type="button" class="new-ai-btn" @click=${() => this._openStudio({ tab: 'prompt' })}>打开 AI 卡片工坊</button>` : null}
                 </div>
               `}
         `;
@@ -1010,10 +1040,10 @@ export class HdpV6App extends LitElement {
                 h?.callService?.('light', 'turn_off', { entity_id: onLightIds });
               }}>关闭本区灯光 (${onLightIds.length})</button>`
             : null}
-          <button type="button" class="new-ai-btn" @click=${() => this._openStudio({
+          ${canEditDashboard(this.hass, effectiveConfig) ? html`<button type="button" class="new-ai-btn" @click=${() => this._openStudio({
             slotId: `area.${areaId}.custom.${Date.now().toString(36)}`,
             tab: 'prompt',
-          })}>✦ 新建本区卡片</button>
+          })}>✦ 新建本区卡片</button>` : null}
         </div>
       </section>
 
@@ -1023,7 +1053,7 @@ export class HdpV6App extends LitElement {
           class="search-input"
           placeholder="搜索${areaName}内设备…"
           .value=${this._areaSearch}
-          @input=${(ev: Event) => { this._areaSearch = (ev.target as HTMLInputElement).value; }}
+          @input=${(ev: Event) => { this._areaLimits = {}; this._areaSearch = (ev.target as HTMLInputElement).value; }}
         />
         <div class="chip-row" style="gap:6px;">
           ${([
@@ -1031,7 +1061,7 @@ export class HdpV6App extends LitElement {
             { id: 'active', label: '运行中' },
             { id: 'unavailable', label: '不可用' },
           ] as const).map((s) => html`
-            <button type="button" class="chip" data-active="${this._areaStatus === s.id ? 'true' : 'false'}" @click=${() => { this._areaStatus = s.id; }}>${s.label}</button>
+            <button type="button" class="chip" data-active="${this._areaStatus === s.id ? 'true' : 'false'}" @click=${() => { this._areaLimits = {}; this._areaStatus = s.id; }}>${s.label}</button>
           `)}
         </div>
       </div>
@@ -1041,7 +1071,7 @@ export class HdpV6App extends LitElement {
             <div class="bento" style="margin-bottom:16px;">
               ${areaCustomCards.map((card) => html`
                 <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
-                  <button
+                  ${canEditDashboard(this.hass, effectiveConfig) ? html`<button
                     type="button"
                     class="ai-edit-btn"
                     @click=${() => this._openStudio({
@@ -1051,7 +1081,7 @@ export class HdpV6App extends LitElement {
                       spanMode: card.spanMode,
                       tab: 'edit',
                     })}
-                  >编辑</button>
+                  >编辑</button>` : null}
                   ${card.kind === 'ai'
                     ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
                     : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
@@ -1061,20 +1091,30 @@ export class HdpV6App extends LitElement {
           `
         : null}
 
-      ${sortedDomains.map(([domain, items]) => html`
-        <div class="section-block" style="margin-bottom:16px;">
-          <div class="section-heading">
-            <h2>${getDomainLabel(domain, domain)}</h2>
-            <span class="hint tabular">${items.filter((e) => e.active).length} 开 / ${items.length}</span>
+      ${sortedDomains.map(([domain, items]) => {
+        const limit = this._areaLimits[domain] ?? AREA_BATCH;
+        const page = items
+          .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+          .slice(0, limit);
+        return html`
+          <div class="section-block" style="margin-bottom:16px;">
+            <div class="section-heading">
+              <h2>${getDomainLabel(domain, domain)}</h2>
+              <span class="hint tabular">${items.filter((e) => e.active).length} 开 / ${items.length}</span>
+            </div>
+            <div class="tile-grid">
+              ${repeat(page, (entity) => entity.entity_id, (entity) => html`
+                <hdp-entity-tile .hass=${this.hass} .entityId=${entity.entity_id}></hdp-entity-tile>
+              `)}
+            </div>
+            ${items.length > limit ? html`
+              <button type="button" class="load-more tabular"
+                @click=${() => { this._areaLimits = { ...this._areaLimits, [domain]: limit + AREA_BATCH }; }}>
+                加载更多（${limit} / ${items.length}）
+              </button>` : null}
           </div>
-          <div class="tile-grid">
-            ${items
-              .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-              .slice(0, 60)
-              .map((entity) => html`<hdp-entity-tile .hass=${this.hass} .entityId=${entity.entity_id}></hdp-entity-tile>`)}
-          </div>
-        </div>
-      `)}
+        `;
+      })}
     `;
   }
 
@@ -1164,7 +1204,7 @@ export class HdpV6App extends LitElement {
       </div>
 
       <div class="tile-grid">
-        ${slice.map((entity) => html`
+        ${repeat(slice, (entity) => entity.entity_id, (entity) => html`
           <hdp-entity-tile
             .hass=${this.hass}
             .entityId=${entity.entity_id}
@@ -1233,7 +1273,7 @@ export class HdpV6App extends LitElement {
                       type="button"
                       class="chip"
                       @click=${() => this._turnOffDrawerEntities(activeTurnOffable)}
-                    >全关 (${activeTurnOffable.length})</button>
+                    >全关 (${activeTurnOffable.length})${filtered.length < pool.length || filtered.length > this._drawerLimit ? ' · 含未显示设备' : ''}</button>
                   `
                 : null}
               <button type="button" class="icon-close" aria-label="关闭" @click=${this._closeDrawer}>×</button>
@@ -1247,24 +1287,28 @@ export class HdpV6App extends LitElement {
               style="padding:7px 12px;"
               placeholder="快速筛选…"
               .value=${this._drawerSearch}
-              @input=${(ev: Event) => { this._drawerSearch = (ev.target as HTMLInputElement).value; }}
+              @input=${(ev: Event) => { this._drawerLimit = DRAWER_BATCH; this._drawerSearch = (ev.target as HTMLInputElement).value; }}
             />
             <button
               type="button"
               class="chip"
               data-active="${this._drawerActiveOnly ? 'true' : 'false'}"
-              @click=${() => { this._drawerActiveOnly = !this._drawerActiveOnly; }}
+              @click=${() => { this._drawerLimit = DRAWER_BATCH; this._drawerActiveOnly = !this._drawerActiveOnly; }}
             >仅看开启</button>
           </div>
 
           <div class="drawer-scroll">
-            ${filtered.slice(0, 120).map((entity) => html`
+            ${repeat(filtered.slice(0, this._drawerLimit), (entity) => entity.entity_id, (entity) => html`
               <hdp-entity-tile
                 .hass=${this.hass}
                 .entityId=${entity.entity_id}
                 .areaName=${d.kind === 'domain' ? (entity.area_name || '') : getDomainLabel(entity.domain, entity.domain)}
               ></hdp-entity-tile>
             `)}
+            ${filtered.length > this._drawerLimit ? html`
+              <button type="button" class="load-more tabular" @click=${() => { this._drawerLimit += DRAWER_BATCH; }}>
+                加载更多（${this._drawerLimit} / ${filtered.length}）
+              </button>` : null}
           </div>
         </section>
       </div>
@@ -1326,7 +1370,7 @@ export class HdpV6App extends LitElement {
             }}
             @hdp-theme-mode=${(e: CustomEvent) => this._setThemeMode(e.detail.mode)}
             @hdp-open-studio=${() => this._openStudio({ tab: 'prompt' })}
-            @hdp-open-settings=${() => { this._settingsOpen = true; }}
+            @hdp-open-settings=${() => { if (this._canConfigure()) this._settingsOpen = true; }}
           ></hdp-sidebar>
 
           <main class="main">
@@ -1345,7 +1389,7 @@ export class HdpV6App extends LitElement {
                             this._activeBlueprintId = e.detail?.pageId || '';
                           }}
                           @hdp-config-changed=${(e: CustomEvent) => {
-                            if (e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
+                            if (this._canEdit() && e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
                           }}
                         ></hdp-blueprints-view>
                       `
@@ -1367,7 +1411,7 @@ export class HdpV6App extends LitElement {
           .initialCard=${this._studioInitial}
           @hdp-studio-close=${() => { this._studioOpen = false; }}
           @hdp-config-changed=${(e: CustomEvent) => {
-            if (e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
+            if (this._canEdit() && e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
           }}
         ></hdp-ai-studio>
 
@@ -1379,7 +1423,7 @@ export class HdpV6App extends LitElement {
           @hdp-settings-close=${() => { this._settingsOpen = false; }}
           @hdp-theme-mode=${(e: CustomEvent) => this._setThemeMode(e.detail.mode)}
           @hdp-config-changed=${(e: CustomEvent) => {
-            if (e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
+            if (this._canConfigure() && e.detail?.nextConfig) this._configOverride = e.detail.nextConfig;
           }}
         ></hdp-settings-sheet>
       </div>

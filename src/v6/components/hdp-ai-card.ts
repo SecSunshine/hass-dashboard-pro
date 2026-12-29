@@ -235,7 +235,8 @@ export class HdpAiCard extends LitElement {
       if (!entityId) return;
       ev.stopPropagation();
       if (action === 'toggle') {
-        toggleEntity(this.hass, entityId);
+        if (entityId.startsWith('lock.')) fireMoreInfo(this, entityId);
+        else toggleEntity(this.hass, entityId);
         return;
       }
       if (action === 'more-info') {

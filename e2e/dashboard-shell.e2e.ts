@@ -500,16 +500,8 @@ test.describe('monolithic dashboard shell inside Shadow DOM', () => {
         last_updated: '',
       });
     });
-    await page.waitForTimeout(160);
-    const peopleState = await page.evaluate(() => {
-      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
-      const item = shadow.querySelector('.pp-item[data-entity="person.alice"]');
-      return {
-        stateText: item?.querySelector('.pp-state')?.textContent?.trim(),
-        countText: shadow.querySelector('.pp-count')?.textContent?.trim(),
-      };
-    });
-    expect(peopleState).toEqual({ stateText: '不在家', countText: '0 人在家' });
+    await expect(page.locator('#shadow-host .pp-item[data-entity="person.alice"] .pp-state').first()).toHaveText('不在家');
+    await expect(page.locator('#shadow-host .pp-count').first()).toHaveText('0 人在家');
 
     // 3. Alarm PIN submission inside Living Room Area + area-lights-off live update
     await page.locator('#shadow-host .sb-area-btn[data-view="living"]').first().click();
@@ -533,13 +525,7 @@ test.describe('monolithic dashboard shell inside Shadow DOM', () => {
         last_updated: '',
       });
     });
-    await page.waitForTimeout(180);
-    const lightsOffHidden = await page.evaluate(() => {
-      const shadow = document.getElementById('shadow-host')!.shadowRoot!;
-      const btn = shadow.querySelector('.hdp-view[data-view="living"] [data-action="area-lights-off"]') as HTMLElement | null;
-      return !btn || btn.style.display === 'none';
-    });
-    expect(lightsOffHidden).toBe(true);
+    await expect(page.locator('#shadow-host .hdp-view[data-view="living"] [data-action="area-lights-off"]')).toBeHidden();
 
     // 4. Switch to native Blueprint page and verify loadCardHelpers mounted the real HA card
     await page.locator('#shadow-host .sb-nav-btn[data-view="bp-bp_native_demo"]').first().click();

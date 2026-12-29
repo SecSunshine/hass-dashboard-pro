@@ -24,6 +24,7 @@ import { getDomainIconSVG, getEntityIconSVG } from '../utils/domain-icons';
 import { collectVisibleEntities, getDashboardFilters } from '../utils/dashboard-model';
 import { escapeAttribute, escapeHTML } from '../utils/html';
 import { cardSkinClass, sanitizeCardSkin } from '../utils/card-skin';
+import { planEntitySlots, renderEntityBatch } from './entity-batch';
 import { resolveSlottedCard, resolveSlottedCardWithFallback, sortSlottedCards, type SlottedCard } from '../utils/card-slots';
 
 // ─── Main Export ────────────────────────────────────────────────────────────
@@ -38,6 +39,7 @@ export interface DevicesViewOptions {
 }
 
 export interface LazyCardsBatchResult {
+  plan: EntityInfo[];
   html: string;
   rendered: number;
   remaining: number;
@@ -779,32 +781,26 @@ window.hdpShowDeviceDomain = function(domain) {
 
 // ─── Domain Section ─────────────────────────────────────────────────────────
 
+function planDeviceSlots(entities: EntityInfo[], config?: StrategyConfig): EntityInfo[] {
+  const sorted = [...entities];
+  sortEntitiesForDisplay(sorted);
+  return planEntitySlots(sorted, config);
+}
+
 export function buildDeviceDomainCardsHTML(
   domain: string,
-  entities: EntityInfo[],
+  source: EntityInfo[] | Pick<LazyCardsBatchResult, 'plan'>,
   skin?: string,
   hass?: Hass,
   config?: StrategyConfig,
   offset = 0,
   limit = LAZY_ENTITY_BATCH_SIZE,
 ): LazyCardsBatchResult {
-  const sortedEntities = [...entities];
-  sortEntitiesForDisplay(sortedEntities);
-  const slotted = sortSlottedCards(
-    sortedEntities.map((e, index) => buildDeviceEntityCardSlot(e, skin, hass, config, index)),
-  );
-  const total = slotted.length;
-  const safeOffset = Math.max(0, Math.min(total, offset));
-  const safeLimit = limit > 0 ? limit : total;
-  const slice = slotted.slice(safeOffset, safeOffset + safeLimit);
-  const rendered = safeOffset + slice.length;
-  const remaining = Math.max(0, total - rendered);
-  return {
-    html: `${slice.map(slot => slot.html).join('')}${buildLoadMoreButtonHTML(remaining, 'devices', domain)}`,
-    rendered,
-    remaining,
-    total,
-  };
+  const plan = Array.isArray(source) ? planDeviceSlots(source, config) : source.plan;
+  const batch = renderEntityBatch(plan, offset, limit, hass,
+    (entity, index) => buildDeviceEntityCardSlot(entity, skin, hass, config, index));
+  batch.html += buildLoadMoreButtonHTML(batch.remaining, 'devices', domain);
+  return batch;
 }
 
 function buildDomainSection(domain: string, entities: EntityInfo[], skin?: string, hass?: Hass, config?: StrategyConfig, expanded = false, lazy = false): string {
