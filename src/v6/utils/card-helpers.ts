@@ -105,11 +105,8 @@ export function toggleEntity(hass: Hass | undefined, entityId: string): void {
     h.callService(domain, 'turn_on', { entity_id: entityId });
     return;
   }
-  if (domain === 'lock') {
-    const locked = h.states[entityId]?.state === 'locked';
-    h.callService('lock', locked ? 'unlock' : 'lock', { entity_id: entityId });
-    return;
-  }
+  // Locks require an explicit, entity-bound confirmation in the tile.
+  if (domain === 'lock') return;
   if (domain === 'cover') {
     const st = h.states[entityId]?.state;
     const svc = st === 'open' || st === 'opening' ? 'close_cover' : 'open_cover';

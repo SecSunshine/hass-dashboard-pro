@@ -1,3 +1,4 @@
+import { canEditDashboard, shouldShowSettings } from '../../utils/permissions';
 import { LitElement, css, html } from 'lit';
 import type { AreaSummary, BlueprintInstance, Hass, StrategyConfig } from '../../types';
 import { formatFloorLabel, inferFloorLevel } from '../../scene3d/floorplan-layout';
@@ -610,30 +611,34 @@ export class HdpSidebar extends LitElement {
               <span>蓝图${this.blueprints.length ? ` (${this.blueprints.length})` : ''}</span>
             </span>
           </button>
-          <button
-            type="button"
-            class="nav-item"
-            @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-studio', { bubbles: true, composed: true }))}
-          >
-            <span class="nav-left">
-              <span class="icon-svg" style="width:17px;height:17px;color:var(--hdp-primary);">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+          ${canEditDashboard(this.hass, this.config) ? html`
+            <button
+              type="button"
+              class="nav-item"
+              @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-studio', { bubbles: true, composed: true }))}
+            >
+              <span class="nav-left">
+                <span class="icon-svg" style="width:17px;height:17px;color:var(--hdp-primary);">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+                </span>
+                <span>AI 卡片工坊</span>
               </span>
-              <span>AI 卡片工坊</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            class="nav-item"
-            @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-settings', { bubbles: true, composed: true }))}
-          >
-            <span class="nav-left">
-              <span class="icon-svg" style="width:17px;height:17px;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          ` : null}
+          ${shouldShowSettings(this.hass, this.config) ? html`
+            <button
+              type="button"
+              class="nav-item"
+              @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-settings', { bubbles: true, composed: true }))}
+            >
+              <span class="nav-left">
+                <span class="icon-svg" style="width:17px;height:17px;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </span>
+                <span>设置</span>
               </span>
-              <span>设置</span>
-            </span>
-          </button>
+            </button>
+          ` : null}
         </nav>
 
         ${this.blueprints.length > 0
@@ -673,7 +678,7 @@ export class HdpSidebar extends LitElement {
         <button type="button" class="m-btn" data-active="${this.activeView === 'area' ? 'true' : 'false'}" @click=${() => { this._mobileAreasOpen = true; }}>区域</button>
         <button type="button" class="m-btn" data-active="${this.activeView === 'devices' ? 'true' : 'false'}" @click=${() => this._emitView('devices')}>设备</button>
         <button type="button" class="m-btn" data-active="${this.activeView === 'blueprints' ? 'true' : 'false'}" @click=${() => this._emitView('blueprints')}>蓝图</button>
-        <button type="button" class="m-btn" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-settings', { bubbles: true, composed: true }))}>设置</button>
+        ${shouldShowSettings(this.hass, this.config) ? html`<button type="button" class="m-btn" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-settings', { bubbles: true, composed: true }))}>设置</button>` : null}
       </nav>
 
       ${this._mobileAreasOpen

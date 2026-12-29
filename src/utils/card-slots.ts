@@ -40,7 +40,7 @@ export function resolveSlottedCard(
   const size = sanitizeBentoSize(slot?.size, defaultSize);
   const hasGridSpan = slot?.grid_columns != null || slot?.grid_rows != null;
   const gridSpan = hasGridSpan ? resolveBentoGridSpan(slot?.grid_columns, slot?.grid_rows, size) : undefined;
-  const order = typeof slot?.order === 'number' && Number.isFinite(slot.order) ? slot.order : defaultOrder;
+  const order = slotOrder(slot, defaultOrder);
   const freeform = slot?.freeform;
   if (hidden) return { slotId, html: '', size, order, hidden: true, custom: false, gridSpan, freeform };
 
@@ -72,10 +72,16 @@ export function resolveSlottedCardWithFallback(
   defaultOrder = 0,
   context?: CardSlotContext,
 ): SlottedCard {
-  const resolvedSlotId = getCardSlot(config, slotId) || !getCardSlot(config, fallbackSlotId)
-    ? slotId
-    : fallbackSlotId;
+  const resolvedSlotId = resolveSlotId(config, slotId, fallbackSlotId);
   return resolveSlottedCard(config, resolvedSlotId, defaultHTML, defaultSize, defaultOrder, context);
+}
+
+export function resolveSlotId(config: StrategyConfig, slotId: string, fallbackSlotId: string): string {
+  return getCardSlot(config, slotId) || !getCardSlot(config, fallbackSlotId) ? slotId : fallbackSlotId;
+}
+
+export function slotOrder(slot: CardSlotConfig | undefined, defaultOrder: number): number {
+  return typeof slot?.order === 'number' && Number.isFinite(slot.order) ? slot.order : defaultOrder;
 }
 
 export function getCardSlot(config: StrategyConfig, slotId: string): CardSlotConfig | undefined {
@@ -83,7 +89,7 @@ export function getCardSlot(config: StrategyConfig, slotId: string): CardSlotCon
   return slot && typeof slot === 'object' && !Array.isArray(slot) ? slot : undefined;
 }
 
-export function sortSlottedCards(cards: SlottedCard[]): SlottedCard[] {
+export function sortSlottedCards<T extends Pick<SlottedCard, 'order' | 'slotId' | 'hidden'>>(cards: T[]): T[] {
   return [...cards]
     .filter(card => !card.hidden)
     .sort((a, b) => a.order - b.order || a.slotId.localeCompare(b.slotId));

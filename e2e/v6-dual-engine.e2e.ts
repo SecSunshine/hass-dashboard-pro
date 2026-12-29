@@ -594,3 +594,137 @@ test.describe('v6 Dual-Engine Shell & AI Card Studio', () => {
     });
   });
 });
+
+async function replaceEntities(page: import('@playwright/test').Page, entries: [string, string][]) {
+  await page.evaluate(async (items) => {
+    const app = (window as any).__APP__;
+    const states = Object.fromEntries(items.map(([id, state]) => [id, {
+      entity_id: id, state, attributes: { friendly_name: id }, last_updated: '', last_changed: '',
+    }]));
+    const entities = Object.fromEntries(items.map(([id]) => [id, {
+      entity_id: id, area_id: 'living', device_id: null, platform: 'test', disabled_by: null, hidden_by: null,
+    }]));
+    app.hass = { ...app.hass, states, entities };
+    await app.updateComplete;
+  }, entries);
+}
+
+test('locks require a fresh, explicit confirmation on the same entity', async ({ page }) => {
+  await page.clock.install();
+  await mountV6(page);
+  await replaceEntities(page, [['lock.aaa', 'locked'], ['lock.bbb', 'locked']]);
+  await page.locator('hdp-sidebar .nav-item').filter({ hasText: '设备' }).click();
+  const tile = page.locator('main hdp-entity-tile').first();
+  const action = tile.locator('.mini-pill').first();
+  const calls = () => page.evaluate(() => (window as any).__CALLS__);
+  await tile.locator('.icon-btn').click();
+  expect(await calls()).toEqual([]);
+  await action.click();
+  await expect(action).toHaveText('确认解锁');
+  await page.locator('main input[type=search]').fill('bbb');
+  await expect(tile).toHaveJSProperty('entityId', 'lock.bbb');
+  await expect(action).toHaveText('解锁');
+  await action.click();
+  await tile.getByText('取消').click();
+  await expect(action).toHaveText('解锁');
+  await action.click();
+  await page.clock.fastForward(11000);
+  await expect(action).toHaveText('解锁');
+  await action.click();
+  await replaceEntities(page, [['lock.bbb', 'unavailable']]);
+  await expect(action).toHaveCount(0);
+  await replaceEntities(page, [['lock.bbb', 'locked']]);
+  await expect(action).toHaveText('解锁');
+  await action.click();
+  expect(await calls()).toEqual([]);
+  await action.click();
+  expect(await calls()).toEqual([{ domain: 'lock', service: 'unlock', data: { entity_id: 'lock.bbb' } }]);
+});
+
+test('alarm PIN does not follow a filtered or recycled tile', async ({ page }) => {
+  await mountV6(page);
+  await replaceEntities(page, [['alarm_control_panel.aaa', 'disarmed'], ['alarm_control_panel.bbb', 'disarmed']]);
+  await page.locator('hdp-sidebar .nav-item').filter({ hasText: '设备' }).click();
+  const search = page.locator('main input[type=search]');
+  const pin = page.locator('main .pin-input').first();
+  await pin.fill('1234');
+  await search.fill('bbb');
+  await expect(pin).toHaveValue('');
+  await search.fill('');
+  await expect(pin).toHaveValue('');
+  await pin.fill('5678');
+  await page.locator('main hdp-entity-tile').first().evaluate((tile: any) => { tile.entityId = 'alarm_control_panel.bbb'; });
+  await expect(pin).toHaveValue('');
+  expect(await page.evaluate(() => (window as any).__CALLS__)).toEqual([]);
+});
+
+test('restricted members lose desktop and mobile editors even on permission changes', async ({ page }) => {
+  await mountV6(page);
+  const sidebar = page.locator('hdp-sidebar');
+  await sidebar.locator('.nav-item').filter({ hasText: '设置' }).click();
+  await expect(page.locator('hdp-settings-sheet [role=dialog]')).toBeVisible();
+  await page.evaluate(async () => {
+    const app = (window as any).__APP__;
+    app.config = { ...app.config, hdp_config: { ...app.config.hdp_config,
+      permissions: { restrict_non_admin: true, restrict_settings: true },
+    } };
+    app.hass = { ...app.hass, user: { is_admin: false, name: 'Member' } };
+    await app.updateComplete;
+    const nav = app.shadowRoot.querySelector('hdp-sidebar');
+    for (const event of ['hdp-open-settings', 'hdp-open-studio']) nav.dispatchEvent(new CustomEvent(event));
+  });
+  await expect(sidebar.locator('.nav-item, .m-btn').filter({ hasText: /设置|AI 卡片工坊/ })).toHaveCount(0);
+  await expect(page.locator('hdp-settings-sheet')).toHaveJSProperty('open', false);
+  await expect(page.locator('hdp-ai-studio')).toHaveJSProperty('open', false);
+  await expect(page.locator('main .ai-edit-btn, main .new-ai-btn')).toHaveCount(0);
+  await sidebar.locator('.nav-item').filter({ hasText: '蓝图' }).first().click();
+  await expect(page.locator('hdp-blueprints-view')).toBeVisible();
+  await expect(page.locator('hdp-blueprints-view button')).toHaveCount(0);
+});
+
+test('area and drawer paginate all 125 lights and reset limits on search', async ({ page }) => {
+  await mountV6(page);
+  await replaceEntities(page, Array.from({ length: 125 }, (_, i) => ['light.lamp_' + i, 'on']));
+  await page.locator('hdp-status-pills .pill').first().click();
+  const drawer = page.locator('.drawer');
+  await expect(drawer.locator('hdp-entity-tile')).toHaveCount(120);
+  await drawer.locator('.load-more').click();
+  await expect(drawer.locator('hdp-entity-tile')).toHaveCount(125);
+  await drawer.locator('input').fill('lamp_124');
+  await expect(drawer.locator('hdp-entity-tile')).toHaveCount(1);
+  await drawer.locator('input').fill('');
+  await expect(drawer.locator('hdp-entity-tile')).toHaveCount(120);
+  await drawer.locator('.icon-close').click();
+  await page.locator('hdp-sidebar .nav-item').filter({ hasText: '客厅' }).first().click();
+  const tiles = page.locator('main hdp-entity-tile');
+  await expect(tiles).toHaveCount(60);
+  await page.locator('main .load-more').click();
+  await expect(tiles).toHaveCount(120);
+  await page.locator('main .load-more').click();
+  await expect(tiles).toHaveCount(125);
+  expect(await tiles.evaluateAll(nodes => new Set(nodes.map((n: any) => n.entityId)).size)).toBe(125);
+  await expect(page.locator('main .load-more')).toHaveCount(0);
+  await page.locator('main input[type=search]').fill('lamp_124');
+  await expect(tiles).toHaveCount(1);
+  await page.locator('main input[type=search]').fill('');
+  await expect(tiles).toHaveCount(60);
+});
+
+test('mounted 3D scene rebuilds when indicator visibility changes without a state update', async ({ page }) => {
+  await mountV6(page);
+  await replaceEntities(page, [['light.main', 'on'], ['light.lcd_backlight', 'on']]);
+  const counts = await page.evaluate(async () => {
+    const scene = document.createElement('hdp-scene3d-card') as any;
+    scene.hass = (window as any).__APP__.hass;
+    const counts = [];
+    for (const hide of [true, false, true]) {
+      scene.config = { type: 'custom:hass-dashboard-pro-v6', hdp_config: { devices: { hide_indicator_lights: hide } } };
+      if (!scene.isConnected) document.body.appendChild(scene);
+      await scene.updateComplete;
+      const data = scene.shadowRoot.querySelector('[data-scene3d-payload]').getAttribute('data-scene3d-payload');
+      counts.push(JSON.parse(data).available_entities.lights.length);
+    }
+    return counts;
+  });
+  expect(counts).toEqual([1, 2, 1]);
+});

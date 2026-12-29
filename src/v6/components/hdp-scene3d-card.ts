@@ -404,8 +404,17 @@ export class HdpScene3dCard extends LitElement {
     this._mountIfNeeded();
   }
 
+  private _sceneConfigKey(): string {
+    const cfg = this.config;
+    return JSON.stringify([
+      cfg?.hdp_config?.home?.scene_3d || null,
+      cfg?.hdp_config?.devices?.hide_indicator_lights !== false,
+      this.hass && shouldShowSettings(this.hass, cfg || { type: 'custom:hass-dashboard-pro' }),
+    ]);
+  }
+
   override updated(): void {
-    const cfgKey = JSON.stringify(this.config?.hdp_config?.home?.scene_3d || null);
+    const cfgKey = this._sceneConfigKey();
     const themeChanged = this._lastThemeMode !== null && this._lastThemeMode !== this.themeMode;
     const cfgChanged = this._lastSceneCfgKey !== '' && this._lastSceneCfgKey !== cfgKey;
     if (this._mountedOnce && (themeChanged || cfgChanged)) {
@@ -471,7 +480,7 @@ export class HdpScene3dCard extends LitElement {
     this._disposeScene = mountScene3D(container);
     this._mountedOnce = Boolean(this._disposeScene);
     this._lastStatesRef = this.hass.states;
-    this._lastSceneCfgKey = JSON.stringify(cfg?.hdp_config?.home?.scene_3d || null);
+    this._lastSceneCfgKey = this._sceneConfigKey();
   }
 
   override render() {

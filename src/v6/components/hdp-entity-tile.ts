@@ -56,6 +56,38 @@ export class HdpEntityTile extends LitElement {
   private _dragVolume: number | null = null;
   private _alarmPin = '';
   private _confirmUnlock = false;
+  private _sensitiveEntity = '';
+  private _expiresAt = 0;
+  private _expiryTimer?: ReturnType<typeof setTimeout>;
+
+  private _resetSensitive(): void {
+    clearTimeout(this._expiryTimer);
+    this._confirmUnlock = false;
+    this._alarmPin = '';
+    this._sensitiveEntity = '';
+    this._expiresAt = 0;
+  }
+
+  private _expireAfter(ms: number): void {
+    clearTimeout(this._expiryTimer);
+    this._sensitiveEntity = this.entityId;
+    this._expiresAt = Date.now() + ms;
+    this._expiryTimer = setTimeout(() => this._resetSensitive(), ms);
+  }
+
+  override willUpdate(): void {
+    if (!this._sensitiveEntity) return;
+    const state = this.hass?.states[this.entityId]?.state;
+    if (this._sensitiveEntity !== this.entityId || !state || state === 'unavailable'
+      || state === 'unknown' || (this._confirmUnlock && state !== 'locked')) {
+      this._resetSensitive();
+    }
+  }
+
+  override disconnectedCallback(): void {
+    this._resetSensitive();
+    super.disconnectedCallback();
+  }
 
   static styles = [
     hdpSharedStyles,
@@ -345,7 +377,7 @@ export class HdpEntityTile extends LitElement {
   }
 
   private _isToggleable(domain: string): boolean {
-    return ['light', 'switch', 'input_boolean', 'fan', 'cover', 'lock', 'media_player', 'button', 'input_button', 'scene', 'script'].includes(domain);
+    return ['light', 'switch', 'input_boolean', 'fan', 'cover', 'media_player', 'button', 'input_button', 'scene', 'script'].includes(domain);
   }
 
   private _onIconClick(ev: Event, domain: string): void {
@@ -424,27 +456,34 @@ export class HdpEntityTile extends LitElement {
 
   private _onLockAction(isLocked: boolean): void {
     const h = this.hass as HassWithServices | undefined;
-    if (!h?.callService) return;
+    if (!this.isConnected || !h?.callService || !this.entityId.startsWith('lock.')
+      || h.states[this.entityId]?.state !== (isLocked ? 'locked' : 'unlocked')) {
+      this._resetSensitive();
+      return;
+    }
     if (!isLocked) {
-      this._confirmUnlock = false;
+      this._resetSensitive();
       h.callService('lock', 'lock', { entity_id: this.entityId });
       return;
     }
-    if (!this._confirmUnlock) {
+    if (!this._confirmUnlock || this._sensitiveEntity !== this.entityId || Date.now() >= this._expiresAt) {
       this._confirmUnlock = true;
+      this._expireAfter(10_000);
       return;
     }
-    this._confirmUnlock = false;
+    this._resetSensitive();
     h.callService('lock', 'unlock', { entity_id: this.entityId });
   }
 
   private _callAlarm(service: 'alarm_arm_away' | 'alarm_arm_home' | 'alarm_disarm'): void {
     const h = this.hass as HassWithServices | undefined;
-    if (!h?.callService) return;
-    const payload: Record<string, unknown> = { entity_id: this.entityId };
-    if (this._alarmPin.trim()) payload.code = this._alarmPin.trim();
-    h.callService('alarm_control_panel', service, payload);
-    this._alarmPin = '';
+    const state = h?.states[this.entityId]?.state;
+    const pin = this._alarmPin.trim();
+    const valid = !pin || (this._sensitiveEntity === this.entityId && Date.now() < this._expiresAt);
+    this._resetSensitive();
+    if (!this.isConnected || !valid || !h?.callService || !this.entityId.startsWith('alarm_control_panel.')
+      || !state || state === 'unknown' || state === 'unavailable') return;
+    h.callService('alarm_control_panel', service, { entity_id: this.entityId, ...(pin ? { code: pin } : {}) });
   }
 
   private _selectOption(domain: string, option: string): void {
@@ -663,7 +702,7 @@ export class HdpEntityTile extends LitElement {
             `
           : null}
 
-        ${domain === 'lock' && !unavailable
+        ${domain === 'lock' && (st.state === 'locked' || st.state === 'unlocked')
           ? html`
               <div class="mini-row">
                 ${st.state === 'locked'
@@ -671,7 +710,7 @@ export class HdpEntityTile extends LitElement {
                       <button type="button" class="mini-pill ${this._confirmUnlock ? 'mini-pill--danger' : ''}" @click=${() => this._onLockAction(true)}>
                         ${this._confirmUnlock ? '确认解锁' : '解锁'}
                       </button>
-                      ${this._confirmUnlock ? html`<button type="button" class="mini-pill" @click=${() => { this._confirmUnlock = false; }}>取消</button>` : null}
+                      ${this._confirmUnlock ? html`<button type="button" class="mini-pill" @click=${this._resetSensitive}>取消</button>` : null}
                     `
                   : html`<button type="button" class="mini-pill" data-active="true" @click=${() => this._onLockAction(false)}>立即上锁</button>`}
               </div>
@@ -687,7 +726,10 @@ export class HdpEntityTile extends LitElement {
                   inputmode="numeric"
                   placeholder="PIN"
                   .value=${this._alarmPin}
-                  @input=${(ev: Event) => { this._alarmPin = (ev.target as HTMLInputElement).value; }}
+                  @input=${(ev: Event) => {
+                    this._alarmPin = (ev.target as HTMLInputElement).value;
+                    this._expireAfter(60_000);
+                  }}
                 />
                 <button type="button" class="mini-pill" data-active="${st.state === 'armed_away' ? 'true' : 'false'}" @click=${() => this._callAlarm('alarm_arm_away')}>离家</button>
                 <button type="button" class="mini-pill" data-active="${st.state === 'armed_home' ? 'true' : 'false'}" @click=${() => this._callAlarm('alarm_arm_home')}>在家</button>

@@ -1,3 +1,4 @@
+import { canEditDashboard } from '../../utils/permissions';
 import { LitElement, css, html } from 'lit';
 import type { Hass, StrategyConfig } from '../../types';
 import { hdpSharedStyles } from '../styles/tokens';
@@ -715,7 +716,7 @@ export class HdpAiStudio extends LitElement {
   }
 
   override render() {
-    if (!this.open) return null;
+    if (!this.open || !canEditDashboard(this.hass, this.config)) return null;
     const isEditingExisting = Boolean(this.initialCard?.slotId);
 
     return html`

@@ -1,3 +1,5 @@
+import { VERSION } from '../../version';
+import { shouldShowSettings } from '../../utils/permissions';
 import { LitElement, css, html } from 'lit';
 import type { Hass, StrategyConfig } from '../../types';
 import {
@@ -1051,13 +1053,13 @@ export class HdpSettingsSheet extends LitElement {
             ${this._confirmReset ? '确认重置' : '重置设置'}
           </button>
         </div>
-        <div class="sec-desc" style="padding:4px 2px;">Hass Dashboard Pro v6.0.0-alpha · 双引擎原生组件 + AI 卡片工作台</div>
+        <div class="sec-desc" style="padding:4px 2px;">Hass Dashboard Pro v${VERSION} · 双引擎原生组件 + AI 卡片工作台</div>
       </div>
     `;
   }
 
   override render() {
-    if (!this.open) return null;
+    if (!this.open || !shouldShowSettings(this.hass, this.config)) return null;
     const tabs: Array<{ id: SettingsTab; label: string }> = [
       { id: 'appearance', label: '外观与主题' },
       { id: 'home', label: '首页与收藏' },

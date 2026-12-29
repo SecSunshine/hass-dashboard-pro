@@ -1,3 +1,4 @@
+import { canEditDashboard } from '../../utils/permissions';
 import { LitElement, css, html } from 'lit';
 import type { BlueprintInstance, Hass, StrategyConfig } from '../../types';
 import { parseBlueprintYAML, substitutePlaceholders } from '../../blueprints/blueprint-parser';
@@ -428,6 +429,10 @@ export class HdpBlueprintsView extends LitElement {
     `;
   }
 
+  private get _canEdit(): boolean {
+    return canEditDashboard(this.hass, this.config);
+  }
+
   private _renderActivePage(page: BlueprintInstance) {
     const card = (page.card || {}) as Record<string, unknown>;
     const isHtmlPro = card.type === 'custom:html-pro-card' && typeof card.content === 'string';
@@ -440,11 +445,11 @@ export class HdpBlueprintsView extends LitElement {
           </div>
           <div class="actions">
             <button type="button" class="btn" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-blueprint', { detail: { pageId: '' }, bubbles: true, composed: true }))}>返回蓝图库</button>
-            <button type="button" class="btn" @click=${() => this._editPage(page)}>编辑参数</button>
-            <button type="button" class="btn btn-danger" @click=${() => this._deletePage(page.id)}>删除</button>
+            ${this._canEdit ? html`<button type="button" class="btn" @click=${() => this._editPage(page)}>编辑参数</button>` : null}
+            ${this._canEdit ? html`<button type="button" class="btn btn-danger" @click=${() => this._deletePage(page.id)}>删除</button>` : null}
           </div>
         </div>
-        ${this._editorOpen ? this._renderEditor() : null}
+        ${this._canEdit && this._editorOpen ? this._renderEditor() : null}
         ${isHtmlPro
           ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${String(card.content)} .cardTitle=${page.name}></hdp-ai-card>`
           : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${serializeSimpleCardYaml(card)} .cardTitle=${page.name}></hdp-ha-card-slot>`}
@@ -467,11 +472,11 @@ export class HdpBlueprintsView extends LitElement {
             <div class="sub">一键安装内置模板或粘贴 v5 蓝图 YAML，生成独立可复用的仪表盘页面</div>
           </div>
           <div class="actions">
-            <button type="button" class="btn btn-primary" @click=${this._openNewBlank}>+ 导入蓝图 YAML</button>
+            ${this._canEdit ? html`<button type="button" class="btn btn-primary" @click=${this._openNewBlank}>+ 导入蓝图 YAML</button>` : null}
           </div>
         </div>
 
-        ${this._editorOpen ? this._renderEditor() : null}
+        ${this._canEdit && this._editorOpen ? this._renderEditor() : null}
 
         <div class="bp-name" style="margin-top:4px;">已安装 (${pages.length})</div>
         ${pages.length
@@ -483,8 +488,8 @@ export class HdpBlueprintsView extends LitElement {
                     <div class="bp-desc">ID: ${p.id} · ${Object.keys(p.inputs || {}).length} 个变量参数</div>
                     <div class="actions">
                       <button type="button" class="btn btn-primary" @click=${() => this.dispatchEvent(new CustomEvent('hdp-open-blueprint', { detail: { pageId: p.id }, bubbles: true, composed: true }))}>打开页面</button>
-                      <button type="button" class="btn" @click=${() => this._editPage(p)}>编辑</button>
-                      <button type="button" class="btn btn-danger" @click=${() => this._deletePage(p.id)}>删除</button>
+                      ${this._canEdit ? html`<button type="button" class="btn" @click=${() => this._editPage(p)}>编辑</button>` : null}
+                      ${this._canEdit ? html`<button type="button" class="btn btn-danger" @click=${() => this._deletePage(p.id)}>删除</button>` : null}
                     </div>
                   </article>
                 `)}
@@ -499,7 +504,7 @@ export class HdpBlueprintsView extends LitElement {
               <div class="bp-name">${tpl.name}</div>
               <div class="bp-desc">${tpl.desc}</div>
               <div class="actions">
-                <button type="button" class="btn" @click=${() => this._openTemplate(tpl)}>使用此模板</button>
+                ${this._canEdit ? html`<button type="button" class="btn" @click=${() => this._openTemplate(tpl)}>使用此模板</button>` : null}
               </div>
             </article>
           `)}
