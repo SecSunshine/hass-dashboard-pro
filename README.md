@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro (v6.2.0)
+# Hass Dashboard Pro (v6.0.0)
 
 把 Home Assistant 中的楼层、区域和设备变成可交互的 3D 户型图。点开房间，就能调灯、开合窗帘、设置空调。
 
@@ -15,9 +15,9 @@ Hass Dashboard Pro turns Home Assistant floors, areas and entities into an inter
 
 ## 北京复式住宅演示 · Beijing duplex
 
-**云栖之家**是一套虚拟的北京复式住宅。一层为客厅、餐厨、玄关和阳台，二层为主卧、次卧、卫浴和书房。以下六张图均由 v6.2.0 在浏览器中渲染，天气、光照、用电和设备状态均为模拟数据。
+**云栖之家**是一套虚拟的北京复式住宅。一层为客厅、餐厨、玄关和阳台，二层为主卧、次卧、卫浴和书房。以下六张图均由 v6 仪表盘在浏览器中渲染，天气、光照、用电和设备状态均为模拟数据。
 
-*These screenshots show the v6.2.0 dashboard with a fictional eight-room home in Beijing. Weather, sunlight, power readings and device states are simulated. Select any image to view it at full size.*
+*These screenshots show the v6 dashboard with a fictional eight-room home in Beijing. Weather, sunlight, power readings and device states are simulated. Select any image to view it at full size.*
 
 ### 桌面端 · Both floors at a glance
 
@@ -55,19 +55,21 @@ Filter by active state, room or device type to check what is still on before lea
 
 [![桌面设备页按运行状态筛选，展示两层房间中可直接操作的设备卡片](docs/images/beijing/desktop-devices.webp)](docs/images/beijing/desktop-devices.webp)
 
+HACS 主文件已包含两种仪表盘。要使用图中的天气卡、3D 户型和设备控制界面，请选择 **Hass Dashboard Pro v6**。
+
 The gallery uses the native Lit strategy `custom:hass-dashboard-pro-v6`. The classic `custom:hass-dashboard-pro` strategy remains available for dashboards built with `custom:html-pro-card`.
 
 ## Requirements
 
 - Home Assistant 2026.5.0 or newer
-- [HACS](https://hacs.xyz) installed
-- [html-pro-card](https://github.com/ha-china/html-pro-card) installed via HACS (rendering engine)
+- [HACS](https://hacs.xyz) for automatic installation, or use the manual download below
+- Only the classic dashboard and cards using `custom:html-pro-card` require [html-pro-card](https://github.com/ha-china/html-pro-card). The native v6 dashboard works without it.
 
 ## Installation
 
 <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=SecSunshine&amp;repository=hass-dashboard-pro&amp;category=dashboard"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open HACS repository" width="300"></a>
 
-Or manually:
+To add the repository in HACS, follow these steps.
 
 1. Open **HACS** in Home Assistant.
 2. Click **⋮** in the top-right → **Custom repositories**.
@@ -75,15 +77,19 @@ Or manually:
 4. Search for **Hass Dashboard Pro** and click **Download**.
 5. Reload the frontend when Home Assistant prompts.
 
+### Manual download
+
+Download [hass-dashboard-pro.js](https://github.com/SecSunshine/hass-dashboard-pro/raw/refs/tags/v6.0.0/dist/hass-dashboard-pro.js) into `/config/www/` and register `/local/hass-dashboard-pro.js` as a JavaScript module in Home Assistant. Use one installation method. The HACS file and the manual download both register the two dashboard strategies.
+
 ## Usage
 
 ### Option A — Add Dashboard dialog (recommended)
 
 1. Go to **Settings → Dashboards → Add Dashboard**.
-2. Select **Hass Dashboard Pro** from Community dashboards.
+2. Select **Hass Dashboard Pro v6** for the native dashboard shown above or **Hass Dashboard Pro** for the classic layout.
 3. Give it a name and click **Create**.
 
-### Option B — Raw YAML
+### Option B — Classic dashboard YAML
 
 1. Go to **Settings → Dashboards → Add Dashboard**, create a blank dashboard, and open **⋮ → Edit → Raw configuration editor**.
 2. Paste:
@@ -97,9 +103,9 @@ strategy:
 
 > The strategy type is `custom:hass-dashboard-pro` (`custom:` prefix is required by HA 2026.5+).
 
-### Option C — Dual-Engine v6 (`custom:hass-dashboard-pro-v6`)
+### Option C — Native v6 dashboard YAML
 
-Add `/local/community/hass-dashboard-pro/hass-dashboard-pro-v6.js` as a Lovelace module resource, then create a blank dashboard and paste:
+Create a blank dashboard and paste the following YAML. The main module already includes v6. The separate `hass-dashboard-pro-v6.js` bundle remains available for native-only installations.
 
 ```yaml
 strategy:
@@ -208,7 +214,8 @@ npm install
 npm run lint       # TypeScript checks
 npm test           # Vitest unit tests
 npm run test:e2e   # Playwright Chromium interaction & Shadow DOM tests
-npm run build      # -> dist/hass-dashboard-pro.js
+npm run build      # -> dist/hass-dashboard-pro.js (both strategies)
+npm run build:v6   # -> dist/hass-dashboard-pro-v6.js (native only)
 ```
 
 ```

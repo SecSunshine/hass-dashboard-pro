@@ -2,7 +2,7 @@
  * hass-dashboard-pro — Entry Point
  *
  * Beautified Home Assistant Dashboard Strategy
- * Powered by html-pro-card rendering engine
+ * HACS distribution with native Lit and classic html-pro-card strategies
  *
  * Design Philosophy: Apple HIG · Dieter Rams Minimalism
  * Specification: html-card-pro Design Guidelines
@@ -13,6 +13,8 @@
  *   3. window.customStrategies array — appears in HA "Add Dashboard" dialog (HA 2026.5+)
  */
 
+// HACS installs the single file declared in hacs.json. Register both strategies here.
+import './v6/index';
 import { HassDashboardProStrategy } from './strategies/dashboard-strategy';
 import { HassDashboardProViewStrategy } from './strategies/view-strategy';
 import { installHdpRuntime } from './runtime';
