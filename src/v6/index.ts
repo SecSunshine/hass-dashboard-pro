@@ -1,5 +1,5 @@
 /**
- * Hass Dashboard Pro v6 — Dual-Engine Preview Entry Point
+ * Hass Dashboard Pro v6 — Native Lit Entry Point
  *
  * 1. Native Lit Shell & polished default Home cards (zero html-pro-card dependency).
  * 2. Preserved & enhanced <hdp-ai-card> engine for AI-generated HTML device cards.
@@ -58,7 +58,7 @@ if (!win.customStrategies.some((s: any) => s?.type === `custom:${STRATEGY_TYPE}`
   win.customStrategies.push({
     type: `custom:${STRATEGY_TYPE}`,
     strategyType: 'dashboard',
-    name: 'Hass Dashboard Pro v6 (Preview)',
+    name: 'Hass Dashboard Pro v6',
     description: 'Dual-engine Lit shell + enhanced AI HTML device cards',
     documentationURL: 'https://github.com/SecSunshine/hass-dashboard-pro',
   });
@@ -68,7 +68,7 @@ win.customCards = win.customCards || [];
 const standaloneCards = [
   { type: 'hdp-ai-card', name: 'HDP AI HTML Card', description: 'Isolated AI-generated HTML device card with live entity/bar bindings' },
   { type: 'hdp-scene3d-card', name: 'HDP 3D Smart Home', description: 'Interactive WebGL2 3D floorplan with real-time solar lighting' },
-  { type: 'hdp-welcome-card', name: 'HDP Welcome Hero', description: 'Sun-phase welcome banner with clock, weather, power & lights-off pill' },
+  { type: 'hdp-welcome-card', name: 'HDP Welcome Hero', description: 'Sun-phase welcome banner with clock, power & lights-off pill' },
   { type: 'hdp-env-card', name: 'HDP Environment KPIs', description: 'Indoor temperature, humidity, alarm and active automations' },
   { type: 'hdp-power-card', name: 'HDP House Power', description: 'Live per-room wattage leaderboard and total consumption' },
   { type: 'hdp-summary-card', name: 'HDP System Overview', description: 'Balanced 3x2 grid of entities, devices, areas, active, updates & automations' },
