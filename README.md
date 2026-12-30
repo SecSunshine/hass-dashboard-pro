@@ -5,9 +5,57 @@
   <img src="https://img.shields.io/badge/HA-%E2%89%A52026.5-%234F6EF7?style=flat-square" alt="Home Assistant >= 2026.5">
 </p>
 
-# Hass Dashboard Pro (v6.1)
+# Hass Dashboard Pro (v6.2.0)
 
-A zero-config Lovelace dashboard strategy for Home Assistant with a **Dual-Engine v6 architecture**: native Lit Web Components shell & default cards (`custom:hass-dashboard-pro-v6`) alongside full compatibility with the classic `custom:html-pro-card` monolithic engine (`custom:hass-dashboard-pro`). It builds a Shadow-DOM-safe smart-home interface directly from your Home Assistant areas, floors, devices, and entities — with real-time WebSocket state sync, an interactive 3D smart-home floorplan card, an AI Card Studio, Theme Studio, and shareable Blueprints.
+把 Home Assistant 中的楼层、区域和设备变成可交互的 3D 户型图。点开房间，就能调灯、开合窗帘、设置空调。
+
+Hass Dashboard Pro turns Home Assistant floors, areas and entities into an interactive 3D dashboard. Switch floors, open a room and adjust its lights, blinds or climate without leaving the floor plan.
+
+[安装 Installation](#installation) · [使用 Usage](#usage) · [天气配置 Weather](#v6-home-weather) · [功能列表 Features](#key-features)
+
+## 北京复式住宅演示 · Beijing duplex
+
+**云栖之家**是一套虚拟的北京复式住宅。一层为客厅、餐厨、玄关和阳台，二层为主卧、次卧、卫浴和书房。以下六张图均由 v6.2.0 在浏览器中渲染，天气、光照、用电和设备状态均为模拟数据。
+
+*These screenshots show the v6.2.0 dashboard with a fictional eight-room home in Beijing. Weather, sunlight, power readings and device states are simulated. Select any image to view it at full size.*
+
+### 桌面端 · Both floors at a glance
+
+[![桌面端北京复式总览，显示两层八个区域、天气卡片、设备状态和光影时间轴](docs/images/beijing/desktop-overview.webp)](docs/images/beijing/desktop-overview.webp)
+
+上午 9:30，首页显示北京局部多云，室外 24°C，全屋功率 628 W。选择「全部」可同时查看两层，点「1F」或「2F」可单独查看对应楼层。客厅标签上的 **85%** 是窗帘开度，**23°C** 是室温。拖动下方时间轴，可以预览一天中光影的变化。
+
+Select **全部** to see both floors or **1F** and **2F** to isolate a floor. Drag the timeline to preview how sunlight moves through the rooms.
+
+### 平板端 · Living room controls
+
+在一层点「客厅」，右侧面板列出主灯、沙发灯带和落地灯。可以调节亮度、色温和窗帘开度，也可以切换空调模式。这张图选用了浅色主题和悬浮天气卡，左下角仍能看到室外温度。
+
+Select the living room to dim its lights, adjust the blinds or change the AC mode. The floating weather card keeps the outdoor temperature in view.
+
+[![平板横屏浅色界面，一楼客厅控制面板与悬浮天气卡片](docs/images/beijing/tablet-living.webp)](docs/images/beijing/tablet-living.webp)
+
+### 手机端 · Night view, room controls and weather
+
+<p align="center">
+  <a href="docs/images/beijing/mobile-upstairs.webp"><img src="docs/images/beijing/mobile-upstairs.webp" width="32%" alt="手机端二楼夜间沙盘，主卧和书房亮灯"></a>
+  <a href="docs/images/beijing/mobile-study.webp"><img src="docs/images/beijing/mobile-study.webp" width="32%" alt="手机端书房区域页，显示灯光、窗帘和空调控制"></a>
+  <a href="docs/images/beijing/mobile-weather.webp"><img src="docs/images/beijing/mobile-weather.webp" width="32%" alt="手机端北京模拟天气详情，含逐小时降水概率和五日预报"></a>
+</p>
+
+夜间，主卧和书房的灯还亮着。点「书房」再选「进入房间」，即可按设备类型操作。右图展示白天的天气详情。模拟预报提示 13:00 降水概率为 70%，实际可用的预报时段取决于天气实体。
+
+Tap the study on the upper floor to open its controls. The weather strip opens an hourly forecast and a five-day outlook when available.
+
+### 设备页 · Active devices across rooms
+
+出门前，打开「设备」并选择「运行中」。本例从 43 个实体中筛出 16 个，客厅空调和书房台灯都在其中。还可以按区域、类型或名称继续筛选。
+
+Filter by active state, room or device type to check what is still on before leaving home.
+
+[![桌面设备页按运行状态筛选，展示两层房间中可直接操作的设备卡片](docs/images/beijing/desktop-devices.webp)](docs/images/beijing/desktop-devices.webp)
+
+The gallery uses the native Lit strategy `custom:hass-dashboard-pro-v6`. The classic `custom:hass-dashboard-pro` strategy remains available for dashboards built with `custom:html-pro-card`.
 
 ## Requirements
 
