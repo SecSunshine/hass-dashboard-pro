@@ -728,3 +728,152 @@ test('mounted 3D scene rebuilds when indicator visibility changes without a stat
   });
   expect(counts).toEqual([1, 2, 1]);
 });
+
+test.describe('v6 home weather', () => {
+  test('subscribes once per stream, ignores stale callbacks and cleans up late subscriptions', async ({page}) => {
+    await mountV6(page);
+    await expect(page.locator('hdp-weather-card')).toHaveCount(0);
+    await page.evaluate(() => {
+      const w = window as any;
+      const app = w.__APP__;
+      w.streams = [];
+      w.stops = [];
+      const connection = {
+        subscribeMessage(callback: any, message: any) {
+          const id = w.streams.length;
+          const stop = () => w.stops.push(id);
+          return new Promise(resolve => {
+            w.streams.push({ callback, message, ready: () => resolve(stop) });
+            if (id !== 1) resolve(stop);
+          });
+        },
+      };
+      app.hass = { ...app.hass, connection, states: { ...app.hass.states,
+        'weather.a': { state:'sunny', attributes:{friendly_name:'A 城', supported_features:3, temperature:32, temperature_unit:'°F'} },
+        'weather.b': { state:'cloudy', attributes:{friendly_name:'B 城', supported_features:1, temperature:12} },
+      } };
+    });
+    const card = page.locator('hdp-weather-card');
+    await expect(card.locator('.now strong')).toHaveText('0°');
+    const messages = await page.evaluate(() => (window as any).streams.map((s:any) => s.message));
+    expect(messages).toEqual(['daily','hourly'].map(forecast_type => ({
+      type:'weather/subscribe_forecast', entity_id:'weather.a', forecast_type,
+    })));
+    await page.evaluate(() => {
+      const w = window as any;
+      const app = w.__APP__;
+      const datetime = new Date(Date.now() + 3600000).toISOString();
+      w.streams[1].callback({ forecast:[{ datetime, temperature:50, condition:'rainy', precipitation_probability:70 }] });
+      app.hass = { ...app.hass, states:{...app.hass.states, 'weather.a': {
+        ...app.hass.states['weather.a'], state:'rainy',
+      } } };
+    });
+    await expect(card.locator('.rain')).toContainText('70%');
+    await card.locator('.weather').click();
+    await expect(card.locator('.hours b')).toHaveText('10°');
+    expect(await page.evaluate(() => (window as any).streams.length)).toBe(2);
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.config = {...app.config, hdp_config:{...app.config.hdp_config, header:{weather_entity:'weather.b'}}};
+    });
+    await expect(card.locator('.place')).toContainText('B 城');
+    await page.evaluate(() => {
+      const w = window as any;
+      w.streams[1].ready();
+      const datetime = new Date(Date.now()+600000).toISOString();
+      w.streams[1].callback({forecast:[{datetime,condition:'rainy',temperature:99}]});
+      w.streams[2].callback({forecast:[{datetime,temperature:16,templow:0,condition:'sunny'}]});
+    });
+    await expect(card.locator('.hours')).toHaveCount(0);
+    await expect(card.locator('.days small')).toHaveText('0°');
+    await page.keyboard.press('Escape');
+    await expect(card.locator('dialog')).not.toBeVisible();
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.config = {...app.config, hdp_config:{...app.config.hdp_config,header:{show_weather:false}}};
+    });
+    await expect(card).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).stops.sort())).toEqual([0,1,2]);
+  });
+
+  test('saves compact layout, keeps live observations without forecasts and fits narrow screens', async ({page}) => {
+    await page.setViewportSize({width:1440,height:960});
+    await mountV6(page);
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.hass = {...app.hass, connection:{subscribeMessage:async()=>{throw Error('not supported');}},
+        states:{...app.hass.states,'weather.home':{state:'snowy',attributes:{
+          friendly_name:'家庭天气站', supported_features:3, temperature:-3, humidity:0,
+        }}}};
+    });
+    const weather = page.locator('hdp-weather-card');
+    const position = () => page.evaluate(() => {
+      const root = (window as any).__APP__.shadowRoot;
+      const card = root.querySelector('hdp-weather-card').getBoundingClientRect();
+      const welcome = root.querySelector('hdp-welcome-card').getBoundingClientRect();
+      return { beside:card.left >= welcome.right, below:card.top >= welcome.bottom, fits:card.right <= innerWidth };
+    });
+    await expect(weather).toBeVisible();
+    expect((await position()).beside).toBe(true);
+    await page.locator('hdp-sidebar .nav-item').filter({hasText:'设置'}).click();
+    const settings = page.locator('hdp-settings-sheet');
+    await settings.locator('[data-tab="home"]').click();
+    await settings.getByLabel('天气实体').selectOption('weather.home');
+    await settings.getByLabel('天气布局').selectOption('compact');
+    await settings.getByRole('switch',{name:'天气背景动效'}).click();
+    await settings.getByRole('switch',{name:'天气联动 3D 光影'}).click();
+    await settings.locator('.btn-primary').click();
+    await expect(weather).toHaveAttribute('layout','compact');
+    await expect(weather.locator('.move')).toHaveCount(0);
+    expect((await position()).below).toBe(true);
+    const header = await page.evaluate(() => JSON.parse(localStorage.getItem('hdp_config') || '{}').header);
+    expect(header).toMatchObject({weather_entity:'weather.home', weather_scene:false, weather_animation:false, weather_layout:'compact'});
+    await page.setViewportSize({width:320,height:720});
+    expect(await position()).toMatchObject({fits:true,below:true});
+    await weather.locator('.weather').click();
+    await expect(weather.locator('.obs')).toContainText('湿度 0%');
+    await expect(weather.locator('.empty')).toHaveText('暂无预报数据');
+    expect(await weather.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await weather.locator('dialog button').click();
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.hass = {...app.hass,states:{...app.hass.states,'weather.home':{state:'unavailable',attributes:{temperature:33}}}};
+    });
+    await expect(weather.locator('.now')).toContainText('暂无数据');
+    await expect(weather.locator('.now')).not.toContainText('33');
+  });
+
+  test('floating weather follows only the selected station and clears the model on mobile', async ({page}) => {
+    await page.setViewportSize({width:1440,height:960});
+    await mountV6(page);
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.config = {...app.config,hdp_config:{...app.config.hdp_config,
+        header:{weather_layout:'floating',weather_entity:'weather.chosen'},
+        home:{section_order:['scene_3d','welcome'],hidden_sections:[]}}};
+      app.hass = {...app.hass,states:{...app.hass.states,
+        'sun.sun':{state:'above_horizon',attributes:{azimuth:180,elevation:55}},
+        'weather.chosen':{state:'sunny',attributes:{temperature:22}},
+        'weather.other':{state:'cloudy',attributes:{temperature:15}},
+      }};
+    });
+    const phase = page.locator('[data-s3d-solar-phase]');
+    await expect(phase).toContainText('晴空');
+    const weather = page.locator('hdp-weather-card');
+    await expect(weather).toHaveCSS('position','absolute');
+    await page.evaluate(() => {
+      const app = (window as any).__APP__;
+      app.hass = {...app.hass,states:{...app.hass.states,
+        'weather.chosen':{state:'rainy',attributes:{temperature:19}},
+        'weather.other':{state:'sunny',attributes:{temperature:23}},
+      }};
+    });
+    await expect(phase).toContainText('阴雨');
+    await expect(weather.locator('.now strong')).toHaveText('19°');
+    await page.setViewportSize({width:390,height:844});
+    await expect(weather).toHaveCSS('position','static');
+    const rect = await weather.boundingBox();
+    const scene = await page.locator('hdp-scene3d-card').boundingBox();
+    expect(rect!.y + rect!.height).toBeLessThanOrEqual(scene!.y);
+  });
+});

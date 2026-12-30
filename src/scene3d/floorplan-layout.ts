@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import { collectVisibleEntities, getConfiguredAreaOrder, getConfiguredHiddenAreas, getDashboardFilters, resolveEntityAreaId } from '../utils/dashboard-model';
 import { getEffectiveHDPConfig } from '../utils/effective-config';
-import { getWeather } from '../utils/home-data';
+import { resolveWeatherId } from '../utils/home-data';
 import { isIndicatorLightEntity } from '../utils/light-filters';
 import { formatTemperatureCelsius, isAmbientTemperatureEntity, normalizeTemperatureToCelsius } from '../utils/temperature';
 import { extractSunSnapshot, lightAttributesToRGB } from './solar-math';
@@ -594,14 +594,17 @@ export function buildScene3DSnapshot(
     minX = 0; minY = 0; maxX = 4; maxY = 3;
   }
 
-  const weather = getWeather(hass, effective?.header?.weather_entity);
+  const weatherId = effective?.header?.weather_scene === false ? ''
+    : resolveWeatherId(hass, effective?.header?.weather_entity ?? config.weather_entity);
+  const condition = hass.states[weatherId]?.state || '';
   const sun = extractSunSnapshot(hass);
   const floors = sortedFloorLevels.map(level => ({ level, name: floorMeta.get(level) || formatFloorLabel(level) }));
 
   return {
     config: sceneCfg,
     sun,
-    weather_condition: weather.has_data ? weather.condition : '',
+    weather_entity: weatherId,
+    weather_condition: ['unavailable', 'unknown'].includes(condition) ? '' : condition,
     floors,
     rooms,
     all_areas: allAreasMeta,

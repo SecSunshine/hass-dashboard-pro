@@ -1,7 +1,6 @@
 import { LitElement, css, html } from 'lit';
-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { Hass, StrategyConfig } from '../../types';
-import { getClimateSummary, getWeather } from '../../utils/home-data';
+import { getClimateSummary } from '../../utils/home-data';
 import { isIndicatorLightEntity } from '../../utils/light-filters';
 import { buildHousePowerUsage } from '../../utils/power-usage';
 import { collectVisibleEntities, getDashboardFilters } from '../../utils/dashboard-model';
@@ -264,6 +263,37 @@ export class HdpWelcomeCard extends LitElement {
           justify-content: space-between;
         }
       }
+
+      :host { height: 100%; container-type: inline-size; }
+      .hero { box-sizing: border-box; display: grid; align-content: center; height: 100%; }
+      @container (max-width: 645px) {
+        .avatar-wrap { display: none; }
+        .hero { padding: 20px; }
+        .clock { font-size: 35px; }
+      }
+      @container (max-width: 510px) {
+        .hero {
+          padding: 17px 16px;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          row-gap: 7px;
+        }
+        .inner, .left { display: contents; }
+        .date-row, .chips { grid-column: 1/3; }
+        .date-row { grid-row: 1; font-size: 11.5px; gap: 7px; }
+        .greeting { grid-row: 2; grid-column: 1; font-size: clamp(20px, 6vw, 25px); overflow-wrap: anywhere; }
+        .right { grid-row: 2; grid-column: 2; width: auto; }
+        .clock { font-size: 26px; }
+        .chips { grid-row: 3; gap: 6px; }
+        .pill { font-size: 11px; padding: 5px 8px; }
+        .hero > * { position: relative; }
+        .hero::before, .hero::after { display: none; }
+      }
+      @container (max-width: 320px) {
+        .pill { font-size: 10px; padding: 5px 6px; }
+        .date-row { font-size: 10.5px; }
+        .clock { font-size: 22px; }
+      }
     `,
   ];
 
@@ -318,8 +348,6 @@ export class HdpWelcomeCard extends LitElement {
       this._avatarFailed = false;
     }
 
-    const weatherEntity = this.config?.hdp_config?.header?.weather_entity || '';
-    const weather = this.hass ? getWeather(this.hass, weatherEntity) : null;
     const climate = this.hass ? getClimateSummary(this.hass, this.config) : null;
     const power = this.hass ? buildHousePowerUsage(this.hass, this.config) : null;
     const lightsOn = this._getActiveLightIds().length;
@@ -343,15 +371,6 @@ export class HdpWelcomeCard extends LitElement {
               ${getGreeting(now)}<span>，${homeName}</span>
             </h1>
             <div class="chips">
-              ${weather?.has_data
-                ? html`
-                    <span class="pill tabular">
-                      <span class="icon-svg" style="width:15px;height:15px;">${unsafeHTML(weather.icon_svg)}</span>
-                      <span>${weather.temp}</span>
-                      <span style="opacity:.82;">${weather.condition_display}</span>
-                    </span>
-                  `
-                : null}
               ${power?.has_data
                 ? html`
                     <span class="pill tabular">

@@ -11,7 +11,7 @@ import {
   getDashboardFilters,
   type DashboardEntity,
 } from '../../utils/dashboard-model';
-import { getFavorites, getPersons } from '../../utils/home-data';
+import { getFavorites, getPersons, resolveWeatherId } from '../../utils/home-data';
 import { getEffectiveStrategyConfig } from '../../utils/effective-config';
 import { getDomainLabel } from '../../utils/i18n';
 import { isIndicatorLightEntity } from '../../utils/light-filters';
@@ -24,6 +24,7 @@ import {
 } from '../utils/card-helpers';
 import './hdp-sidebar';
 import './hdp-welcome-card';
+import './hdp-weather-card';
 import './hdp-status-pills';
 import './hdp-env-card';
 import './hdp-power-card';
@@ -214,7 +215,28 @@ export class HdpV6App extends LitElement {
         gap: var(--hdp-gap, 16px);
       }
 
+      .weather-row {
+        position: relative;
+        display: grid;
+        gap: var(--hdp-gap, 14px);
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .bento .weather-row > .span-12 { grid-column: auto; min-width: 0; }
+      .weather-row > hdp-weather-card { min-width: 0; }
+      .weather-row.floating > hdp-weather-card { order: -1; }
+      @container (width > 920px) {
+        .weather-row.card { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+        .weather-row.floating > hdp-weather-card {
+          position: absolute;
+          left: 16px;
+          bottom: 74px;
+          z-index: 5;
+          width: 190px;
+        }
+      }
+
       .main-inner {
+        container-type: inline-size;
         width: 100%;
         max-width: 1640px;
         margin: 0 auto;
@@ -590,7 +612,7 @@ export class HdpV6App extends LitElement {
   ];
 
   private _boundKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key !== 'Escape') return;
+    if (ev.key !== 'Escape' || ev.composedPath().some(el => el instanceof HTMLDialogElement)) return;
     if (this._studioOpen) {
       this._studioOpen = false;
       ev.stopPropagation();
@@ -969,7 +991,18 @@ export class HdpV6App extends LitElement {
         return true;
       });
 
+    const header = effectiveConfig.hdp_config?.header;
+    const entityId = this.hass && header?.show_weather !== false
+      ? resolveWeatherId(this.hass, header?.weather_entity ?? effectiveConfig.weather_entity) : '';
+    const floating = header?.weather_layout === 'floating' && order.includes('scene_3d');
+    const anchor = floating ? 'scene_3d' : 'welcome';
+    const besideWelcome = order.includes('welcome') && (header?.weather_layout ?? 'card') === 'card';
+    const layout = floating ? 'floating' : besideWelcome ? 'card' : 'compact';
+    const weather = entityId ? html`<hdp-weather-card .hass=${this.hass} .entityId=${entityId}
+      layout=${layout} .motion=${header?.weather_animation !== false}></hdp-weather-card>` : null;
+
     const nodes = [];
+    if (weather && !order.includes(anchor)) nodes.push(html`<div class="span-12">${weather}</div>`);
     for (let i = 0; i < order.length; i++) {
       const id = order[i];
       const next = order[i + 1];
@@ -977,7 +1010,10 @@ export class HdpV6App extends LitElement {
         || (id === 'summary' && next === 'power_usage')
         || (id === 'power_usage' && order[i - 1] === 'summary')
         || (id === 'summary' && order[i - 1] === 'power_usage');
-      nodes.push(this._renderHomeSection(id, isPaired ? 'span-6' : 'span-12', effectiveConfig, mode, areas, favorites, customCards));
+      const section = this._renderHomeSection(id, isPaired ? 'span-6' : 'span-12', effectiveConfig, mode, areas, favorites, customCards);
+      nodes.push(weather && id === anchor
+        ? html`<div class="span-12 weather-row ${layout}">${section}${weather}</div>`
+        : section);
     }
 
     return html`<div class="bento">${nodes}</div>`;

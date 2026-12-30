@@ -115,6 +115,7 @@ export interface Scene3DSnapshot {
     custom_model_url?: string;
   };
   sun: Scene3DSunSnapshot;
+  weather_entity?: string;
   weather_condition: string;
   floors: Array<{ level: number; name: string }>;
   rooms: Scene3DRoomModel[];

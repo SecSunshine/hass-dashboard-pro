@@ -172,7 +172,7 @@ function cloneRooms(rooms: Scene3DRoomModel[]): Scene3DRoomModel[] {
   }));
 }
 
-export function mountScene3D(container: HTMLElement): (() => void) | null {
+export function mountScene3D(container: HTMLElement, fitOverview = false): (() => void) | null {
   if (!container || (container as any).__hdpScene3DMounted) return null;
 
   const payloadNode = container.querySelector('[data-scene3d-payload]');
@@ -202,6 +202,7 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
   if (!canvas || !stage) return null;
 
   const renderer = new Scene3DRenderer(canvas);
+  let overviewScale = 1;
   container.setAttribute('data-s3d-backend', renderer.backend);
 
   const initialPreset = snapshot.config.camera_preset || 'iso';
@@ -672,7 +673,8 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
       activeFloor: inst.activeFloor,
       style: inst.style,
       solar,
-      camera: inst.camera,
+      camera: inst.cameraPreset === 'iso' && overviewScale !== 1
+        ? { ...inst.camera, distance: inst.camera.distance * overviewScale } : inst.camera,
       selectedAreaId: inst.selectedAreaId,
       hoveredAreaId: inst.hoveredAreaId,
       animatedCovers: inst.animatedCovers,
@@ -1215,8 +1217,9 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
         };
         dirty = true;
       }
-    } else if (entityId.startsWith('weather.')) {
-      inst.snapshot.weather_condition = String(stateObj.state || '');
+    } else if (entityId === inst.snapshot.weather_entity) {
+      const condition = String(stateObj.state || '');
+      inst.snapshot.weather_condition = ['unknown', 'unavailable'].includes(condition) ? '' : condition;
       dirty = true;
     } else if (entityId.startsWith('light.')) {
       for (const r of inst.snapshot.rooms) {
@@ -1272,6 +1275,8 @@ export function mountScene3D(container: HTMLElement): (() => void) | null {
     const rect = stage.getBoundingClientRect();
     const w = rect.width || stage.clientWidth || 640;
     const h = rect.height || stage.clientHeight || 360;
+    // Keep the floor plan clear of the HUD without changing the user's zoom on resize.
+    if (fitOverview) overviewScale = clamp(1.6 * h / w, 1.14, 1.9);
     inst.renderer.resize(w, h);
     inst.requestRender();
   };

@@ -66,6 +66,10 @@ export class HdpSettingsSheet extends LitElement {
     _hiddenSections: { state: true },
     _favorites: { state: true },
     _favQuery: { state: true },
+    _showWeather: { state: true },
+    _weatherAnimation: { state: true },
+    _weatherScene: { state: true },
+    _weatherLayout: { state: true },
     _weatherEntity: { state: true },
     _alarmEntity: { state: true },
     _hiddenAreas: { state: true },
@@ -107,6 +111,10 @@ export class HdpSettingsSheet extends LitElement {
   private _hiddenSections: string[] = [];
   private _favorites: string[] = [];
   private _favQuery = '';
+  private _showWeather = true;
+  private _weatherAnimation = true;
+  private _weatherScene = true;
+  private _weatherLayout: 'card' | 'compact' | 'floating' = 'card';
   private _weatherEntity = '';
   private _alarmEntity = '';
   private _hiddenAreas: string[] = [];
@@ -493,7 +501,11 @@ export class HdpSettingsSheet extends LitElement {
       this._sectionOrder = normalizeHomeSectionOrder(cfg.hdp_config?.home?.section_order);
       this._hiddenSections = Array.isArray(cfg.hdp_config?.home?.hidden_sections) ? [...cfg.hdp_config!.home!.hidden_sections!] : [];
       this._favorites = Array.isArray(cfg.hdp_config?.home?.favorite_entities) ? [...cfg.hdp_config!.home!.favorite_entities!] : [];
-      this._weatherEntity = cfg.hdp_config?.header?.weather_entity || '';
+      this._showWeather = cfg.hdp_config?.header?.show_weather !== false;
+      this._weatherAnimation = cfg.hdp_config?.header?.weather_animation !== false;
+      this._weatherScene = cfg.hdp_config?.header?.weather_scene !== false;
+      this._weatherLayout = cfg.hdp_config?.header?.weather_layout || 'card';
+      this._weatherEntity = cfg.hdp_config?.header?.weather_entity ?? cfg.weather_entity ?? '';
       this._alarmEntity = cfg.hdp_config?.header?.alarm_entity || '';
       this._hiddenAreas = getConfiguredHiddenAreas(cfg);
       this._areaOrder = this._buildNormalizedAreaOrder(cfg);
@@ -590,6 +602,14 @@ export class HdpSettingsSheet extends LitElement {
       name: this._homeName || 'Hass Dashboard Pro',
       hdp_config: {
         ...hdp,
+        header: {
+          ...hdp.header,
+          show_weather: this._showWeather,
+          weather_entity: this._weatherEntity,
+          weather_layout: this._weatherLayout,
+          weather_animation: this._weatherAnimation,
+          weather_scene: this._weatherScene,
+        },
         home: {
           ...(hdp.home || { hidden_info_cards: [] }),
           section_order: this._sectionOrder,
@@ -683,6 +703,10 @@ export class HdpSettingsSheet extends LitElement {
         sectionOrder: this._sectionOrder,
         hiddenSections: this._hiddenSections,
         favoriteEntities: this._favorites,
+        showWeather: this._showWeather,
+        weatherAnimation: this._weatherAnimation,
+        weatherScene: this._weatherScene,
+        weatherLayout: this._weatherLayout,
         weatherEntity: this._weatherEntity,
         alarmEntity: this._alarmEntity,
         hiddenPersons: this._hiddenPersons,
@@ -840,13 +864,42 @@ export class HdpSettingsSheet extends LitElement {
 
     return html`
       <div class="group">
-        <div class="group-title">顶栏核心实体绑定</div>
+        <div class="group-title">首页天气与安防</div>
         <label class="field">
           <span>天气实体</span>
-          <select class="select" .value=${this._weatherEntity} @change=${(e: Event) => { this._weatherEntity = (e.target as HTMLSelectElement).value; }}>
+          <select class="select" aria-label="天气实体" @change=${(e: Event) => { this._weatherEntity = (e.target as HTMLSelectElement).value; }}>
             <option value="">自动检测</option>
-            ${weatherIds.map((id) => html`<option value="${id}">${this.hass?.states[id]?.attributes?.friendly_name || id}</option>`)}
+            ${this._weatherEntity && !weatherIds.includes(this._weatherEntity)
+              ? html`<option selected value="${this._weatherEntity}">${this._weatherEntity}（不可用）</option>` : null}
+            ${weatherIds.map((id) => html`<option value="${id}" ?selected=${this._weatherEntity === id}>${this.hass?.states[id]?.attributes?.friendly_name || id}</option>`)}
           </select>
+        </label>
+        <label class="field">
+          <span>天气布局</span>
+          <select class="select" aria-label="天气布局"
+            @change=${(e: Event) => { this._weatherLayout = (e.target as HTMLSelectElement).value as typeof this._weatherLayout; }}>
+            <option value="card" ?selected=${this._weatherLayout === 'card'}>欢迎卡旁 · 小屏自动紧凑</option>
+            <option value="compact" ?selected=${this._weatherLayout === 'compact'}>紧凑横条</option>
+            <option value="floating" ?selected=${this._weatherLayout === 'floating'}>3D 卡片内悬浮 · 小屏移至上方</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>显示首页天气</span>
+          <button type="button" class="switch" role="switch" aria-label="显示首页天气"
+            aria-checked="${this._showWeather}" data-on="${this._showWeather}"
+            @click=${() => { this._showWeather = !this._showWeather; }}></button>
+        </label>
+        <label class="field">
+          <span>天气背景动效</span>
+          <button type="button" class="switch" role="switch" aria-label="天气背景动效"
+            aria-checked="${this._weatherAnimation}" data-on="${this._weatherAnimation}"
+            @click=${() => { this._weatherAnimation = !this._weatherAnimation; }}></button>
+        </label>
+        <label class="field">
+          <span>天气联动 3D 光影</span>
+          <button type="button" class="switch" role="switch" aria-label="天气联动 3D 光影"
+            aria-checked="${this._weatherScene}" data-on="${this._weatherScene}"
+            @click=${() => { this._weatherScene = !this._weatherScene; }}></button>
         </label>
         <label class="field">
           <span>安防 / 门锁实体</span>

@@ -219,6 +219,13 @@ export function computeSolarLighting(opts: {
     phaseLabel = '正午 · 朗朗晴空';
   }
 
+  if (weatherFactor <= 0.58) {
+    const sky = opts.weatherCondition?.includes('snowy') ? '雪天漫射光'
+      : opts.weatherCondition === 'fog' ? '雾中柔光'
+      : opts.weatherCondition === 'cloudy' ? '云层柔光' : '阴雨天光';
+    phaseLabel = phaseLabel.split(' · ')[0] + ' · ' + sky;
+  }
+
   // Sun/moon direct color & ambient hemisphere colors
   const nightSun: [number, number, number] = [0.46, 0.58, 0.88];
   const goldenSun: [number, number, number] = [1.0, 0.68, 0.38];
