@@ -124,6 +124,17 @@ describe('Scene3D solar math & lighting physics', () => {
     expect(clockSun.elevation).toBeGreaterThan(40);
   });
 
+  it('binds the snapshot to one weather entity and respects the independent lighting switch', () => {
+    const hass = createRichHass();
+    hass.states['weather.backup'] = { ...hass.states['weather.home'], entity_id: 'weather.backup', state: 'rainy' };
+    const config = { type: 'custom:hass-dashboard-pro', hdp_config: {
+      header: { weather_entity: 'weather.backup', show_weather: false, weather_scene: true },
+    } } as StrategyConfig;
+    expect(buildScene3DSnapshot(hass, config)).toMatchObject({ weather_entity: 'weather.backup', weather_condition: 'rainy' });
+    config.hdp_config!.header!.weather_scene = false;
+    expect(buildScene3DSnapshot(hass, config)).toMatchObject({ weather_entity: '', weather_condition: '' });
+  });
+
   it('produces distinct solar phases, colors, and weather attenuation across 24 hours', () => {
     const sun = { source: 'sun.sun' as const, azimuth: 180, elevation: 50, state: 'above_horizon' as const };
     const noon = computeSolarLighting({ sun, northAngle: 0, weatherCondition: 'sunny', simulatedHour: 12.5 });
@@ -136,6 +147,7 @@ describe('Scene3D solar math & lighting physics', () => {
     expect(sunset.sunColor[0]).toBeGreaterThan(sunset.sunColor[2]); // warm golden sunset
     expect(night.phase).toBe('night');
     expect(night.beamStrength).toBe(0);
+    expect(rainyNoon.phaseLabel).toContain('阴雨');
     expect(rainyNoon.sunIntensity).toBeLessThan(noon.sunIntensity * 0.6);
 
     // Compass north rotation rotates scene light direction

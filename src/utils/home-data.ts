@@ -396,14 +396,23 @@ export function getWeather(hass: Hass, weatherEntity?: string): WeatherInfo {
   };
 }
 
+// Explicit selections never silently switch to a different location.
+export function resolveWeatherId(hass: Hass, selected?: string): string {
+  if (selected) {
+    return selected.startsWith('weather.') && hass.states[selected] && isRegistryVisible(hass, selected) ? selected : '';
+  }
+  return findWeatherEntity(hass) || '';
+}
+
 function findWeatherEntity(hass: Hass): string | null {
   for (const eid of Object.keys(hass.states)) {
-    if (eid.startsWith('weather.') && isRegistryVisible(hass, eid)) return eid;
+    if (eid.startsWith('weather.') && isRegistryVisible(hass, eid)
+      && !['unknown', 'unavailable'].includes(hass.states[eid].state)) return eid;
   }
   return null;
 }
 
-function formatWeatherCondition(condition: string): string {
+export function formatWeatherCondition(condition: string): string {
   const map: Record<string, string> = {
     'clear-night': '晴夜',
     'cloudy': '多云',
@@ -530,7 +539,7 @@ function getDomainIcon(key: string): string {
   return icons[key] || `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>`;
 }
 
-function getWeatherIcon(condition: string): string {
+export function getWeatherIcon(condition: string): string {
   const c = 'currentColor';
   switch (condition) {
     case 'sunny':

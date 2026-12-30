@@ -63,6 +63,24 @@ v6 highlights:
 - **AI Card Studio & Isolated `<hdp-ai-card>` Engine**: Auto-prioritizes live-state sensors into copy-ready prompts, safely strips `<script>` / `on*=` handlers, supports live declarative bindings (`data-entity`, `data-bar-entity`, `data-ratio-pct`, `data-active-entity`, `data-action`), and embeds native HA Lovelace cards via `<hdp-ha-card-slot>`.
 - **Upgraded Interactive 3D Smart Home**: Multi-floor stacking (`B1/B2/1F/2F+` & `全部`), virtual-space hiding (e.g., server racks), appliance indicator-LED & LCD backlight filtering, `hdp-open-area` room drawer navigation, community search + blueprint underlay tracing, pure-browser room detection, zero-dependency `.glb` 3D model loading, and AI floorplan prompt + `0.1m`-precision JSON import/export.
 
+### v6 home weather
+
+Open **设置 → 首页与收藏 → 首页天气与安防** to pick a visible `weather.*` entity or leave automatic discovery enabled. The default card sits beside the welcome panel and moves below it when the content width is 920 px or less. The `compact` layout uses a full-width strip. The `floating` layout places weather inside the 3D panel on wide screens, above it on narrow screens, and in a compact strip if the scene is hidden.
+
+The card displays Celsius readings. Tap it to see up to 12 upcoming hourly and five daily forecasts, depending on which forecast streams Home Assistant provides. Missing streams leave the current observations available. The card and the 3D lighting switch work independently.
+
+```yaml
+strategy:
+  type: custom:hass-dashboard-pro-v6
+  hdp_config:
+    header:
+      show_weather: true
+      weather_entity: ""  # automatic, or e.g. weather.home
+      weather_layout: card  # card, compact, floating
+      weather_animation: true
+      weather_scene: true
+```
+
 ## Key Features
 
 - **Monolithic Shadow-DOM Shell & Deduplicated CSS**: Home, Floor-grouped Areas, All Devices, Blueprint Pages, and Settings switch instantaneously inside one layout card with shared styles lifted and deduplicated once at the shell root.

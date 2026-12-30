@@ -1,5 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import type { Hass, StrategyConfig } from '../../types';
+import { resolveWeatherId } from '../../utils/home-data';
 import { buildScene3DSnapshot } from '../../scene3d/floorplan-layout';
 import { mountScene3D, notifyScene3DState } from '../../scene3d/controller';
 import { computeSolarLighting, formatHourToClock } from '../../scene3d/solar-math';
@@ -408,6 +409,8 @@ export class HdpScene3dCard extends LitElement {
     const cfg = this.config;
     return JSON.stringify([
       cfg?.hdp_config?.home?.scene_3d || null,
+      this.hass && cfg?.hdp_config?.header?.weather_scene !== false
+        ? resolveWeatherId(this.hass, cfg?.hdp_config?.header?.weather_entity ?? cfg?.weather_entity) : '',
       cfg?.hdp_config?.devices?.hide_indicator_lights !== false,
       this.hass && shouldShowSettings(this.hass, cfg || { type: 'custom:hass-dashboard-pro' }),
     ]);
@@ -477,7 +480,7 @@ export class HdpScene3dCard extends LitElement {
       stage.style.background = `linear-gradient(180deg, ${top} 0%, ${bot} 100%)`;
     }
 
-    this._disposeScene = mountScene3D(container);
+    this._disposeScene = mountScene3D(container, true);
     this._mountedOnce = Boolean(this._disposeScene);
     this._lastStatesRef = this.hass.states;
     this._lastSceneCfgKey = this._sceneConfigKey();

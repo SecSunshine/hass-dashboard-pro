@@ -223,13 +223,13 @@ export interface HomeSectionDef {
 }
 
 export const V6_HOME_SECTIONS: HomeSectionDef[] = [
-  { id: 'welcome', label: '欢迎看板', description: '实时问候、时钟、天气与一键关灯' },
+  { id: 'welcome', label: '欢迎看板', description: '实时问候、时钟与一键关灯' },
   { id: 'people', label: '人员动态', description: '显示家庭成员在家/离开状态胶囊' },
   { id: 'status_badges', label: '状态胶囊', description: '灯光、开关、窗帘、空调等快捷抽屉入口' },
+  { id: 'scene_3d', label: '3D 光影家居', description: 'WebGL2 实时太阳光影与户型交互' },
   { id: 'environment', label: '家居环境', description: '室内温湿度均值、安防与自动化概览' },
   { id: 'power_usage', label: '全屋功率', description: '按区域统计实时功率排行' },
   { id: 'summary', label: '系统概览', description: '实体、设备、区域、运行中与待更新规模' },
-  { id: 'scene_3d', label: '3D 光影家居', description: 'WebGL2 实时太阳光影与户型交互' },
   { id: 'favorites', label: '常用设备', description: '首页置顶收藏的快捷直控设备' },
   { id: 'custom_ai', label: '自定义与 AI 卡片', description: 'AI HTML 卡片与第三方 Lovelace 卡片' },
 ];
@@ -274,6 +274,10 @@ export interface HdpSettingsPatch {
   hiddenSections?: string[];
   favoriteEntities?: string[];
   weatherEntity?: string;
+  showWeather?: boolean;
+  weatherLayout?: 'card' | 'compact' | 'floating';
+  weatherAnimation?: boolean;
+  weatherScene?: boolean;
   alarmEntity?: string;
   hiddenPersons?: string[];
   hiddenAreas?: string[];
@@ -348,6 +352,10 @@ export async function saveHdpSettings(
     if (Array.isArray(patch.hiddenSections)) hdp.home.hidden_sections = Array.from(new Set(patch.hiddenSections));
     if (Array.isArray(patch.favoriteEntities)) hdp.home.favorite_entities = Array.from(new Set(patch.favoriteEntities));
 
+    if (typeof patch.showWeather === 'boolean') hdp.header.show_weather = patch.showWeather;
+    if (patch.weatherLayout) hdp.header.weather_layout = patch.weatherLayout;
+    if (typeof patch.weatherAnimation === 'boolean') hdp.header.weather_animation = patch.weatherAnimation;
+    if (typeof patch.weatherScene === 'boolean') hdp.header.weather_scene = patch.weatherScene;
     if (typeof patch.weatherEntity === 'string') hdp.header.weather_entity = patch.weatherEntity;
     if (typeof patch.alarmEntity === 'string') hdp.header.alarm_entity = patch.alarmEntity;
 

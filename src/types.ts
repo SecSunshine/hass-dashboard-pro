@@ -418,6 +418,9 @@ export interface HDPConfig {
     show_weather: boolean;
     show_notifications: boolean;
     weather_entity: string;
+    weather_layout?: 'card' | 'compact' | 'floating';
+    weather_animation?: boolean;
+    weather_scene?: boolean;
     alarm_entity: string;
   };
   people: {
