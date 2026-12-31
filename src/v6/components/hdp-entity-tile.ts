@@ -1,4 +1,8 @@
 import { LitElement, css, html } from 'lit';
+import { renderDeviceControls } from './device-controls';
+import { guard } from 'lit/directives/guard.js';
+import { resolveEntityAreaId } from '../../utils/dashboard-model';
+import { bindDeviceTemplate, compileDeviceTemplate, deviceTemplateFor, type DeviceTemplates } from '../utils/device-template';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { Hass } from '../../types';
 import { isEntityOn, isUnavailableState } from '../../utils/area-entities';
@@ -36,6 +40,7 @@ export class HdpEntityTile extends LitElement {
     hass: { attribute: false },
     entityId: { type: String },
     areaName: { type: String },
+    templates: { attribute: false },
     _dragBrightness: { state: true },
     _dragKelvin: { state: true },
     _dragPosition: { state: true },
@@ -48,6 +53,7 @@ export class HdpEntityTile extends LitElement {
   hass?: Hass;
   entityId = '';
   areaName = '';
+  templates?: DeviceTemplates;
 
   private _dragBrightness: number | null = null;
   private _dragKelvin: number | null = null;
@@ -75,7 +81,28 @@ export class HdpEntityTile extends LitElement {
     this._expiryTimer = setTimeout(() => this._resetSensitive(), ms);
   }
 
-  override willUpdate(): void {
+  private _tick?: ReturnType<typeof setInterval>;
+  private _controlError = '';
+
+  private _updateCountdown() {
+    const st = this.hass?.states[this.entityId];
+    const active = this.isConnected && this.entityId.startsWith('timer.') && st?.state === 'active'
+      && Date.parse(String(st.attributes.finishes_at)) > Date.now();
+    if (active && !this._tick) this._tick = setInterval(() => this.requestUpdate(), 1000);
+    if (!active && this._tick) {
+      clearInterval(this._tick);
+      this._tick = undefined;
+    }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this._updateCountdown();
+  }
+
+  override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    this._updateCountdown();
+    if (changed.has('entityId')) this._controlError = '';
     if (!this._sensitiveEntity) return;
     const state = this.hass?.states[this.entityId]?.state;
     if (this._sensitiveEntity !== this.entityId || !state || state === 'unavailable'
@@ -86,6 +113,8 @@ export class HdpEntityTile extends LitElement {
 
   override disconnectedCallback(): void {
     this._resetSensitive();
+    clearInterval(this._tick);
+    this._tick = undefined;
     super.disconnectedCallback();
   }
 
@@ -166,6 +195,13 @@ export class HdpEntityTile extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 2px;
+      }
+
+      .template-info {
+        overflow-wrap: anywhere;
+        overflow: hidden;
+        font-size: 13px;
+        color: var(--hdp-text);
       }
 
       .name {
@@ -516,7 +552,21 @@ export class HdpEntityTile extends LitElement {
     const st = this.hass.states[this.entityId];
     if (!st) return null;
 
-    const domain = this.entityId.split('.')[0];
+    const id = this.entityId;
+    const domain = id.split('.')[0];
+    const send = async (service: string, data?: Record<string, unknown>) => {
+      const h = this.hass as HassWithServices;
+      const current = h?.states[id];
+      if (this.entityId !== id || !current || isUnavailableState(current.state)) return;
+      try {
+        if (!h.callService) throw new Error();
+        await h.callService(domain, service, { ...data, entity_id: id });
+        if (this.entityId === id) this._controlError = '';
+      } catch {
+        if (this.entityId === id) this._controlError = '操作失败，请检查设备连接或权限';
+      }
+      this.requestUpdate();
+    };
     const attrs = st.attributes || {};
     const name = String(attrs.friendly_name || this.entityId);
     const unavailable = isUnavailableState(st.state);
@@ -524,11 +574,16 @@ export class HdpEntityTile extends LitElement {
     const accent = getDomainAccentColor(domain);
 
     const unit = typeof attrs.unit_of_measurement === 'string' ? attrs.unit_of_measurement : '';
-    const stateLabel = unavailable
+    const secret = (domain === 'text' || domain === 'input_text') && attrs.mode === 'password';
+    const stateLabel = secret ? '••••' : unavailable
       ? '不可用'
       : unit
         ? `${st.state} ${unit}`
         : getStateLabelZh(st.state, domain);
+
+    const source = deviceTemplateFor(this.templates, domain, attrs.device_class);
+    const design = source && !secret ? compileDeviceTemplate(source).content : undefined;
+    const area = design ? this.hass.areas?.[resolveEntityAreaId(this.hass, this.entityId) || '']?.name || '未分区' : '';
 
     const supportedModes = Array.isArray(attrs.supported_color_modes) ? attrs.supported_color_modes.map(String) : [];
     const supportsBrightness = domain === 'light' && (
@@ -586,12 +641,23 @@ export class HdpEntityTile extends LitElement {
           >
             <span class="icon-svg" style="width:19px;height:19px;">${unsafeHTML(getEntityIconSVG(domain, active))}</span>
           </button>
-          <div class="info">
-            <span class="name" title="${name}">${name}</span>
-            <span class="meta">${this.areaName || getDomainLabel(domain, domain)}</span>
-          </div>
-          <span class="state-pill tabular">${stateLabel}</span>
+          ${design ? html`
+            <div class="info template-info">
+              ${guard([design, st, area, this.entityId], () => bindDeviceTemplate(design, st, {
+                name, state: stateLabel, raw_state: st.state, unit, area, entity_id: this.entityId,
+              }))}
+            </div>
+          ` : html`
+            <div class="info">
+              <span class="name" title="${name}">${name}</span>
+              <span class="meta">${this.areaName || getDomainLabel(domain, domain)}</span>
+            </div>
+            <span class="state-pill tabular">${stateLabel}</span>
+          `}
         </div>
+
+        ${!unavailable ? renderDeviceControls(domain, st, send) : null}
+        ${this._controlError ? html`<span role="alert">${this._controlError}</span>` : null}
 
         ${supportsBrightness && !unavailable
           ? html`

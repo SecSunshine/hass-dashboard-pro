@@ -815,6 +815,13 @@ test.describe('v6 home weather', () => {
     });
     await expect(weather).toBeVisible();
     expect((await position()).beside).toBe(true);
+    // Only the two cards should paint surfaces. The gap must show the dashboard.
+    const row = page.locator('.weather-row');
+    await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(row).toHaveCSS('background-image', 'none');
+    await expect(row).toHaveCSS('border-width', '0px');
+    await expect(row).toHaveCSS('box-shadow', 'none');
+    await expect(row).toHaveCSS('backdrop-filter', 'none');
     await page.locator('hdp-sidebar .nav-item').filter({hasText:'设置'}).click();
     const settings = page.locator('hdp-settings-sheet');
     await settings.locator('[data-tab="home"]').click();
@@ -876,4 +883,298 @@ test.describe('v6 home weather', () => {
     const scene = await page.locator('hdp-scene3d-card').boundingBox();
     expect(rect!.y + rect!.height).toBeLessThanOrEqual(scene!.y);
   });
+});
+
+test('shared device templates follow each room, preserve controls and reset by type', async ({page}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await mountV6(page);
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const copy = 'light.living_main';
+    const other = 'light.rack';
+    app.hass = { ...app.hass,
+      entities: { ...app.hass.entities, [other]: { ...app.hass.entities[copy], entity_id: other, area_id: 'rack' } },
+      states: { ...app.hass.states, [other]: { ...app.hass.states[copy], entity_id: other,
+        attributes: { friendly_name: '机柜灯', brightness: 42 } } },
+    };
+    app.config = { ...app.config, hdp_config: { ...app.config.hdp_config,
+      home: { ...app.config.hdp_config.home, favorite_entities: [copy] },
+    } };
+  });
+  const nav = page.locator('hdp-sidebar .nav-item');
+  const sheet = page.locator('hdp-settings-sheet');
+  const types = sheet.getByLabel('卡片设备类型');
+  const editor = sheet.getByLabel('设备卡片模板', { exact: true });
+  const open = async () => {
+    await nav.filter({ hasText: '设置' }).click();
+    await sheet.locator('[data-tab="devices"]').click();
+    await types.selectOption('light');
+  };
+  const save = sheet.getByRole('button', { name: '保存并应用' });
+  await open();
+  await sheet.getByRole('button', { name: '使用示例' }).click();
+  await expect(sheet.locator('.template-info')).toContainText('客厅主灯');
+  await editor.fill('<b onclick="alert(1)">{{name}}</b>');
+  await save.click();
+  await expect(sheet).toContainText('请先修正');
+  await editor.fill('<strong>{{area}} / {{name}}</strong><small>亮度 {{attr.brightness}}</small>');
+  await sheet.getByLabel('预览设备').selectOption('light.rack');
+  await expect(sheet.locator('.template-info')).toContainText('机柜 / 机柜灯');
+  await types.selectOption('sensor');
+  await editor.fill('<b>读数 {{state}}</b>');
+  await types.selectOption('sensor.temperature');
+  await editor.fill('<b>温度 {{state}}</b>');
+  await save.click();
+  const tiles = page.locator('main .template-info');
+  await expect(tiles).toContainText('客厅 / 客厅主灯');
+  await page.locator('hdp-status-pills .pill').filter({hasText:'灯光'}).click();
+  await expect(page.locator('.drawer-scroll .template-info')).toHaveCount(2);
+  await page.locator('.icon-close').click();
+  await nav.filter({ hasText: '客厅' }).click();
+  await expect(tiles.filter({hasText:'客厅主灯'})).toContainText('亮度 128');
+  await expect(tiles.filter({hasText:'温度 22.5'})).toHaveCount(1);
+  await expect(tiles.filter({hasText:'读数 48'})).toHaveCount(1);
+  await nav.filter({ hasText: '机柜' }).click();
+  await expect(tiles.filter({hasText:'机柜灯'})).toContainText('亮度 42');
+  await page.locator('main .icon-btn[aria-label="切换 机柜灯"]').click();
+  expect(await page.evaluate(() => (window as any).__CALLS__)).toEqual([
+    { domain: 'light', service: 'toggle', data: { entity_id: 'light.rack' } },
+  ]);
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const id = 'light.rack';
+    app.hass = { ...app.hass, states: { ...app.hass.states, [id]: { ...app.hass.states[id],
+      attributes: { friendly_name: '<img src=x>', brightness: 0 } } } };
+  });
+  await expect(tiles.filter({hasText:'<img src=x>'})).toContainText('亮度 0');
+  await expect(tiles.locator('img')).toHaveCount(0);
+  await nav.filter({hasText:'设备'}).first().click();
+  await expect(tiles.filter({hasText:'亮度'})).toHaveCount(2);
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const id = 'light.new';
+    app.hass = { ...app.hass,
+      entities: { ...app.hass.entities, [id]: { ...app.hass.entities['light.rack'], entity_id: id } },
+      states: { ...app.hass.states, [id]: { ...app.hass.states['light.rack'], entity_id: id,
+        attributes: { friendly_name: '新增灯' } } },
+    };
+  });
+  await expect(tiles.filter({hasText:'机柜 / 新增灯'})).toContainText('亮度 —');
+  await open();
+  await sheet.getByRole('button', {name:'恢复默认',exact:true}).click();
+  await save.click();
+  await expect(tiles.filter({hasText:'亮度'})).toHaveCount(0);
+  await expect(tiles.filter({hasText:'温度 22.5'})).toHaveCount(1);
+});
+
+test('v5 slots hide and sort before paging and render live per-entity YAML', async ({page}) => {
+  await mountV6(page);
+  await replaceEntities(page, Array.from({length: 67}, (_, i) => ['light.lamp_' + i, 'on']));
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const card = (html: string, order = 0) => ({
+      order, yaml: 'type: custom:html-pro-card\ncontent: |\n  <b class="marker">' + html + '</b>',
+    });
+    app.config = {...app.config, hdp_config: {...app.config.hdp_config,
+      header: {show_time: false},
+      cards: { slots: {
+        'home.custom.last': card('last', 20),
+        'home.custom.off': {...card('hidden'), enabled: false},
+        'home.custom.first': card('first', 2),
+        'entity.light.lamp_0': { enabled: false },
+        'entity.light.lamp_66': card('$entity$ / $state$ / $area$', -2),
+        'entity.light.lamp_65': {order: -1},
+      }},
+    }};
+  });
+  await expect(page.locator('main .marker')).toHaveText(['first', 'last']);
+  await expect(page.locator('hdp-welcome-card .clock')).toHaveCount(0);
+  for (const label of ['客厅', '设备']) {
+    await page.locator('hdp-sidebar .nav-item').filter({hasText: label}).first().click();
+    const grid = page.locator('main .tile-grid');
+    await expect(grid.locator('.marker')).toHaveText('light.lamp_66 / on / 客厅');
+    const tiles = grid.locator('hdp-entity-tile');
+    await expect(tiles).toHaveCount(label === '客厅' ? 59 : 47);
+    await expect(tiles.first()).toHaveJSProperty('entityId', 'light.lamp_65');
+    await page.locator('main .load-more').click();
+    await expect(tiles).toHaveCount(65);
+    expect(await tiles.evaluateAll(els => els.some((el: any) => el.entityId === 'light.lamp_0'))).toBe(false);
+  }
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const id = 'light.lamp_66';
+    app.hass = {...app.hass, states: {...app.hass.states, [id]: {...app.hass.states[id], state:'off'}}};
+  });
+  await expect(page.locator('main .marker')).toHaveText('light.lamp_66 / off / 客厅');
+});
+
+test('v5 controls send scoped HA services and suppress unavailable controls', async ({page}) => {
+  await mountV6(page);
+  await replaceEntities(page, [
+    ['humidifier.h','on'], ['valve.v','open'], ['timer.t','active'], ['counter.c','1'],
+    ['input_text.s','old'], ['input_datetime.d','12:00:00'], ['water_heater.w','on'],
+    ['light.l','on'], ['fan.f','on'], ['counter.offline','unavailable'],
+  ]);
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const states = {...app.hass.states};
+    const extra = {
+      'humidifier.h': {humidity:40}, 'valve.v': {current_position:10, supported_features:15},
+      'water_heater.w': {temperature:48, max_temp:48.5}, 'input_datetime.d': {has_time:true, has_date:false},
+      'light.l': {effect_list:['pulse','off']}, 'fan.f': {preset_modes:['eco','sleep']},
+    };
+    for (const [id, attrs] of Object.entries(extra)) {
+      states[id] = {...states[id], attributes:{...states[id].attributes, ...attrs}};
+    }
+    app.hass = {...app.hass, states};
+  });
+  await page.locator('hdp-sidebar .nav-item').filter({hasText:'设备'}).first().click();
+  const main = page.locator('main');
+  await expect(main.getByRole('button',{name:'加一'})).toHaveCount(1);
+  await main.getByRole('button',{name:'加一'}).click();
+  await main.getByRole('button',{name:'暂停',exact:true}).click();
+  await main.getByLabel('升高水温').click();
+  for (const [label, value] of [['目标湿度','55'], ['阀门开度','30'], ['input_text.s 文本','ok'], ['input_datetime.d 日期时间','18:30']]) {
+    const input = main.getByLabel(label, {exact:true});
+    await input.evaluate((el:HTMLInputElement, v) => {
+      el.value = v;
+      el.dispatchEvent(new Event('change', { bubbles:true }));
+    }, value);
+  }
+  await main.getByLabel('灯光效果').selectOption('pulse');
+  await main.getByLabel('风扇预设').selectOption('sleep');
+  const calls = await page.evaluate(() => (window as any).__CALLS__);
+  expect(calls.map((c:any) => [c.domain, c.service, c.data])).toEqual([
+    ['counter','increment',{entity_id:'counter.c'}],
+    ['timer','pause',{entity_id:'timer.t'}],
+    ['water_heater','set_temperature',{entity_id:'water_heater.w',temperature:48.5}],
+    ['humidifier','set_humidity',{entity_id:'humidifier.h',humidity:55}],
+    ['valve','set_valve_position',{entity_id:'valve.v',position:30}],
+    ['input_text','set_value',{entity_id:'input_text.s',value:'ok'}],
+    ['input_datetime','set_datetime',{entity_id:'input_datetime.d',time:'18:30:00'}],
+    ['light','turn_on',{entity_id:'light.l',effect:'pulse'}],
+    ['fan','set_preset_mode',{entity_id:'fan.f',preset_mode:'sleep'}],
+  ]);
+});
+
+test('v5 offline recovery retains drafts beyond five minutes and retries on reconnect', async ({page}) => {
+  await mountV6(page);
+  await page.evaluate(() => {
+    history.replaceState({}, '', '/hdp-test/home');
+    const w = window as any;
+    const app = w.__APP__;
+    w.writes = [];
+    app.hass = {...app.hass, callWS: async (msg:any) => {
+      if (!w.online) throw Error('offline');
+      if (msg.type === 'lovelace/config/save') { w.writes.push(msg); return {}; }
+      return {strategy: {...app.config, hdp_config:{...app.config.hdp_config,
+        cards: {slots:{'home.custom.remote': {title:'Remote'}}}}}, title:'Unrelated'};
+    }};
+  });
+  await page.locator('hdp-sidebar .nav-item').filter({hasText:'设置'}).click();
+  const sheet = page.locator('hdp-settings-sheet');
+  await sheet.getByLabel('首页名称').fill('离线草稿');
+  await sheet.getByRole('button',{name:'保存并应用'}).click();
+  await expect(page.getByRole('button',{name:'立即重试'})).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as any;
+    const originalNow = Date.now.bind(Date);
+    Date.now = () => originalNow() + 301_000;
+    const prev = w.__APP__;
+    const next = w.__APP__ = document.createElement('hdp-v6-app');
+    next.config = prev.config;
+    next.hass = prev.hass;
+    prev.replaceWith(next);
+  });
+  await expect(page.locator('hdp-welcome-card')).toContainText('离线草稿');
+  await expect(page.getByRole('button',{name:'立即重试'})).toBeEnabled();
+  await page.evaluate(() => { (window as any).online = true; window.dispatchEvent(new Event('online')); });
+  await expect(page.getByRole('button',{name:'立即重试'})).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).writes)).toMatchObject([{
+    url_path:'hdp-test', config:{title:'Unrelated', strategy:{hdp_config:{
+      dashboard:{name:'离线草稿'}, cards:{slots:{'home.custom.remote':{title:'Remote'}}},
+    }}},
+  }]);
+});
+
+test('v5 freeform keeps separate viewports, drag edits, undo and cancel', async ({page}) => {
+  await page.setViewportSize({width:1440,height:960});
+  await mountV6(page);
+  await page.evaluate(() => {
+    const app = (window as any).__APP__;
+    const slots = app.config.hdp_config.cards.slots;
+    app.config = {...app.config, hdp_config:{...app.config.hdp_config, cards:{
+      layout:{mode:'freeform',canvas_width:900,tablet_canvas_width:600},slots:{...slots,
+        'home.welcome':{freeform:{
+          desktop:{x:12,y:0,width:600,height:240}, tablet:{x:10,y:0,width:450,height:250},
+        }},
+      },
+    }}};
+  });
+  const panel = page.locator('.layout-free [data-key="home.welcome"]');
+  await expect(panel).toHaveCSS('width','600px');
+  const button = (name:string) => page.getByRole('button',{name,exact:true});
+  await button('编辑首页布局').click();
+  const handle = button('移动 home.welcome');
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x+12,box.y+10);
+  await page.mouse.down();
+  await page.mouse.move(box.x+72,box.y+10,{steps:4});
+  await page.mouse.up();
+  await expect(panel).toHaveCSS('left','72px');
+  await button('撤销').click();
+  await expect(panel).toHaveCSS('left','12px');
+  await button('重做').click();
+  await button('调整大小 home.welcome').press('ArrowRight');
+  await button('保存布局').click();
+  await expect(panel).toHaveCSS('left','72px');
+  await expect(panel).toHaveCSS('width','612px');
+  await page.setViewportSize({width:960,height:900});
+  await expect(panel).toHaveCSS('width','450px');
+  await button('编辑首页布局').click();
+  await handle.press('ArrowRight');
+  await button('取消').click();
+  await expect(panel).toHaveCSS('left','10px');
+  await page.setViewportSize({width:390,height:840});
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('hdp-welcome-card')).toBeVisible();
+  await expect(button('编辑首页布局')).toHaveCount(0);
+});
+
+test('v5 single device editor previews and saves YAML into the area view', async ({page}) => {
+  await mountV6(page);
+  await page.locator('hdp-sidebar .nav-item').filter({hasText:'设置'}).click();
+  const sheet = page.locator('hdp-settings-sheet');
+  await sheet.locator('[data-tab="devices"]').click();
+  await sheet.getByLabel('卡片设备类型').selectOption('light');
+  await sheet.locator('summary').filter({hasText:'仅设置当前设备'}).click();
+  await sheet.getByLabel('单台设备 YAML').fill('type: custom:html-pro-card\ncontent: |\n  <b class="override">$name$ / $entity$</b>');
+  await expect(sheet.locator('.override')).toContainText('客厅主灯 / light.living_main');
+  await sheet.getByLabel('同类设备排序').fill('-10');
+  await sheet.getByRole('button',{name:'保存并应用'}).click();
+  await page.locator('hdp-sidebar .nav-item').filter({hasText:'客厅'}).first().click();
+  await expect(page.locator('main .override')).toContainText('客厅主灯 / light.living_main');
+});
+
+test('v5 area layout can be initialized from the grid, saved, reopened and reset', async ({page}) => {
+  await page.setViewportSize({width:1440,height:960});
+  await mountV6(page);
+  const room = page.locator('hdp-sidebar .nav-item').filter({hasText:'客厅'}).first();
+  await room.click();
+  const button = (name:string) => page.getByRole('button',{name,exact:true});
+  const panel = page.locator('.layout-free [data-key="area.living.domain.light"]');
+  await button('编辑区域布局').click();
+  await expect(panel).toBeVisible();
+  const initial = (await panel.boundingBox())!.width;
+  await button('调整大小 area.living.domain.light').press('ArrowLeft');
+  await button('保存布局').click();
+  await expect(panel).toHaveCSS('width',Math.round(initial-12)+'px');
+  await button('← 首页').click();
+  await expect(page.locator('.layout-free')).toHaveCount(0);
+  await room.click();
+  await expect(panel).toHaveCSS('width',Math.round(initial-12)+'px');
+  await button('编辑区域布局').click();
+  await button('恢复网格').click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('main hdp-entity-tile').filter({hasText:'客厅主灯'})).toBeVisible();
 });

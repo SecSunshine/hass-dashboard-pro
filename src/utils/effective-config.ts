@@ -32,6 +32,10 @@ function mergeAuthoritativeLocalConfig(
   if (localConfig.home && typeof localConfig.home === 'object' && !Array.isArray(localConfig.home)) {
     merged.home = { ...(localConfig.home as any) };
   }
+  // A reset removes a key. Deep merging would revive the previous template.
+  if (merged.devices && localConfig.devices?.card_templates) {
+    merged.devices.card_templates = { ...localConfig.devices.card_templates };
+  }
   if (strategyConfig.permissions) merged.permissions = strategyConfig.permissions;
   return merged;
 }

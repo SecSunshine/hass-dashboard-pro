@@ -434,6 +434,8 @@ export interface HDPConfig {
   devices: {
     hidden_domains: string[];
     hidden_device_types: string[];
+    /** Native v6 tile designs keyed by domain or domain.device_class. */
+    card_templates?: Record<string, string>;
     hidden_keywords: string[];
     visible_keywords: string[];
     /** Hide appliance indicator LEDs & LCD backlights from Home light pills, drawer, and 3D scene. */

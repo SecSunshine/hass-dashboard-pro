@@ -1,4 +1,7 @@
 import { canEditDashboard, shouldShowSettings } from '../../utils/permissions';
+import { getCardSlot, renderCustomSlotHTML } from '../../utils/card-slots';
+import { areaSlot, deviceList, ordered, orderTiles, tileSlot } from '../utils/legacy-slots';
+import { resolveEntityAreaId } from '../../utils/dashboard-model';
 import { repeat } from 'lit/directives/repeat.js';
 import { LitElement, css, html } from 'lit';
 import type { AreaSummary, Hass, StrategyConfig } from '../../types';
@@ -37,7 +40,8 @@ import './hdp-ha-card-slot';
 import './hdp-blueprints-view';
 import './hdp-settings-sheet';
 import type { AiStudioInitialCard } from './hdp-ai-studio';
-import { normalizeHomeSectionOrder, saveScene3DConfig, type AiCardSpanMode } from '../utils/persistence';
+import { canvasStyles, type Panel } from './hdp-layout-canvas';
+import { saveLayout, type LayoutEdit, pendingStatus, restorePending, retryPending, syncScope, normalizeHomeSectionOrder, saveScene3DConfig, type AiCardSpanMode } from '../utils/persistence';
 
 const AREA_BATCH = 60;
 const DRAWER_BATCH = 120;
@@ -114,6 +118,7 @@ export class HdpV6App extends LitElement {
 
   static styles = [
     hdpSharedStyles,
+    canvasStyles,
     css`
       :host {
         display: block;
@@ -223,10 +228,10 @@ export class HdpV6App extends LitElement {
       }
       .bento .weather-row > .span-12 { grid-column: auto; min-width: 0; }
       .weather-row > hdp-weather-card { min-width: 0; }
-      .weather-row.floating > hdp-weather-card { order: -1; }
+      .weather-row[data-layout="floating"] > hdp-weather-card { order: -1; }
       @container (width > 920px) {
-        .weather-row.card { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-        .weather-row.floating > hdp-weather-card {
+        .weather-row[data-layout="card"] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+        .weather-row[data-layout="floating"] > hdp-weather-card {
           position: absolute;
           left: 16px;
           bottom: 74px;
@@ -671,14 +676,54 @@ export class HdpV6App extends LitElement {
     } catch { /* ignore */ }
   }
 
+  private _scope = '';
+  private _syncing = false;
+  private _hadConnection = false;
+  private _retryTimer?: ReturnType<typeof setTimeout>;
+  private _retryDelay = 5000;
+
+  override updated(): void {
+    if (!pendingStatus(this.hass) || !this.isConnected) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = undefined;
+      this._retryDelay = 5000;
+    } else if (!this._retryTimer && !this._syncing && this._hadConnection) {
+      this._retryTimer = setTimeout(() => {
+        this._retryTimer = undefined;
+        this._retryDelay = Math.min(120000, this._retryDelay * 2);
+        void this._retryDraft();
+      }, this._retryDelay);
+    }
+  }
+
+  private _retryDraft = async () => {
+    const scope = this._scope;
+    if (!this.isConnected || !this.config || !this.hass || this._syncing || !pendingStatus(this.hass)) return;
+    this._syncing = true;
+    this.requestUpdate();
+    try {
+      if (await retryPending(this.hass, this.config) && scope === this._scope) {
+        this._configOverride = restorePending(this.hass, this.config);
+      }
+    } finally {
+      this._syncing = false;
+      this.requestUpdate();
+    }
+  };
+
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener('online', this._retryDraft);
+    if (this.hasUpdated) void this._retryDraft();
     window.addEventListener('keydown', this._boundKeyDown);
     document.addEventListener('fullscreenchange', this._boundFullscreenChange);
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    clearTimeout(this._retryTimer);
+    this._retryTimer = undefined;
+    window.removeEventListener('online', this._retryDraft);
     window.removeEventListener('keydown', this._boundKeyDown);
     document.removeEventListener('fullscreenchange', this._boundFullscreenChange);
   }
@@ -693,7 +738,7 @@ export class HdpV6App extends LitElement {
 
   private _getEffectiveConfig(): StrategyConfig {
     const base = this._configOverride || this.config || { type: 'custom:hass-dashboard-pro' };
-    return getEffectiveStrategyConfig(base);
+    return this._configOverride || getEffectiveStrategyConfig(base);
   }
 
   private _canEdit(): boolean {
@@ -705,7 +750,24 @@ export class HdpV6App extends LitElement {
   }
 
   override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    if (changed.has('config')) this._configOverride = null;
+    const scope = syncScope(this.hass);
+    const connected = !!(this.hass as { callWS?: unknown } | undefined)?.callWS
+      && (this.hass as { connected?: boolean } | undefined)?.connected !== false;
+    if (changed.has('config') || this._scope !== scope || (connected && !this._hadConnection)) {
+      if (this._scope !== scope) {
+        clearTimeout(this._retryTimer);
+        this._retryTimer = undefined;
+        this._retryDelay = 5000;
+      }
+      this._scope = scope;
+      this._configOverride = null;
+      if (this.config && scope) {
+        const draft = restorePending(this.hass, this.config);
+        if (draft !== this.config) this._configOverride = draft;
+        if (connected && pendingStatus(this.hass)) void this._retryDraft();
+      }
+    }
+    this._hadConnection = connected;
     if (this._settingsOpen && !this._canConfigure()) this._settingsOpen = false;
     if (this._studioOpen && !this._canEdit()) {
       this._studioOpen = false;
@@ -755,6 +817,32 @@ export class HdpV6App extends LitElement {
     }
   }
 
+  private _renderTile(config: StrategyConfig, entity: { entity_id: string; domain: string; name: string }, areaName = '') {
+    const id = entity.entity_id;
+    const slot = tileSlot(config, entity);
+    const state = this.hass?.states[id];
+    if (!state || slot?.enabled === false) return null;
+    if (typeof slot?.yaml === 'string' && state.attributes?.mode !== 'password') {
+      const area = this.hass?.areas?.[resolveEntityAreaId(this.hass!, id) || '']?.name;
+      const override = renderCustomSlotHTML('entity.' + id, slot, {
+        entity: id, name: entity.name, domain: entity.domain, state: state.state, area,
+      });
+      if (override.html) return html`<hdp-ai-card .hass=${this.hass} .htmlContent=${override.html}></hdp-ai-card>`;
+    }
+    return html`<hdp-entity-tile .templates=${config.hdp_config?.devices?.card_templates}
+      .hass=${this.hass} .entityId=${id} .areaName=${areaName}></hdp-entity-tile>`;
+  }
+
+  private _canvas(view: string, panels: Panel[], config: StrategyConfig) {
+    return html`<hdp-layout-canvas .config=${config} .view=${view} .panels=${panels}
+      .editable=${canEditDashboard(this.hass, config)}
+      .saveLayout=${async (edit: LayoutEdit) => {
+        const scope = this._scope;
+        const result = await saveLayout(this.hass, this._getEffectiveConfig(), edit);
+        if (scope === this._scope && this._canEdit()) this._configOverride = result.nextConfig;
+      }}></hdp-layout-canvas>`;
+  }
+
   private _getCustomCards(effectiveConfig: StrategyConfig, prefix = 'home.custom.'): Array<{
     id: string;
     kind: 'ai' | 'ha';
@@ -776,7 +864,7 @@ export class HdpV6App extends LitElement {
     }> = [];
     for (const [id, slot] of Object.entries(slots)) {
       if (!id.startsWith(prefix)) continue;
-      if (!slot || typeof slot !== 'object') continue;
+      if (!slot || typeof slot !== 'object' || slot.enabled === false) continue;
       const yaml = typeof (slot as any).yaml === 'string' ? (slot as any).yaml.trim() : '';
       if (!yaml) continue;
       const parsed = extractHtmlProCardContent(yaml);
@@ -806,7 +894,7 @@ export class HdpV6App extends LitElement {
         });
       }
     }
-    return items;
+    return ordered(items, card => slots[card.id].order, card => card.id);
   }
 
   private _wrapWithCardBg(slotKey: string, effectiveConfig: StrategyConfig, mode: 'dark' | 'light', content: unknown) {
@@ -935,9 +1023,7 @@ export class HdpV6App extends LitElement {
               <span class="hint tabular">${favorites.length} 项</span>
             </div>
             <div class="tile-grid">
-              ${repeat(favorites, (fav) => fav.entity_id, (fav) => html`
-                <hdp-entity-tile .hass=${this.hass} .entityId=${fav.entity_id}></hdp-entity-tile>
-              `)}
+              ${repeat(favorites, (fav) => fav.entity_id, (fav) => this._renderTile(effectiveConfig, fav))}
             </div>
           </div>
         `;
@@ -949,24 +1035,7 @@ export class HdpV6App extends LitElement {
             ${canEditDashboard(this.hass, effectiveConfig) ? html`<button type="button" class="new-ai-btn" @click=${() => this._openStudio({ tab: 'prompt' })}>✦ 新建卡片</button>` : null}
           </div>
           ${customCards.length > 0
-            ? customCards.map((card) => html`
-                <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
-                  ${canEditDashboard(this.hass, effectiveConfig) ? html`<button
-                    type="button"
-                    class="ai-edit-btn"
-                    @click=${() => this._openStudio({
-                      slotId: card.id,
-                      title: card.title,
-                      code: card.kind === 'ai' ? card.html : card.yaml,
-                      spanMode: card.spanMode,
-                      tab: 'edit',
-                    })}
-                  >编辑</button>` : null}
-                  ${card.kind === 'ai'
-                    ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
-                    : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
-                </div>
-              `)
+            ? null
             : html`
                 <div class="span-12 card" style="padding:20px 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
                   <span style="font-size:13px;color:var(--hdp-text-secondary);">支持粘贴 AI 生成的 HTML 卡片，或任意第三方 Lovelace 卡片 YAML（如 mini-graph-card / Bubble-Card）。</span>
@@ -979,20 +1048,38 @@ export class HdpV6App extends LitElement {
     }
   }
 
+  private _customPanel(card: ReturnType<HdpV6App['_getCustomCards']>[number], effectiveConfig: StrategyConfig): Panel {
+    return { key: card.id, content: html`
+      <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
+        ${canEditDashboard(this.hass, effectiveConfig) ? html`<button
+          type="button" class="ai-edit-btn" @click=${() => this._openStudio({
+            slotId: card.id, title: card.title, code: card.kind === 'ai' ? card.html : card.yaml,
+            spanMode: card.spanMode, tab: 'edit',
+          })}>编辑</button>` : null}
+        ${card.kind === 'ai'
+          ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
+          : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
+      </div>
+    ` };
+  }
+
   private _renderHome(effectiveConfig: StrategyConfig, mode: 'dark' | 'light', _visible: DashboardEntity[], areas: AreaSummary[]) {
-    const favorites = this.hass ? getFavorites(this.hass, effectiveConfig) : [];
+    const favorites = orderTiles(effectiveConfig, this.hass ? getFavorites(this.hass, effectiveConfig)
+      .filter(fav => tileSlot(effectiveConfig, fav)?.enabled !== false) : []);
     const customCards = this._getCustomCards(effectiveConfig);
     const hidden = new Set(effectiveConfig.hdp_config?.home?.hidden_sections || []);
-    const order = normalizeHomeSectionOrder(effectiveConfig.hdp_config?.home?.section_order)
+    const sections = normalizeHomeSectionOrder(effectiveConfig.hdp_config?.home?.section_order)
       .filter((id) => {
-        if (hidden.has(id)) return false;
+        if (hidden.has(id) || getCardSlot(effectiveConfig, 'home.' + id)?.enabled === false) return false;
+        if (id === 'scene_3d' && effectiveConfig.hdp_config?.home?.scene_3d?.enabled === false) return false;
         if (id === 'favorites' && favorites.length === 0) return false;
         if (id === 'scene_3d' && areas.length === 0) return false;
         return true;
       });
 
+    const order = ordered(sections, id => getCardSlot(effectiveConfig, 'home.' + id)?.order, id => id);
     const header = effectiveConfig.hdp_config?.header;
-    const entityId = this.hass && header?.show_weather !== false
+    const entityId = this.hass && header?.show_weather !== false && getCardSlot(effectiveConfig, 'home.welcome.weather')?.enabled !== false
       ? resolveWeatherId(this.hass, header?.weather_entity ?? effectiveConfig.weather_entity) : '';
     const floating = header?.weather_layout === 'floating' && order.includes('scene_3d');
     const anchor = floating ? 'scene_3d' : 'welcome';
@@ -1001,8 +1088,8 @@ export class HdpV6App extends LitElement {
     const weather = entityId ? html`<hdp-weather-card .hass=${this.hass} .entityId=${entityId}
       layout=${layout} .motion=${header?.weather_animation !== false}></hdp-weather-card>` : null;
 
-    const nodes = [];
-    if (weather && !order.includes(anchor)) nodes.push(html`<div class="span-12">${weather}</div>`);
+    const nodes: Panel[] = [];
+    if (weather && !order.includes(anchor)) nodes.push({key: 'home.welcome.weather', content:html`<div class="span-12">${weather}</div>`});
     for (let i = 0; i < order.length; i++) {
       const id = order[i];
       const next = order[i + 1];
@@ -1010,13 +1097,19 @@ export class HdpV6App extends LitElement {
         || (id === 'summary' && next === 'power_usage')
         || (id === 'power_usage' && order[i - 1] === 'summary')
         || (id === 'summary' && order[i - 1] === 'power_usage');
-      const section = this._renderHomeSection(id, isPaired ? 'span-6' : 'span-12', effectiveConfig, mode, areas, favorites, customCards);
-      nodes.push(weather && id === anchor
-        ? html`<div class="span-12 weather-row ${layout}">${section}${weather}</div>`
-        : section);
+      const key = 'home.' + id;
+      const slot = getCardSlot(effectiveConfig, key);
+      const override = slot?.yaml && renderCustomSlotHTML(key, slot).html;
+      const section = override
+        ? html`<div class="span-12"><hdp-ai-card .hass=${this.hass} .htmlContent=${override}></hdp-ai-card></div>`
+        : this._renderHomeSection(id, isPaired ? 'span-6' : 'span-12', effectiveConfig, mode, areas, favorites, customCards);
+      if (section != null) nodes.push({key, content: weather && id === anchor
+        ? html`<div class="span-12 weather-row" data-layout=${layout}>${section}${weather}</div>`
+        : section});
+      if (id === 'custom_ai' && !override) nodes.push(...customCards.map(card => this._customPanel(card, effectiveConfig)));
     }
 
-    return html`<div class="bento">${nodes}</div>`;
+    return this._canvas('home', nodes, effectiveConfig);
   }
 
   private _renderAreaView(effectiveConfig: StrategyConfig, visible: DashboardEntity[], areas: AreaSummary[]) {
@@ -1025,7 +1118,9 @@ export class HdpV6App extends LitElement {
     const areaName = summary?.area_name || this.hass?.areas?.[areaId]?.name || areaId;
     const hideIndicators = effectiveConfig.hdp_config?.devices?.hide_indicator_lights !== false;
 
-    const areaEntities = visible.filter((e) => e.area_id === areaId && !(e.domain === 'light' && hideIndicators && isIndicatorLightEntity(e.entity_id, this.hass?.states?.[e.entity_id])));
+    const sectionKey = (domain: string) => areaSlot(effectiveConfig, areaId, domain);
+    const areaEntities = visible.filter((e) => e.area_id === areaId
+      && getCardSlot(effectiveConfig, sectionKey(e.domain))?.enabled !== false && !(e.domain === 'light' && hideIndicators && isIndicatorLightEntity(e.entity_id, this.hass?.states?.[e.entity_id])));
     const onLightIds = areaEntities
       .filter((e) => e.domain === 'light' && e.active)
       .map((e) => e.entity_id);
@@ -1047,14 +1142,42 @@ export class HdpV6App extends LitElement {
       list.push(e);
       byDomain.set(e.domain, list);
     }
-    const sortedDomains = Array.from(byDomain.entries()).sort((a, b) => {
+    const domains = Array.from(byDomain.entries()).sort((a, b) => {
       const ia = priority.indexOf(a[0]);
       const ib = priority.indexOf(b[0]);
       if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       return b[1].length - a[1].length;
     });
 
+    const sortedDomains = ordered(domains, ([domain]) => getCardSlot(effectiveConfig, sectionKey(domain))?.order, ([domain]) => domain);
     const areaCustomCards = this._getCustomCards(effectiveConfig, `area.${areaId}.custom.`);
+
+    const domainPanels = sortedDomains.map(([domain, items]): Panel => {
+        const panelId = `area.${areaId}.domain.${domain}`;
+        const limit = this._areaLimits[domain] ?? AREA_BATCH;
+        const key = sectionKey(domain);
+        const section = getCardSlot(effectiveConfig, key);
+        const override = section?.yaml && renderCustomSlotHTML(key, section, { domain, area: areaName }).html;
+        if (override) return { key: panelId, content: html`<div class="span-12"><hdp-ai-card .hass=${this.hass} .htmlContent=${override}></hdp-ai-card></div>` };
+        items.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+        const page = orderTiles(effectiveConfig, items).slice(0, limit);
+        return { key: panelId, content: html`
+          <div class="span-12 section-block">
+            <div class="section-heading">
+              <h2>${getDomainLabel(domain, domain)}</h2>
+              <span class="hint tabular">${items.filter((e) => e.active).length} 开 / ${items.length}</span>
+            </div>
+            <div class="tile-grid">
+              ${repeat(page, (entity) => entity.entity_id, (entity) => this._renderTile(effectiveConfig, entity))}
+            </div>
+            ${items.length > limit ? html`
+              <button type="button" class="load-more tabular"
+                @click=${() => { this._areaLimits = { ...this._areaLimits, [domain]: limit + AREA_BATCH }; }}>
+                加载更多（${limit} / ${items.length}）
+              </button>` : null}
+          </div>
+        ` };
+    });
 
     return html`
       <section class="card" style="padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
@@ -1102,59 +1225,12 @@ export class HdpV6App extends LitElement {
         </div>
       </div>
 
-      ${areaCustomCards.length > 0
-        ? html`
-            <div class="bento" style="margin-bottom:16px;">
-              ${areaCustomCards.map((card) => html`
-                <div class="${card.wide ? 'span-12' : 'span-6'} ai-wrap">
-                  ${canEditDashboard(this.hass, effectiveConfig) ? html`<button
-                    type="button"
-                    class="ai-edit-btn"
-                    @click=${() => this._openStudio({
-                      slotId: card.id,
-                      title: card.title,
-                      code: card.kind === 'ai' ? card.html : card.yaml,
-                      spanMode: card.spanMode,
-                      tab: 'edit',
-                    })}
-                  >编辑</button>` : null}
-                  ${card.kind === 'ai'
-                    ? html`<hdp-ai-card .hass=${this.hass} .htmlContent=${card.html} .cardTitle=${card.title}></hdp-ai-card>`
-                    : html`<hdp-ha-card-slot .hass=${this.hass} .yaml=${card.yaml} .cardTitle=${card.title}></hdp-ha-card-slot>`}
-                </div>
-              `)}
-            </div>
-          `
-        : null}
-
-      ${sortedDomains.map(([domain, items]) => {
-        const limit = this._areaLimits[domain] ?? AREA_BATCH;
-        const page = items
-          .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-          .slice(0, limit);
-        return html`
-          <div class="section-block" style="margin-bottom:16px;">
-            <div class="section-heading">
-              <h2>${getDomainLabel(domain, domain)}</h2>
-              <span class="hint tabular">${items.filter((e) => e.active).length} 开 / ${items.length}</span>
-            </div>
-            <div class="tile-grid">
-              ${repeat(page, (entity) => entity.entity_id, (entity) => html`
-                <hdp-entity-tile .hass=${this.hass} .entityId=${entity.entity_id}></hdp-entity-tile>
-              `)}
-            </div>
-            ${items.length > limit ? html`
-              <button type="button" class="load-more tabular"
-                @click=${() => { this._areaLimits = { ...this._areaLimits, [domain]: limit + AREA_BATCH }; }}>
-                加载更多（${limit} / ${items.length}）
-              </button>` : null}
-          </div>
-        `;
-      })}
+      ${this._canvas(areaId, [...areaCustomCards.map(card => this._customPanel(card, effectiveConfig)), ...domainPanels], effectiveConfig)}
     `;
   }
 
-  private _renderDevices(visible: DashboardEntity[], areas: AreaSummary[]) {
+  private _renderDevices(effectiveConfig: StrategyConfig, visible: DashboardEntity[], areas: AreaSummary[]) {
+    visible = deviceList(effectiveConfig, visible);
     const domainCounts = new Map<string, number>();
     for (const e of visible) {
       domainCounts.set(e.domain, (domainCounts.get(e.domain) || 0) + 1);
@@ -1240,13 +1316,7 @@ export class HdpV6App extends LitElement {
       </div>
 
       <div class="tile-grid">
-        ${repeat(slice, (entity) => entity.entity_id, (entity) => html`
-          <hdp-entity-tile
-            .hass=${this.hass}
-            .entityId=${entity.entity_id}
-            .areaName=${entity.area_name || ''}
-          ></hdp-entity-tile>
-        `)}
+        ${repeat(slice, (entity) => entity.entity_id, (entity) => this._renderTile(effectiveConfig, entity, entity.area_name || ''))}
       </div>
 
       ${filtered.length > slice.length
@@ -1261,12 +1331,12 @@ export class HdpV6App extends LitElement {
     `;
   }
 
-  private _renderDrawer(visible: DashboardEntity[]) {
+  private _renderDrawer(effectiveConfig: StrategyConfig, visible: DashboardEntity[]) {
     if (!this._drawer) return null;
     const d = this._drawer;
     const q = this._drawerSearch.trim().toLowerCase();
 
-    const hideIndicators = this._getEffectiveConfig().hdp_config?.devices?.hide_indicator_lights !== false;
+    const hideIndicators = effectiveConfig.hdp_config?.devices?.hide_indicator_lights !== false;
     const pool = visible.filter((e) => {
       if (d.kind === 'area') return e.area_id === d.areaId;
       if (d.domain.startsWith('binary_sensor.')) {
@@ -1280,7 +1350,7 @@ export class HdpV6App extends LitElement {
       return e.domain === d.domain;
     });
 
-    const filtered = pool.filter((e) => {
+    const matches = pool.filter((e) => {
       if (this._drawerActiveOnly && !e.active) return false;
       if (!q) return true;
       return e.name.toLowerCase().includes(q)
@@ -1289,7 +1359,8 @@ export class HdpV6App extends LitElement {
     });
 
     // Active entities first for effortless control
-    filtered.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    matches.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    const filtered = orderTiles(effectiveConfig, matches);
     const activeTurnOffable = pool.filter((e) => e.active && ['light', 'switch', 'fan', 'input_boolean'].includes(e.domain));
 
     return html`
@@ -1334,13 +1405,7 @@ export class HdpV6App extends LitElement {
           </div>
 
           <div class="drawer-scroll">
-            ${repeat(filtered.slice(0, this._drawerLimit), (entity) => entity.entity_id, (entity) => html`
-              <hdp-entity-tile
-                .hass=${this.hass}
-                .entityId=${entity.entity_id}
-                .areaName=${d.kind === 'domain' ? (entity.area_name || '') : getDomainLabel(entity.domain, entity.domain)}
-              ></hdp-entity-tile>
-            `)}
+            ${repeat(filtered.slice(0, this._drawerLimit), (entity) => entity.entity_id, (entity) => this._renderTile(effectiveConfig, entity, d.kind === 'domain' ? entity.area_name || '' : getDomainLabel(entity.domain, entity.domain)))}
             ${filtered.length > this._drawerLimit ? html`
               <button type="button" class="load-more tabular" @click=${() => { this._drawerLimit += DRAWER_BATCH; }}>
                 加载更多（${this._drawerLimit} / ${filtered.length}）
@@ -1354,12 +1419,14 @@ export class HdpV6App extends LitElement {
   override render() {
     if (!this.hass) return html`<div class="app"></div>`;
     const effectiveConfig = this._getEffectiveConfig();
+    const pending = pendingStatus(this.hass);
     const mode = resolveThemeMode(effectiveConfig, Boolean(this.hass.themes?.darkMode), this._themeOverride);
     const themeVars = buildThemeInlineVars(mode, effectiveConfig);
     const showWallpaper = (effectiveConfig.hdp_config?.visual as { show_wallpaper?: boolean } | undefined)?.show_wallpaper !== false;
     const bgUrl = showWallpaper ? safeImageUrl(effectiveConfig.hdp_config?.dashboard?.background_image_url) : null;
 
-    const visible = collectVisibleEntities(this.hass, getDashboardFilters(effectiveConfig));
+    const visible = collectVisibleEntities(this.hass, getDashboardFilters(effectiveConfig))
+      .filter(entity => tileSlot(effectiveConfig, entity)?.enabled !== false);
     const areaMap = buildAreaEntityMapFromModel(visible);
     const areas = buildAreaSummaries(
       this.hass,
@@ -1411,6 +1478,13 @@ export class HdpV6App extends LitElement {
 
           <main class="main">
             <div class="main-inner">
+              ${pending ? html`
+                <div role="status" class="section-heading">
+                  <span>${pending}</span>
+                  <button class="chip" ?disabled=${this._syncing} @click=${this._retryDraft}>
+                    ${this._syncing ? '同步中…' : '立即重试'}
+                  </button>
+                </div>` : null}
               ${this._view === 'home'
                 ? this._renderHome(effectiveConfig, mode, visible, areas)
                 : this._view === 'area'
@@ -1429,7 +1503,7 @@ export class HdpV6App extends LitElement {
                           }}
                         ></hdp-blueprints-view>
                       `
-                    : this._renderDevices(visible, areas)}
+                    : this._renderDevices(effectiveConfig, visible, areas)}
             </div>
           </main>
         </div>
@@ -1438,7 +1512,7 @@ export class HdpV6App extends LitElement {
           ? html`<button type="button" class="fs-exit-pill" @click=${() => this._exitFullscreen()}>退出全屏 · Esc</button>`
           : null}
 
-        ${this._renderDrawer(visible)}
+        ${this._renderDrawer(effectiveConfig, visible)}
 
         <hdp-ai-studio
           .hass=${this.hass}

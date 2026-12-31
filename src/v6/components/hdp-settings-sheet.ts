@@ -1,3 +1,8 @@
+import { compileDeviceTemplate, devicePrompt, deviceTypeKey, DEVICE_EXAMPLE, type DeviceTemplates } from '../utils/device-template';
+import './hdp-entity-tile';
+import { renderCustomSlotHTML } from '../../utils/card-slots';
+import { resolveEntityAreaId } from '../../utils/dashboard-model';
+import type { EntityEdit } from '../utils/persistence';
 import { VERSION } from '../../version';
 import { shouldShowSettings } from '../../utils/permissions';
 import { LitElement, css, html } from 'lit';
@@ -7,6 +12,7 @@ import {
   getConfiguredAreaOrder,
   getConfiguredHiddenAreas,
   getConfiguredHiddenDomains,
+  getConfiguredHiddenDeviceTypes,
   getConfiguredHiddenKeywords,
   getConfiguredHiddenPersons,
   getConfiguredVisibleKeywords,
@@ -66,6 +72,7 @@ export class HdpSettingsSheet extends LitElement {
     _hiddenSections: { state: true },
     _favorites: { state: true },
     _favQuery: { state: true },
+    _showTime: { state: true },
     _showWeather: { state: true },
     _weatherAnimation: { state: true },
     _weatherScene: { state: true },
@@ -76,6 +83,11 @@ export class HdpSettingsSheet extends LitElement {
     _areaOrder: { state: true },
     _hideUnavailable: { state: true },
     _hiddenPersons: { state: true },
+    _templateKey: { state: true },
+    _sampleId: { state: true },
+    _entityEdits: { state: true },
+    _templateChanges: { state: true },
+    _hiddenDeviceTypes: { state: true },
     _hiddenDomains: { state: true },
     _hiddenKeywordsText: { state: true },
     _visibleKeywordsText: { state: true },
@@ -93,6 +105,10 @@ export class HdpSettingsSheet extends LitElement {
   open = false;
   themeMode: 'auto' | 'dark' | 'light' = 'auto';
 
+  private _templateKey = '';
+  private _sampleId = '';
+  private _entityEdits: Record<string, EntityEdit> = {};
+  private _templateChanges: DeviceTemplates = {};
   private _tab: SettingsTab = 'appearance';
   private _homeName = '';
   private _avatarUrl = '';
@@ -111,6 +127,7 @@ export class HdpSettingsSheet extends LitElement {
   private _hiddenSections: string[] = [];
   private _favorites: string[] = [];
   private _favQuery = '';
+  private _showTime = true;
   private _showWeather = true;
   private _weatherAnimation = true;
   private _weatherScene = true;
@@ -121,6 +138,7 @@ export class HdpSettingsSheet extends LitElement {
   private _areaOrder: string[] = [];
   private _hideUnavailable = false;
   private _hiddenPersons: string[] = [];
+  private _hiddenDeviceTypes: string[] = [];
   private _hiddenDomains: string[] = [];
   private _hiddenKeywordsText = '';
   private _visibleKeywordsText = '';
@@ -186,6 +204,7 @@ export class HdpSettingsSheet extends LitElement {
       }
 
       .tabs {
+        flex-shrink: 0;
         display: flex;
         gap: 4px;
         padding: 10px 18px;
@@ -501,6 +520,7 @@ export class HdpSettingsSheet extends LitElement {
       this._sectionOrder = normalizeHomeSectionOrder(cfg.hdp_config?.home?.section_order);
       this._hiddenSections = Array.isArray(cfg.hdp_config?.home?.hidden_sections) ? [...cfg.hdp_config!.home!.hidden_sections!] : [];
       this._favorites = Array.isArray(cfg.hdp_config?.home?.favorite_entities) ? [...cfg.hdp_config!.home!.favorite_entities!] : [];
+      this._showTime = cfg.hdp_config?.header?.show_time !== false;
       this._showWeather = cfg.hdp_config?.header?.show_weather !== false;
       this._weatherAnimation = cfg.hdp_config?.header?.weather_animation !== false;
       this._weatherScene = cfg.hdp_config?.header?.weather_scene !== false;
@@ -511,6 +531,9 @@ export class HdpSettingsSheet extends LitElement {
       this._areaOrder = this._buildNormalizedAreaOrder(cfg);
       this._hideUnavailable = Boolean(cfg.hdp_config?.areas?.hide_unavailable);
       this._hiddenPersons = getConfiguredHiddenPersons(cfg);
+      this._entityEdits = {};
+      this._templateChanges = {};
+      this._hiddenDeviceTypes = getConfiguredHiddenDeviceTypes(cfg);
       this._hiddenDomains = getConfiguredHiddenDomains(cfg);
       this._hiddenKeywordsText = getConfiguredHiddenKeywords(cfg).join(', ');
       this._visibleKeywordsText = getConfiguredVisibleKeywords(cfg).join(', ');
@@ -604,6 +627,7 @@ export class HdpSettingsSheet extends LitElement {
         ...hdp,
         header: {
           ...hdp.header,
+          show_time: this._showTime,
           show_weather: this._showWeather,
           weather_entity: this._weatherEntity,
           weather_layout: this._weatherLayout,
@@ -678,6 +702,7 @@ export class HdpSettingsSheet extends LitElement {
     this._cardBackgrounds = {};
     this._hideUnavailable = false;
     this._hiddenAreas = [];
+    this._hiddenDeviceTypes = [];
     this._hiddenDomains = [];
     this._hiddenKeywordsText = '';
     this._visibleKeywordsText = '';
@@ -686,6 +711,23 @@ export class HdpSettingsSheet extends LitElement {
   }
 
   private async _save(): Promise<void> {
+    for (const [id, edit] of Object.entries(this._entityEdits)) {
+      if (edit.yaml?.trim() && !renderCustomSlotHTML('entity.' + id, {yaml: edit.yaml}).html) {
+        this._tab = 'devices';
+        this._templateKey = id.split('.')[0];
+        this._sampleId = id;
+        this._status = `请先修正 ${id} 的 YAML`;
+        return;
+      }
+    }
+    for (const [key, code] of Object.entries(this._templateChanges)) {
+      if (code.trim() && compileDeviceTemplate(code).error) {
+        this._tab = 'devices';
+        this._templateKey = key;
+        this._status = `请先修正 ${key} 卡片模板`;
+        return;
+      }
+    }
     this._saving = true;
     try {
       const res = await saveHdpSettings(this.hass, this.config || { type: 'custom:hass-dashboard-pro' }, {
@@ -703,6 +745,7 @@ export class HdpSettingsSheet extends LitElement {
         sectionOrder: this._sectionOrder,
         hiddenSections: this._hiddenSections,
         favoriteEntities: this._favorites,
+        showTime: this._showTime,
         showWeather: this._showWeather,
         weatherAnimation: this._weatherAnimation,
         weatherScene: this._weatherScene,
@@ -713,12 +756,15 @@ export class HdpSettingsSheet extends LitElement {
         hiddenAreas: this._hiddenAreas,
         areaOrder: this._areaOrder,
         hideUnavailable: this._hideUnavailable,
+        hiddenDeviceTypes: this._hiddenDeviceTypes,
         hiddenDomains: this._hiddenDomains,
         hiddenKeywords: this._splitKeywords(this._hiddenKeywordsText),
         visibleKeywords: this._splitKeywords(this._visibleKeywordsText),
         hideIndicatorLights: this._hideIndicatorLights,
         restrictNonAdmin: this._restrictNonAdmin,
         restrictSettings: this._restrictSettings,
+        entityEdits: this._entityEdits,
+        templateChanges: this._templateChanges,
         cardBackgrounds: this._cardBackgrounds,
       });
       this.dispatchEvent(new CustomEvent('hdp-theme-mode', {
@@ -884,6 +930,12 @@ export class HdpSettingsSheet extends LitElement {
           </select>
         </label>
         <label class="field">
+          <span>显示首页时间</span>
+          <button type="button" class="switch" role="switch" aria-label="显示首页时间"
+            aria-checked="${this._showTime}" data-on="${this._showTime}"
+            @click=${() => { this._showTime = !this._showTime; }}></button>
+        </label>
+        <label class="field">
           <span>显示首页天气</span>
           <button type="button" class="switch" role="switch" aria-label="显示首页天气"
             aria-checked="${this._showWeather}" data-on="${this._showWeather}"
@@ -1002,15 +1054,131 @@ export class HdpSettingsSheet extends LitElement {
     `;
   }
 
+  private _renderEntityEditor(id: string) {
+    const state = this.hass?.states[id];
+    if (!state || !this.hass) return null;
+    const key = 'entity.' + id;
+    const edits = this._entityEdits[id] || {};
+    const slot = { ...this.config?.hdp_config?.cards?.slots?.[key], ...edits };
+    const update = (fields: EntityEdit) => {
+      this._entityEdits = { ...this._entityEdits, [id]: { ...edits, ...fields } };
+      this._status = '';
+    };
+    const yaml = typeof slot.yaml === 'string' ? slot.yaml : '';
+    const preview = yaml.trim() && state.attributes.mode !== 'password'
+      ? renderCustomSlotHTML(key, {yaml}, {
+          entity:id, name:String(state.attributes.friendly_name || id), state:state.state,
+          domain:id.split('.')[0], area:this.hass.areas[resolveEntityAreaId(this.hass, id) || '']?.name,
+        }) : null;
+    return html`<details>
+      <summary>仅设置当前设备 · ${id}</summary>
+      <div class="group">
+        <label class="sec-row">
+          <span>显示此设备卡片</span>
+          <input type="checkbox" .checked=${slot.enabled !== false}
+            @change=${(e: Event) => update({enabled:(e.target as HTMLInputElement).checked})} />
+        </label>
+        <label class="field">同类设备排序（数字越小越靠前）
+          <input class="input" type="number" placeholder="默认" .value=${String(slot.order ?? '')}
+            @input=${(e:Event) => update({order:(e.target as HTMLInputElement).value === '' ? null : (e.target as HTMLInputElement).valueAsNumber})} />
+        </label>
+        <label class="field">单台设备 YAML
+          <textarea class="textarea" rows="5" spellcheck="false" placeholder="type: custom:html-pro-card"
+            .value=${yaml} @input=${(e:Event) => update({yaml:(e.target as HTMLTextAreaElement).value})}></textarea>
+        </label>
+        <span class="sec-desc">可用 $entity$、$name$、$area$、$state$。填写后替换整张卡片，清空后恢复默认渲染。</span>
+        ${preview?.error ? html`<span role="alert">${preview.error}</span>` : null}
+        ${preview?.html ? html`<div inert><hdp-ai-card .hass=${this.hass} .htmlContent=${preview.html}></hdp-ai-card></div>` : null}
+      </div>
+    </details>`;
+  }
+
+  private _renderDeviceTemplates(types: Map<string, string[]>) {
+    const saved = this.config?.hdp_config?.devices?.card_templates || {};
+    const drafts = { ...saved, ...this._templateChanges };
+    for (const key of Object.keys(drafts)) if (!types.has(key)) types.set(key, []);
+    const key = this._templateKey;
+    const ids = types.get(key) || [];
+    const sample = ids.includes(this._sampleId) ? this._sampleId : ids[0];
+    const states = this.hass?.states || {};
+    const code = typeof drafts[key] === 'string' ? drafts[key] : '';
+    const domain = key.split('.')[0];
+    const preview = code.trim() || (domain !== key ? drafts[domain] : '');
+    const error = code.trim() ? compileDeviceTemplate(code).error : '';
+    const setCode = (value: string) => {
+      this._templateChanges = { ...this._templateChanges, [key]: value };
+      this._status = '';
+    };
+    const prompt = key ? devicePrompt(key, states[sample]?.attributes || {}) : '';
+    return html`
+      <div class="group">
+        <div class="group-title">设备卡片模板</div>
+        <span class="sec-desc">同类设备在所有区域、设备页、常用设备和快捷抽屉中共享设计。子类型优先，原有控制按钮保留。</span>
+        <select class="select" aria-label="卡片设备类型" @change=${(e: Event) => {
+          this._templateKey = (e.target as HTMLSelectElement).value;
+          this._sampleId = '';
+          this._status = '';
+        }}>
+          <option value="" .selected=${!key}>选择要自定义的设备类型</option>
+          ${[...types.keys()].sort().map(type => {
+            const domain = type.split('.')[0];
+            return html`<option value=${type} .selected=${type === key}>
+              ${getDomainLabel(domain, domain)} · ${type} (${types.get(type)?.length})${type in this._templateChanges ? ' · 待保存' : drafts[type] ? ' · 已定制' : ''}
+            </option>`;
+          })}
+        </select>
+        ${key ? html`
+          ${sample ? html`
+            <select class="select" aria-label="预览设备" @change=${(e: Event) => { this._sampleId = (e.target as HTMLSelectElement).value; }}>
+              ${ids.map(id => html`<option value=${id} .selected=${id === sample}>${states[id]?.attributes?.friendly_name || id} · ${id}</option>`)}
+            </select>
+            <div inert>
+              <hdp-entity-tile .hass=${this.hass} .entityId=${sample}
+                .templates=${{ [domain]: preview }}></hdp-entity-tile>
+            </div>
+          ` : html`<span class="sec-desc">暂无可预览设备，可编辑或恢复模板。</span>`}
+          <div class="chip-wrap">
+            <button type="button" class="pill-btn" ?disabled=${!!code.trim()} @click=${() => setCode(DEVICE_EXAMPLE)}>使用示例</button>
+            <button type="button" class="pill-btn" @click=${async () => {
+              try {
+                await navigator.clipboard.writeText(prompt);
+                this._status = '已复制提示词，请将 AI 返回的 HTML 粘贴到模板中';
+              } catch {
+                this._status = '请展开提示词并手动复制';
+              }
+            }}>复制 AI 提示词</button>
+            <button type="button" class="pill-btn" ?disabled=${!code} @click=${() => setCode('')}>恢复默认</button>
+          </div>
+          <details>
+            <summary class="sec-desc">查看提示词和可用变量</summary>
+            <textarea class="textarea" aria-label="设备卡片提示词" rows="6" readonly .value=${prompt}></textarea>
+          </details>
+          <textarea class="textarea" aria-label="设备卡片模板" rows="6" spellcheck="false"
+            placeholder="粘贴 AI 生成的 HTML，例如 <b>{{name}}</b> {{state}}"
+            .value=${code} @input=${(e: Event) => setCode((e.target as HTMLTextAreaElement).value)}></textarea>
+          <span class="sec-desc" role="status">${error || '预览不可操作。清空后保存将恢复上级模板或系统默认卡片。'}</span>
+          ${sample ? this._renderEntityEditor(sample) : null}
+        ` : null}
+      </div>
+    `;
+  }
+
   private _renderDevicesTab() {
-    const domainCounts = new Map<string, number>();
-    for (const eid of Object.keys(this.hass?.states || {})) {
+    const types = new Map<string, string[]>();
+    for (const [eid, state] of Object.entries(this.hass?.states || {})) {
       const domain = eid.split('.')[0];
-      domainCounts.set(domain, (domainCounts.get(domain) || 0) + 1);
+      const subtype = deviceTypeKey(domain, state.attributes?.device_class);
+      for (const type of subtype === domain ? [domain] : [domain, subtype]) {
+        if (!types.has(type)) types.set(type, []);
+        types.get(type)!.push(eid);
+      }
     }
-    const domains = Array.from(domainCounts.entries()).sort((a, b) => b[1] - a[1]);
+    const subtypes = [...new Set([...types.keys()].filter(k => k.includes('.')).concat(this._hiddenDeviceTypes))];
+    const domains = [...types].filter(([type]) => !type.includes('.'))
+      .map(([type, ids]) => [type, ids.length] as const).sort((a, b) => b[1] - a[1]);
 
     return html`
+      ${this._renderDeviceTemplates(types)}
       <div class="group">
         <div class="sec-row">
           <div class="sec-meta">
@@ -1044,6 +1212,16 @@ export class HdpSettingsSheet extends LitElement {
           })}
         </div>
       </div>
+
+      ${subtypes.length ? html`<div class="group">
+        <div class="group-title">隐藏设备子类型</div>
+        <div class="chip-wrap">${subtypes.sort().map(type => html`
+          <button class="pill-btn" type="button" data-active=${this._hiddenDeviceTypes.includes(type)}
+            aria-pressed=${this._hiddenDeviceTypes.includes(type)}
+            @click=${() => { this._hiddenDeviceTypes = this._toggleInList(this._hiddenDeviceTypes, type); }}>
+            ${this._hiddenDeviceTypes.includes(type) ? '已隐藏 · ' : ''}${type}
+          </button>`)}</div>
+      </div>` : null}
 
       <div class="group">
         <div class="group-title">关键词过滤（逗号分隔）</div>
@@ -1117,7 +1295,7 @@ export class HdpSettingsSheet extends LitElement {
       { id: 'appearance', label: '外观与主题' },
       { id: 'home', label: '首页与收藏' },
       { id: 'areas', label: '区域与人员' },
-      { id: 'devices', label: '设备过滤' },
+      { id: 'devices', label: '设备与卡片' },
       { id: 'advanced', label: '高级与迁移' },
     ];
 
@@ -1127,7 +1305,7 @@ export class HdpSettingsSheet extends LitElement {
           <header class="head">
             <div>
               <h2 class="title">仪表盘设置</h2>
-              <div class="sub">一键生成主题、卡片皮肤/背景、区域与设备过滤</div>
+              <div class="sub">主题与背景、首页布局、区域、设备卡片与过滤</div>
             </div>
             <button type="button" class="close-btn" aria-label="关闭" @click=${this._close}>×</button>
           </header>

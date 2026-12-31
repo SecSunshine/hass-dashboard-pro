@@ -341,6 +341,7 @@ export class HdpWelcomeCard extends LitElement {
 
   override render() {
     const now = new Date(this._nowMs);
+    const showTime = this.config?.hdp_config?.header?.show_time !== false;
     const homeName = this.config?.hdp_config?.dashboard?.name || this.config?.title || '我的家';
     const rawAvatar = safeImageUrl(this.config?.hdp_config?.dashboard?.avatar_url);
     if (rawAvatar !== this._lastAvatarUrl) {
@@ -362,9 +363,9 @@ export class HdpWelcomeCard extends LitElement {
         <div class="inner">
           <div class="left">
             <div class="date-row">
-              <span>${formatDateLabel(now)}</span>
+              ${showTime ? html`<span>${formatDateLabel(now)}</span>` : null}
               ${climate?.has_data
-                ? html`<span class="dot-sep"></span><span class="tabular">室内 ${climate.avg_temp} · ${climate.avg_humidity}</span>`
+                ? html`${showTime ? html`<span class="dot-sep"></span>` : null}<span class="tabular">室内 ${climate.avg_temp} · ${climate.avg_humidity}</span>`
                 : null}
             </div>
             <h1 class="greeting">
@@ -397,7 +398,7 @@ export class HdpWelcomeCard extends LitElement {
 
           <div class="right">
             <div class="hero-top-right">
-              <div class="clock tabular">${formatClock(now)}</div>
+              ${showTime ? html`<div class="clock tabular">${formatClock(now)}</div>` : null}
               <div class="avatar-wrap" aria-label="${homeName}">
                 ${rawAvatar && !this._avatarFailed
                   ? html`<img src="${rawAvatar}" alt="${homeName}" @error=${() => { this._avatarFailed = true; }} />`

@@ -672,7 +672,7 @@ export function getCardSlotCSS(): string {
   `;
 }
 
-function renderCustomSlotHTML(slotId: string, slot?: CardSlotConfig, context?: CardSlotContext): CustomSlotRenderResult {
+export function renderCustomSlotHTML(slotId: string, slot?: CardSlotConfig, context?: CardSlotContext): CustomSlotRenderResult {
   const yaml = slot?.yaml?.trim();
   if (!yaml) return { html: '' };
   try {

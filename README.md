@@ -117,6 +117,31 @@ v6 highlights:
 - **AI Card Studio & Isolated `<hdp-ai-card>` Engine**: Auto-prioritizes live-state sensors into copy-ready prompts, safely strips `<script>` / `on*=` handlers, supports live declarative bindings (`data-entity`, `data-bar-entity`, `data-ratio-pct`, `data-active-entity`, `data-action`), and embeds native HA Lovelace cards via `<hdp-ha-card-slot>`.
 - **Upgraded Interactive 3D Smart Home**: Multi-floor stacking (`B1/B2/1F/2F+` & `全部`), virtual-space hiding (e.g., server racks), appliance indicator-LED & LCD backlight filtering, `hdp-open-area` room drawer navigation, community search + blueprint underlay tracing, pure-browser room detection, zero-dependency `.glb` 3D model loading, and AI floorplan prompt + `0.1m`-precision JSON import/export.
 
+### v6 设备卡片模板
+
+打开 **设置 → 设备与卡片 → 设备卡片模板**，选择设备类型和一台预览设备。点击「使用示例」即可开始编辑，也可以复制 AI 提示词，让 AI 生成 HTML 后粘贴预览。点击「保存并应用」后，同一仪表盘的各区域、设备页、常用设备和快捷抽屉会使用这份模板。新加入的同类设备自动沿用。
+
+设备类型来自 Home Assistant 的实体域，支持第三方集成。子类型优先于通用类型，例如 `sensor.temperature` 优先于 `sensor`。选择「恢复默认」并保存即可回到上级模板或原生样式。模板存放在 `hdp_config.devices.card_templates` 中。
+
+下面的示例可直接粘贴到空调模板。每台设备单独读取自身数据，缺少的属性显示为「—」。
+
+```html
+<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+  <strong>{{name}}</strong>
+  <b style="color:var(--hdp-primary)">{{state}}</b>
+</div>
+<small>{{area}} · 室温 {{attr.current_temperature}}°C</small>
+```
+
+模板仅定制卡片信息区，保留原生图标、详情、调光、调温和门锁确认。预览不发送控制指令。变量只用于文本，支持名称、区域、状态（含单位）、原始状态 `{{raw_state}}`、单位 `{{unit}}`、实体 ID `{{entity_id}}` 和单值属性 `{{attr.属性名}}`。编辑器的提示词列出可用标签和内联样式。脚本、事件、外部资源及任意服务调用均不支持。
+
+### 原生 v6 的单台设备、布局和离线保存
+
+- 在「设备卡片模板」中选中预览设备，展开「仅设置当前设备」。可以隐藏、指定同类设备中的排序，或用 `custom:html-pro-card` YAML 替换整张卡片。单台 YAML 优先于类型模板，清空后恢复。隐藏的设备可以从同一个选择器找回。
+- 进入首页或区域页，点击页面下方的「编辑首页布局」或「编辑区域布局」。左上角手柄移动，右下角手柄缩放，聚焦手柄后也能用方向键调整。支持撤销、重做和恢复网格。桌面、平板分别保存位置，手机按阅读顺序显示。切换屏幕尺寸前请先保存。请自行留出间距，避免卡片重叠。
+- 保存失败时，浏览器会按仪表盘和账号暂存设置。恢复连接后自动重试，也可以点击「立即重试」。同步前会重新读取服务器配置并检查权限。同一设置在两端同时修改时，后保存的值生效。同步成功前不要清除浏览器数据。若浏览器禁止本地存储，请保持页面打开。
+- 设备卡片新增加湿器、热水器、阀门、计时器、计数器、日期时间和普通文本控件，灯光和风扇按设备能力提供效果或预设选项。
+
 ### v6 home weather
 
 Open **设置 → 首页与收藏 → 首页天气与安防** to pick a visible `weather.*` entity or leave automatic discovery enabled. The default card sits beside the welcome panel and moves below it when the content width is 920 px or less. The `compact` layout uses a full-width strip. The `floating` layout places weather inside the 3D panel on wide screens, above it on narrow screens, and in a compact strip if the scene is hidden.
@@ -196,7 +221,7 @@ strategy:
 | `forest` | `#2D7A4F` | `#F0F7F2` | `#FFFFFF` | Calm & natural |
 | `auto` | Dynamic | Dynamic | Dynamic | Switches light/dark automatically |
 
-### Card Editing & Freeform Layout
+### Classic Card Editing & Freeform Layout
 
 Administrators can choose **编辑首页** or **编辑此页** to customize generated cards without touching YAML. All edits are staged until **保存并应用** (**取消** discards pending changes) and use themed inline modals rather than native browser popups.
 
